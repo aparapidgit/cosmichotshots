@@ -1,5 +1,7 @@
 #include "UI/RaceScreens.h"
 
+#include "CosmicHotshotsGame.h"
+
 #include "Adventure/AdventureSubsystem.h"
 #include "UI/MenuScreens.h"
 #include "Blueprint/WidgetTree.h"
@@ -10,6 +12,8 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Game/CosmicHotshotsSettings.h"
 #include "Game/GameFlowSubsystem.h"
 #include "GameFramework/PlayerController.h"
@@ -386,20 +390,152 @@ void URaceScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	}
 }
 
+// --- FMenuTurnInputProcessor
+
+/**
+ * Local multiplayer menus where the players take turns: while it is registered, only the device of the player
+ * whose turn it is reaches the menu. The menu's focus belongs to input user 0 (keyboard and first gamepad), so
+ * the presses of another gamepad are handed on as user 0's; everybody else's are swallowed.
+ * Who owns a device follows the race setup: gamepad N is player N, or player N+1 when player 1 has the keyboard.
+ */
+class FMenuTurnInputProcessor : public IInputProcessor
+{
+public:
+	FMenuTurnInputProcessor(const UUserWidget* InScreen, int32 InPlayerIndex, bool bInKeyboardForPlayerOne)
+		: Screen(InScreen), PlayerIndex(InPlayerIndex), bKeyboardForPlayerOne(bInKeyboardForPlayerOne)
+	{
+	}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
+		{
+			SlateApp.ProcessKeyDownEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, InKeyEvent.IsRepeat(), InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
+		});
+	}
+
+	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
+		{
+			SlateApp.ProcessKeyUpEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, /*bInIsRepeat=*/false, InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
+		});
+	}
+
+	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
+	{
+		return Filter(InAnalogInputEvent, [&SlateApp, &InAnalogInputEvent]()
+		{
+			SlateApp.ProcessAnalogInputEvent(FAnalogInputEvent(InAnalogInputEvent.GetKey(), InAnalogInputEvent.GetModifierKeys(), MenuUser,
+				InAnalogInputEvent.IsRepeat(), InAnalogInputEvent.GetCharacter(), InAnalogInputEvent.GetKeyCode(), InAnalogInputEvent.GetAnalogValue()));
+		});
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("MenuTurn"); }
+
+private:
+	/** The input user the menus listen to. */
+	static constexpr uint32 MenuUser = 0;
+
+	/** Returns true when the event must not reach the menu as it is. Forward = send it again as the menu's user. */
+	template <typename ForwardType>
+	bool Filter(const FKeyEvent& Event, ForwardType&& Forward)
+	{
+		const UUserWidget* TurnScreen = Screen.Get();
+		if (bForwarding || !TurnScreen || !TurnScreen->IsInViewport())
+		{
+			return false;
+		}
+		// The keyboard is always player 1's.
+		const int32 Owner = Event.GetKey().IsGamepadKey() ? static_cast<int32>(Event.GetUserIndex()) + (bKeyboardForPlayerOne ? 1 : 0) : 0;
+		if (Owner != PlayerIndex)
+		{
+			return true;
+		}
+		if (Event.GetUserIndex() == MenuUser)
+		{
+			return false;
+		}
+		TGuardValue<bool> Guard(bForwarding, true);
+		Forward();
+		return true;
+	}
+
+	TWeakObjectPtr<const UUserWidget> Screen;
+	int32 PlayerIndex = 0;
+	bool bKeyboardForPlayerOne = false;
+	bool bForwarding = false;
+};
+
 // --- UCharacterSelectWidget
+
+bool UCharacterSelectWidget::IsTaken(const UCharacterDefinition* Character) const
+{
+	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
+	if (!bPartOfRaceSetup || !Flow || !Character)
+	{
+		return false;
+	}
+	const TArray<TObjectPtr<const UCharacterDefinition>>& Humans = Flow->EditSingleRaceSetup().HumanCharacters;
+	for (int32 Index = 0; Index < PlayerIndex && Index < Humans.Num(); ++Index)
+	{
+		if (Humans[Index] == Character)
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 void UCharacterSelectWidget::BuildScreen()
 {
-	AddTitle(LOCTEXT("SelectTitle", "SELECT CHARACTER"));
+	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
+	const int32 NumHumans = bPartOfRaceSetup && Flow ? Flow->EditSingleRaceSetup().HumanCharacters.Num() : 1;
+	AddTitle(NumHumans > 1
+		? FText::Format(LOCTEXT("SelectTitlePlayer", "PLAYER {0}: SELECT CHARACTER"), FText::AsNumber(PlayerIndex + 1))
+		: LOCTEXT("SelectTitle", "SELECT CHARACTER"));
 
 	Characters.Reset();
+	InitialFocusButton = INDEX_NONE;
 	for (const UCharacterDefinition* Character : GetDefault<UCosmicHotshotsSettings>()->GetRaceCharacters())
 	{
+		const bool bTaken = IsTaken(Character);
+		if (!bTaken && InitialFocusButton == INDEX_NONE)
+		{
+			InitialFocusButton = Characters.Num();
+		}
 		Characters.Add(Character);
-		AddButton(Character->DisplayName, Character->Colour);
+		AddButton(bTaken ? FText::Format(LOCTEXT("SelectTaken", "{0}  (taken)"), Character->DisplayName) : Character->DisplayName,
+			bTaken ? ScreenDimColour : Character->Colour);
 	}
+	InitialFocusButton = FMath::Max(InitialFocusButton, 0);
 
 	DescriptionText = AddLine(FText::GetEmpty(), ScreenDimColour);
+}
+
+void UCharacterSelectWidget::HandleScreenShown()
+{
+	Super::HandleScreenShown();
+
+	// Several humans: this player's device only, for as long as the screen is up.
+	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
+	if (bPartOfRaceSetup && Flow && Flow->EditSingleRaceSetup().HumanCharacters.Num() > 1 && !TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		TurnProcessor = MakeShared<FMenuTurnInputProcessor>(this, PlayerIndex, Flow->EditSingleRaceSetup().bKeyboardForPlayerOne);
+		FSlateApplication::Get().RegisterInputPreProcessor(TurnProcessor);
+	}
+}
+
+void UCharacterSelectWidget::NativeDestruct()
+{
+	if (TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(TurnProcessor);
+	}
+	TurnProcessor.Reset();
+	Super::NativeDestruct();
 }
 
 void UCharacterSelectWidget::HandleFocusChanged(int32 ButtonIndex)
@@ -424,14 +560,34 @@ void UCharacterSelectWidget::HandleButton(int32 ButtonIndex)
 	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
 	if (bPartOfRaceSetup && Flow)
 	{
-		// Player 1's pick. The other humans keep their entries (empty = a free character, drawn when the race starts).
-		TArray<TObjectPtr<const UCharacterDefinition>>& Humans = Flow->EditSingleRaceSetup().HumanCharacters;
-		if (Humans.IsEmpty())
+		if (IsTaken(Characters[ButtonIndex]))
 		{
-			Humans.AddDefaulted();
+			return;
 		}
-		Humans[0] = Characters[ButtonIndex];
-		OpenChildScreen(CreateScreen<UTrackSelectWidget>());
+		// This player's pick. The players after pick again (their old pick may be this very character).
+		TArray<TObjectPtr<const UCharacterDefinition>>& Humans = Flow->EditSingleRaceSetup().HumanCharacters;
+		if (!Humans.IsValidIndex(PlayerIndex))
+		{
+			Humans.SetNum(PlayerIndex + 1);
+		}
+		Humans[PlayerIndex] = Characters[ButtonIndex];
+		for (int32 Later = PlayerIndex + 1; Later < Humans.Num(); ++Later)
+		{
+			Humans[Later] = nullptr;
+		}
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW character select: player %d picked %s"), PlayerIndex + 1, *GetNameSafe(Characters[ButtonIndex]));
+
+		if (PlayerIndex + 1 < Humans.Num())
+		{
+			UCharacterSelectWidget* NextPlayer = CreateScreen<UCharacterSelectWidget>();
+			NextPlayer->SetPartOfRaceSetup(true);
+			NextPlayer->SetPlayerIndex(PlayerIndex + 1);
+			OpenChildScreen(NextPlayer);
+		}
+		else
+		{
+			OpenChildScreen(CreateScreen<UTrackSelectWidget>());
+		}
 		return;
 	}
 

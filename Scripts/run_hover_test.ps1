@@ -97,6 +97,9 @@
 #   Join screen (needs a window; "Key#N" in ch.Test.MenuKeys = pressed on gamepad N+1): -Map /Game/Maps/MainMenu with
 #                      "ch.Test.AutoMenu RaceSetup,ch.Test.MenuKeys 3@Up:Up:Right/4.5@Gamepad_FaceButton_Bottom#1/5.5@Down:Down:Down:Down:Down:Down:Enter/7@Enter/8.5@Enter"
 #                      (FLOW race setup: player 2 joined on gamepad 2, then the race with 2 humans; without the join press Next does nothing)
+#   Character select in turn (same run as the join screen, each player on their own device; player 1 = keyboard keys, player 2 = "#1" keys):
+#                      ".../7@Down:Enter/8.5@Enter/9.5@Gamepad_DPad_Down#1:Gamepad_FaceButton_Bottom#1/10.5@Gamepad_DPad_Down#1:Gamepad_FaceButton_Bottom#1/12@Enter"
+#                      (player 1 picks; the Enter at 8.5 is not player 2's and does nothing; the press at 9.5 lands on the taken character and does nothing; then "player 2 picked")
 # The Unreal editor must be closed.
 
 param(

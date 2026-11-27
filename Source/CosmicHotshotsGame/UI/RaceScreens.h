@@ -165,6 +165,10 @@ private:
 /**
  * Character select: one button per race character. As part of the Single Race setup the pick goes into the
  * setup and the track select follows; on its own (a track opened without a setup, dev) it starts a default race.
+ *
+ * Local multiplayer: the humans pick one after the other, each on their own device (one screen per player,
+ * stacked, so the back button returns to the player before). A character somebody before has picked is shown
+ * as taken. While a player's screen is up, only that player's gamepad (or keyboard) reaches the menu.
  */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UCharacterSelectWidget : public URaceScreenWidget
@@ -175,14 +179,28 @@ public:
 	/** Call before the screen is shown: the pick continues the Single Race setup instead of starting a race. */
 	void SetPartOfRaceSetup(bool bInPartOfRaceSetup) { bPartOfRaceSetup = bInPartOfRaceSetup; }
 
+	/** Call before the screen is shown: which human of the setup picks here (0 = player 1). */
+	void SetPlayerIndex(int32 InPlayerIndex) { PlayerIndex = InPlayerIndex; }
+
 protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
 	virtual void HandleFocusChanged(int32 ButtonIndex) override;
+	virtual void HandleScreenShown() override;
+	virtual void NativeDestruct() override;
 
 private:
+	/** A player before this one drives the character already. */
+	bool IsTaken(const UCharacterDefinition* Character) const;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UCharacterDefinition>> Characters;
+
+	/** Whose pick this is (index into the setup's humans). */
+	int32 PlayerIndex = 0;
+
+	/** Lets only this player's device through while the screen is up (local multiplayer). */
+	TSharedPtr<class FMenuTurnInputProcessor> TurnProcessor;
 
 	/** Shows the passive of the character under the focus. */
 	UPROPERTY(Transient)
