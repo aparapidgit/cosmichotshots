@@ -1,5 +1,17 @@
 #include "Player/PlayerSettingsSubsystem.h"
 
+#include "EnhancedInputSubsystems.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "GameplayTagContainer.h"
+#include "HAL/IConsoleManager.h"
+#include "Input/DrivingInputConfig.h"
+#include "Input/OnFootInputConfig.h"
+#include "Input/SystemInputConfig.h"
+#include "InputMappingContext.h"
+#include "Misc/ScopeExit.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
+
 #include "CosmicHotshotsGame.h"
 #include "Camera/CameraTuningData.h"
 #include "Camera/PlayerCameraManager.h"
@@ -59,9 +71,12 @@ void UPlayerSettingsSubsystem::EnsureLoaded()
 {
 	if (bLoaded)
 	{
+		// (The player's input may not have existed on the first use.)
+		EnsureInputBindings();
 		return;
 	}
 	bLoaded = true;
+	ON_SCOPE_EXIT { EnsureInputBindings(); };
 
 	if (!ShouldPersist())
 	{
@@ -71,9 +86,9 @@ void UPlayerSettingsSubsystem::EnsureLoaded()
 	if (const UPlayerSettingsSave* Save = Cast<UPlayerSettingsSave>(UGameplayStatics::LoadGameFromSlot(SlotName, SettingsSaveUserIndex)))
 	{
 		Settings = Save->Settings;
-		UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS loaded %s: fov=%.0f shake=%d speedLines=%d hud=%d hudHidden=%d"),
+		UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS loaded %s: fov=%.0f shake=%d speedLines=%d hud=%d hudHidden=%d bindings=%d"),
 			*SlotName, Settings.BaseFov, static_cast<int32>(Settings.CameraShake), static_cast<int32>(Settings.SpeedLines),
-			Settings.bHudVisible ? 1 : 0, Settings.HiddenHudElements);
+			Settings.bHudVisible ? 1 : 0, Settings.HiddenHudElements, Settings.InputBindings.Num());
 	}
 }
 
@@ -193,6 +208,217 @@ void UPlayerSettingsSubsystem::ApplyToCamera(URaceCameraComponent* Camera)
 	Camera->SetSpeedLinesScale(ToScale(Settings.SpeedLines));
 }
 
+// --- Controls
+
+UEnhancedInputUserSettings* UPlayerSettingsSubsystem::GetInputUserSettings() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	return InputSubsystem ? InputSubsystem->GetUserSettings() : nullptr;
+}
+
+void UPlayerSettingsSubsystem::EnsureInputBindings()
+{
+	if (bInputBindingsReady)
+	{
+		return;
+	}
+	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
+	if (!UserSettings)
+	{
+		// The player has no input yet (or user settings are off in the project settings): try again later.
+		return;
+	}
+
+	// Every context of the game, whether this map uses it or not: the Controls screen lists them all, and a
+	// change must be in place before its context is added.
+	if (!bInputContextsRegistered)
+	{
+		bInputContextsRegistered = true;
+		const UCosmicHotshotsSettings* Project = GetDefault<UCosmicHotshotsSettings>();
+		const UDrivingInputConfig* Driving = Project->DrivingInput.LoadSynchronous();
+		const USystemInputConfig* System = Project->SystemInput.LoadSynchronous();
+		const UOnFootInputConfig* OnFoot = Project->OnFootInput.LoadSynchronous();
+		for (const UInputMappingContext* Context : { Driving ? Driving->MappingContext.Get() : nullptr, System ? System->MappingContext.Get() : nullptr,
+			OnFoot ? OnFoot->MappingContext.Get() : nullptr })
+		{
+			if (Context)
+			{
+				UserSettings->RegisterInputMappingContext(Context);
+			}
+		}
+	}
+
+	// The saved changes can only be applied once the settings file has been read. That happens on the first
+	// use of the settings, which is later than a controller's BeginPlay (console variables that redirect or
+	// switch off the file are not there yet): until then the bindings are the defaults.
+	if (!bLoaded)
+	{
+		return;
+	}
+	bInputBindingsReady = true;
+
+	// The changes this player saved.
+	int32 NumApplied = 0;
+	for (const TPair<FName, FKey>& Binding : Settings.InputBindings)
+	{
+		FMapPlayerKeyArgs Args;
+		Args.MappingName = Binding.Key;
+		Args.Slot = EPlayerMappableKeySlot::First;
+		Args.NewKey = Binding.Value;
+		FGameplayTagContainer Failure;
+		UserSettings->MapPlayerKey(Args, Failure);
+		if (Failure.IsEmpty())
+		{
+			++NumApplied;
+		}
+		else
+		{
+			// A binding that no longer exists in the assets (renamed or removed): it stays in the file, unused.
+			UE_LOG(LogCosmicRace, Warning, TEXT("SETTINGS binding %s -> %s not applied: %s"), *Binding.Key.ToString(), *Binding.Value.ToString(), *Failure.ToStringSimple());
+		}
+	}
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS bindings ready for player %d: %d changed"), LocalPlayer ? LocalPlayer->GetLocalPlayerIndex() + 1 : 0, NumApplied);
+}
+
+TArray<FInputBindingInfo> UPlayerSettingsSubsystem::GetInputBindings()
+{
+	EnsureLoaded();
+	TArray<FInputBindingInfo> Result;
+	const UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
+	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetCurrentKeyProfile() : nullptr;
+	if (!Profile)
+	{
+		return Result;
+	}
+	for (const TPair<FName, FKeyMappingRow>& Row : Profile->GetPlayerMappingRows())
+	{
+		for (const FPlayerKeyMapping& Mapping : Row.Value.Mappings)
+		{
+			FInputBindingInfo& Info = Result.AddDefaulted_GetRef();
+			Info.Name = Mapping.GetMappingName();
+			Info.DisplayName = Mapping.GetDisplayName();
+			Info.Category = Mapping.GetDisplayCategory();
+			Info.CurrentKey = Mapping.GetCurrentKey();
+			Info.DefaultKey = Mapping.GetDefaultKey();
+		}
+	}
+	// A fixed order (the profile's map has none): by name, which starts with the category and the action.
+	Result.Sort([](const FInputBindingInfo& A, const FInputBindingInfo& B) { return A.Name.LexicalLess(B.Name); });
+	return Result;
+}
+
+bool UPlayerSettingsSubsystem::RemapInputBinding(FName BindingName, const FKey& NewKey)
+{
+	EnsureLoaded();
+	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
+	if (!UserSettings || !NewKey.IsValid())
+	{
+		return false;
+	}
+
+	FMapPlayerKeyArgs Args;
+	Args.MappingName = BindingName;
+	Args.Slot = EPlayerMappableKeySlot::First;
+	Args.NewKey = NewKey;
+	FGameplayTagContainer Failure;
+	UserSettings->MapPlayerKey(Args, Failure);
+	if (!Failure.IsEmpty())
+	{
+		UE_LOG(LogCosmicRace, Warning, TEXT("SETTINGS binding %s -> %s refused: %s"), *BindingName.ToString(), *NewKey.ToString(), *Failure.ToStringSimple());
+		return false;
+	}
+
+	// Only what differs from the default is saved.
+	const FPlayerKeyMapping* Mapping = UserSettings->FindCurrentMappingForSlot(BindingName, EPlayerMappableKeySlot::First);
+	if (Mapping && Mapping->GetDefaultKey() == NewKey)
+	{
+		Settings.InputBindings.Remove(BindingName);
+	}
+	else
+	{
+		Settings.InputBindings.Add(BindingName, NewKey);
+	}
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS binding of player %d: %s -> %s"), LocalPlayer ? LocalPlayer->GetLocalPlayerIndex() + 1 : 0, *BindingName.ToString(), *NewKey.ToString());
+	HandleSettingsChanged();
+	return true;
+}
+
+void UPlayerSettingsSubsystem::ResetInputBindings()
+{
+	EnsureLoaded();
+	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
+	if (!UserSettings)
+	{
+		return;
+	}
+	for (const TPair<FName, FKey>& Binding : Settings.InputBindings)
+	{
+		FMapPlayerKeyArgs Args;
+		Args.MappingName = Binding.Key;
+		Args.Slot = EPlayerMappableKeySlot::First;
+		FGameplayTagContainer Failure;
+		UserSettings->ResetAllPlayerKeysInRow(Args, Failure);
+	}
+	Settings.InputBindings.Reset();
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS bindings of player %d reset to the defaults"), LocalPlayer ? LocalPlayer->GetLocalPlayerIndex() + 1 : 0);
+	HandleSettingsChanged();
+}
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	UPlayerSettingsSubsystem* FindSettingsOfPlayer(const UWorld* World, const FString& PlayerNumber)
+	{
+		const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		const ULocalPlayer* LocalPlayer = GameInstance ? GameInstance->GetLocalPlayerByIndex(FMath::Max(FCString::Atoi(*PlayerNumber) - 1, 0)) : nullptr;
+		return LocalPlayer ? LocalPlayer->GetSubsystem<UPlayerSettingsSubsystem>() : nullptr;
+	}
+
+	// Dev: what Options > Controls does, from the console (and from tests).
+	FAutoConsoleCommandWithWorldAndArgs RemapCommand(
+		TEXT("ch.Input.Remap"),
+		TEXT("ch.Input.Remap <player 1..4> <binding name> <key>: puts a binding on another key, e.g. ch.Input.Remap 1 Driving.Boost.LeftShift SpaceBar"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UPlayerSettingsSubsystem* PlayerSettings = Args.Num() == 3 ? FindSettingsOfPlayer(World, Args[0]) : nullptr;
+			if (!PlayerSettings || !PlayerSettings->RemapInputBinding(FName(*Args[1]), FKey(*Args[2])))
+			{
+				UE_LOG(LogCosmicRace, Warning, TEXT("ch.Input.Remap: needs <player> <binding name> <key> (ch.Input.Print lists the names)."));
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs ResetBindingsCommand(
+		TEXT("ch.Input.Reset"),
+		TEXT("ch.Input.Reset <player 1..4>: all bindings of that player back to the defaults."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (UPlayerSettingsSubsystem* PlayerSettings = Args.Num() == 1 ? FindSettingsOfPlayer(World, Args[0]) : nullptr)
+			{
+				PlayerSettings->ResetInputBindings();
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs PrintBindingsCommand(
+		TEXT("ch.Input.Print"),
+		TEXT("ch.Input.Print <player 1..4>: logs every remappable binding of that player with its key."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (UPlayerSettingsSubsystem* PlayerSettings = Args.Num() == 1 ? FindSettingsOfPlayer(World, Args[0]) : nullptr)
+			{
+				for (const FInputBindingInfo& Binding : PlayerSettings->GetInputBindings())
+				{
+					UE_LOG(LogCosmicRace, Log, TEXT("BINDING player %s  %s = %s%s"), *Args[0], *Binding.Name.ToString(), *Binding.CurrentKey.ToString(),
+						Binding.CurrentKey == Binding.DefaultKey ? TEXT("") : *FString::Printf(TEXT("   (default %s)"), *Binding.DefaultKey.ToString()));
+				}
+			}
+		}));
+}
+#endif
+
 void UPlayerSettingsSubsystem::HandleSettingsChanged()
 {
 	if (ShouldPersist())
@@ -201,9 +427,9 @@ void UPlayerSettingsSubsystem::HandleSettingsChanged()
 		Save->Settings = Settings;
 		const FString SlotName = GetSlotName();
 		const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, SlotName, SettingsSaveUserIndex);
-		UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS saved %s: fov=%.0f shake=%d speedLines=%d hud=%d hudHidden=%d ok=%d"),
+		UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS saved %s: fov=%.0f shake=%d speedLines=%d hud=%d hudHidden=%d bindings=%d ok=%d"),
 			*SlotName, Settings.BaseFov, static_cast<int32>(Settings.CameraShake), static_cast<int32>(Settings.SpeedLines),
-			Settings.bHudVisible ? 1 : 0, Settings.HiddenHudElements, bSaved ? 1 : 0);
+			Settings.bHudVisible ? 1 : 0, Settings.HiddenHudElements, Settings.InputBindings.Num(), bSaved ? 1 : 0);
 	}
 
 	// Live preview: the vehicle this player drives right now.

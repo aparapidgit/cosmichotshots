@@ -108,6 +108,13 @@
 #     Frame times (window, 1080p): UnrealEditor.exe <project> /Game/Maps/TestTrack -game -windowed -ResX=1920 -ResY=1080 -ExecCmds="ch.Flow.SkipMenus 1,
 #                      ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 6,ch.Race.LocalPlayers 2,r.VSync 0,t.MaxFPS 0,ch.Test.FrameStats 8,ch.Test.WallQuitTime 20"
 #                      (TEST frames=... avgMs=...; add "ch.Render.SplitScreenQuality 0" to measure without the preset)
+# Remappable bindings (Options > Controls; binding names come from Scripts/create_remap_assets.py, "ch.Input.Print 1" lists them):
+#   Console: "ch.Input.Remap <player> <binding> <key>", "ch.Input.Reset <player>", "ch.Input.Print <player>".
+#   Remap pause for player 2 only (window, 2 players, own settings slot; delete Saved/SaveGames/TestRemap_*.sav afterwards):
+#     "ch.Settings.Slot TestRemap,ch.Race.LocalPlayers 2,ch.Test.ExecAt 5@ch.Input.Remap 2 System.Pause.Gamepad_Special_Right Gamepad_Special_Left,
+#      ch.Test.MenuKeys 8@Gamepad_Special_Right#1/9@Gamepad_Special_Left#1/10@Gamepad_FaceButton_Bottom#1/11@Gamepad_Special_Right/12@Enter"
+#     (the old button does nothing for player 2, the new one pauses "by player 2", player 1 still pauses with the old one;
+#      run again without the ExecAt: "SETTINGS bindings ready for player 2: 1 changed" and the new button still pauses)
 # The Unreal editor must be closed.
 
 param(

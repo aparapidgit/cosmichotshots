@@ -96,6 +96,12 @@ void ARacePlayerController::ReceivedPlayer()
 
 void ARacePlayerController::AddInputMappingContexts()
 {
+	// This player's changed bindings (Options > Controls) first, so the contexts are built with them.
+	if (UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(this))
+	{
+		PlayerSettings->EnsureInputBindings();
+	}
+
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	if (!InputSubsystem)

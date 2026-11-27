@@ -1,5 +1,7 @@
 #include "Adventure/HubCharacter.h"
 
+#include "Player/PlayerSettingsSubsystem.h"
+
 #include "CosmicHotshotsGame.h"
 #include "Adventure/AdventureDefinitions.h"
 #include "Adventure/AdventureHubActors.h"
@@ -151,6 +153,11 @@ void AHubPlayerController::BeginPlay()
 	if (!InputSubsystem)
 	{
 		return;
+	}
+	// This player's changed bindings (Options > Controls) first, so the contexts are built with them.
+	if (UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(this))
+	{
+		PlayerSettings->EnsureInputBindings();
 	}
 	if (OnFootInput && OnFootInput->MappingContext)
 	{

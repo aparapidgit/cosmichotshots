@@ -9,6 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "InputCoreTypes.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "PlayerSettingsSubsystem.generated.h"
 
@@ -66,6 +67,39 @@ struct FPlayerSettingsData
 	/** HUD elements switched off in Options: one bit per EHudElement value. Everything is on by default. */
 	UPROPERTY(BlueprintReadOnly, Category = "HUD")
 	int32 HiddenHudElements = 0;
+
+	/**
+	 * Bindings this player changed in Options > Controls: binding name (the row's name in the input mapping
+	 * context, e.g. "Driving.Boost.Gamepad_FaceButton_Bottom") -> the key it is on now. Bindings that are not
+	 * listed have their default key.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	TMap<FName, FKey> InputBindings;
+};
+
+/** One remappable binding as the Controls screen shows it. */
+USTRUCT(BlueprintType)
+struct FInputBindingInfo
+{
+	GENERATED_BODY()
+
+	/** The row's name in its input mapping context; what RemapInputBinding takes. */
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	FName Name;
+
+	/** The action's name for the player ("Boost"). */
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	FText DisplayName;
+
+	/** "Driving", "System", "On foot". */
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	FText Category;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	FKey CurrentKey;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Controls")
+	FKey DefaultKey;
 };
 
 /** The save file of one local player's settings. */
@@ -118,8 +152,38 @@ public:
 	/** The camera tuning the Options screens and the settings use (project default, else class defaults). */
 	static const UCameraTuningData* GetCameraTuning();
 
+	// --- Controls (remappable bindings)
+	//
+	// Built on Enhanced Input's user settings (UEnhancedInputUserSettings): they hold the bindings of this
+	// player and put a changed key in place of the default one whenever the player's mappings are rebuilt.
+	// The changed bindings are saved here, with the player's other settings (not in the engine's own file).
+
+	/**
+	 * Makes this player's bindings known to the input system and applies the saved changes. Called by
+	 * everything that reads the settings; controllers call it when the player's input is set up. Does
+	 * nothing once it has succeeded.
+	 */
+	void EnsureInputBindings();
+
+	/** Every remappable binding of the game, with the key this player has it on. */
+	TArray<FInputBindingInfo> GetInputBindings();
+
+	/** Puts a binding on another key (saved at once, used from the next frame). False = no such binding or key. */
+	bool RemapInputBinding(FName BindingName, const FKey& NewKey);
+
+	/** All of this player's bindings back to their default keys. */
+	void ResetInputBindings();
+
 private:
 	void EnsureLoaded();
+
+	class UEnhancedInputUserSettings* GetInputUserSettings() const;
+
+	/** The bindings are registered and the saved changes applied. */
+	bool bInputBindingsReady = false;
+
+	/** The game's mapping contexts are known to this player's input user settings. */
+	bool bInputContextsRegistered = false;
 
 	/** Saves the settings and applies them to the vehicle this player drives now, if any. */
 	void HandleSettingsChanged();
