@@ -14,6 +14,7 @@
 #include "Race/RaceTypes.h"
 #include "RaceScreens.generated.h"
 
+class ARaceVehicle;
 class UCharacterDefinition;
 class UTextBlock;
 class UVerticalBox;
@@ -55,13 +56,29 @@ struct FRaceMenuOptionRow
 	TObjectPtr<UTextBlock> Text;
 };
 
-/** Base of the menu screens: a centred column of texts and buttons with gamepad focus. */
+/**
+ * Base of the menu screens: a centred column of texts and buttons with gamepad focus.
+ *
+ * Local multiplayer: a screen can belong to one player (SetMenuPlayer). While it is up, only that player's
+ * device reaches the menu; with MenuPlayerAny every player's does. Screens opened from it belong to the same
+ * player unless told otherwise. Without it (one human) the menu works as it always did.
+ */
 UCLASS(Abstract)
 class COSMICHOTSHOTSGAME_API URaceScreenWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
+	/** SetMenuPlayer: nobody in particular (no filtering: the menu's own input user drives it). */
+	static constexpr int32 MenuPlayerNone = -1;
+
+	/** SetMenuPlayer: every player's gamepad drives the menu. */
+	static constexpr int32 MenuPlayerAny = -2;
+
+	/** Call before the screen is shown: the player (0 = player 1) whose device drives this screen. */
+	void SetMenuPlayer(int32 InMenuPlayer) { MenuPlayer = InMenuPlayer; }
+	int32 GetMenuPlayer() const { return MenuPlayer; }
+
 	/** Adds the screen to the viewport, gives the first button the focus and switches the player to menu input. */
 	void ShowScreen();
 
@@ -82,12 +99,15 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual void NativeDestruct() override;
 
 	/** Creates a screen for the same player (to hand to OpenChildScreen). */
 	template <typename ScreenType>
 	ScreenType* CreateScreen()
 	{
-		return CreateWidget<ScreenType>(GetOwningPlayer(), ScreenType::StaticClass());
+		ScreenType* NewScreen = CreateWidget<ScreenType>(GetOwningPlayer(), ScreenType::StaticClass());
+		NewScreen->SetMenuPlayer(MenuPlayer);
+		return NewScreen;
 	}
 
 	/** Button that has the focus when the screen is shown for the first time. Set it in BuildScreen. */
@@ -158,6 +178,12 @@ private:
 
 	int32 FocusedButton = INDEX_NONE;
 
+	/** Whose screen this is in local multiplayer (a player index, MenuPlayerNone or MenuPlayerAny). */
+	int32 MenuPlayer = MenuPlayerNone;
+
+	/** Lets only the menu player's device through while the screen is up. */
+	TSharedPtr<class FMenuTurnInputProcessor> TurnProcessor;
+
 	/** Last button that had the focus: gets it back when the screen is shown again. */
 	int32 LastFocusedButton = INDEX_NONE;
 };
@@ -186,8 +212,6 @@ protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
 	virtual void HandleFocusChanged(int32 ButtonIndex) override;
-	virtual void HandleScreenShown() override;
-	virtual void NativeDestruct() override;
 
 private:
 	/** A player before this one drives the character already. */
@@ -198,9 +222,6 @@ private:
 
 	/** Whose pick this is (index into the setup's humans). */
 	int32 PlayerIndex = 0;
-
-	/** Lets only this player's device through while the screen is up (local multiplayer). */
-	TSharedPtr<class FMenuTurnInputProcessor> TurnProcessor;
 
 	/** Shows the passive of the character under the focus. */
 	UPROPERTY(Transient)
@@ -254,6 +275,12 @@ namespace CosmicHotshots::RaceUI
 {
 	/** 83.456 -> "1:23.456". */
 	COSMICHOTSHOTSGAME_API FString FormatRaceTime(float Seconds);
+
+	/**
+	 * Local multiplayer: 1..4 = this car is driven by that local player, in a game with more than one.
+	 * 0 = a computer driver, or the only human (who needs no number).
+	 */
+	COSMICHOTSHOTSGAME_API int32 GetLocalPlayerNumber(const ARaceVehicle* Vehicle);
 
 	/** Starts a race with this character for player 1 and the default setup (full grid, default difficulty). */
 	COSMICHOTSHOTSGAME_API void StartRaceWithCharacter(const UObject* WorldContext, const UCharacterDefinition* Character);

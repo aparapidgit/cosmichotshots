@@ -83,7 +83,19 @@ void ARacePlayerController::SetupInputComponent()
 void ARacePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	AddInputMappingContexts();
+}
 
+void ARacePlayerController::ReceivedPlayer()
+{
+	Super::ReceivedPlayer();
+	// A player added while the map is running (split-screen players join in the race's first tick) gets its
+	// local player only after BeginPlay, so the contexts are added here as well.
+	AddInputMappingContexts();
+}
+
+void ARacePlayerController::AddInputMappingContexts()
+{
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	if (!InputSubsystem)
@@ -117,17 +129,8 @@ bool ARacePlayerController::IsPrimaryLocalPlayer() const
 
 void ARacePlayerController::HandlePausePressed()
 {
-	// Split-screen: anybody can pause. The pause menu covers the whole window and belongs to the first player.
-	if (!IsPrimaryLocalPlayer())
-	{
-		ARacePlayerController* Primary = GetGameInstance() ? Cast<ARacePlayerController>(GetGameInstance()->GetFirstLocalPlayerController(GetWorld())) : nullptr;
-		if (Primary && Primary != this)
-		{
-			Primary->HandlePausePressed();
-		}
-		return;
-	}
-
+	// Split-screen: anybody can pause. The pause menu covers the whole window and belongs to the player who
+	// paused: only their device drives it, and its Options are their own settings.
 	// Nothing to pause on: no window, already paused, or a screen is up (character select, results).
 	if (!FApp::CanEverRender() || IsPaused() || (ScreenWidget && ScreenWidget->IsInViewport()))
 	{
@@ -145,6 +148,13 @@ void ARacePlayerController::HandlePausePressed()
 	}
 	UE_LOG(LogCosmicRace, Log, TEXT("FLOW pause: paused"));
 	URaceScreenWidget* PauseMenu = CreateWidget<UPauseMenuWidget>(this, UPauseMenuWidget::StaticClass());
+	const ULocalPlayer* PausingPlayer = GetLocalPlayer();
+	const bool bSeveralPlayers = GetGameInstance() && GetGameInstance()->GetNumLocalPlayers() > 1;
+	PauseMenu->SetMenuPlayer(bSeveralPlayers && PausingPlayer ? PausingPlayer->GetLocalPlayerIndex() : URaceScreenWidget::MenuPlayerNone);
+	if (bSeveralPlayers && PausingPlayer)
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW pause: by player %d"), PausingPlayer->GetLocalPlayerIndex() + 1);
+	}
 	PauseMenu->ShowScreen();
 }
 
@@ -308,6 +318,8 @@ void ARacePlayerController::HandleRaceFinished(const FRaceResultData& Results)
 	}
 	URaceResultsWidget* ResultsWidget = CreateWidget<URaceResultsWidget>(this, URaceResultsWidget::StaticClass());
 	ResultsWidget->SetResults(Results);
+	// Split-screen: the results are everybody's, so every gamepad drives them.
+	ResultsWidget->SetMenuPlayer(GetGameInstance() && GetGameInstance()->GetNumLocalPlayers() > 1 ? URaceScreenWidget::MenuPlayerAny : URaceScreenWidget::MenuPlayerNone);
 	ScreenWidget = ResultsWidget;
 	ScreenWidget->ShowScreen();
 }

@@ -100,6 +100,10 @@
 #   Character select in turn (same run as the join screen, each player on their own device; player 1 = keyboard keys, player 2 = "#1" keys):
 #                      ".../7@Down:Enter/8.5@Enter/9.5@Gamepad_DPad_Down#1:Gamepad_FaceButton_Bottom#1/10.5@Gamepad_DPad_Down#1:Gamepad_FaceButton_Bottom#1/12@Enter"
 #                      (player 1 picks; the Enter at 8.5 is not player 2's and does nothing; the press at 9.5 lands on the taken character and does nothing; then "player 2 picked")
+#   Pause by player 2 (window, on the track map; "#1" keys are reported as a second gamepad that belongs to player 2):
+#                      "ch.Race.LocalPlayers 2,ch.Race.Countdown 3,ch.Test.MenuKeys 9@Gamepad_Special_Right#1/10@Enter/12@Gamepad_FaceButton_Bottom#1"
+#                      (FLOW pause: by player 2; the Enter is player 1's and does nothing; player 2's accept button resumes)
+#   The HUD switches to its compact layout by itself in narrow viewports (3 and 4 players); results mark humans (P1)..(P4).
 # The Unreal editor must be closed.
 
 param(

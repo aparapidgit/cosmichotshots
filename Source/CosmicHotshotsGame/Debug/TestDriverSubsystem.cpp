@@ -1,5 +1,7 @@
 #include "Debug/TestDriverSubsystem.h"
 
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+
 #include "CosmicHotshotsGame.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -70,6 +72,16 @@ void UTestDriverSubsystem::Tick(float DeltaTime)
 			{
 				HeldKey = KeyName;
 				HeldKeyUser = FMath::Max(FCString::Atoi(*UserText), 0);
+
+				// No such gamepad is plugged in during a test: tell the engine the device exists and whose it is,
+				// the way a real second gamepad is reported, or the game hands its presses to player 1.
+				IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+				const FInputDeviceId TestDevice = FInputDeviceId::CreateFromInternalId(HeldKeyUser);
+				const FPlatformUserId TestUser = FPlatformMisc::GetPlatformUserForUserIndex(HeldKeyUser);
+				if (DeviceMapper.GetUserForInputDevice(TestDevice) != TestUser)
+				{
+					DeviceMapper.Internal_MapInputDeviceToUser(TestDevice, TestUser, EInputDeviceConnectionState::Connected);
+				}
 			}
 			FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(FKey(*HeldKey), FModifierKeysState(), HeldKeyUser, /*bInIsRepeat=*/false, 0, 0));
 		}

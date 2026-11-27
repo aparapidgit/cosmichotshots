@@ -19,6 +19,7 @@
 #include "Passive/PassiveBase.h"
 #include "Passive/VehiclePassiveComponent.h"
 #include "Race/RaceGameState.h"
+#include "UI/RaceScreens.h"
 #include "Vehicle/HoverMovementComponent.h"
 #include "Vehicle/RaceVehicle.h"
 #include "Vehicle/VehicleModifierComponent.h"
@@ -42,6 +43,17 @@ namespace
 	constexpr float HudMeterHeight = 22.f;
 	constexpr float HudMeterBottomMargin = 40.f;
 	constexpr float HudMeterSegmentGap = 3.f;
+
+	// Compact layout: used when the HUD's own part of the screen is narrower than this (Slate units), which is
+	// the case for the side-by-side viewports of a 3 or 4 player split-screen.
+	constexpr float HudCompactBelowWidth = 1200.f;
+	constexpr int32 HudCompactStandingFontSize = 13;
+	constexpr int32 HudCompactPlaceFontSize = 40;
+	constexpr int32 HudCompactLapFontSize = 17;
+	constexpr int32 HudCompactInfoFontSize = 13;
+	constexpr float HudCompactMeterWidth = 300.f;
+	/** Gap between the meter and the status lines above it in the compact layout. */
+	constexpr float HudCompactStatusGap = 8.f;
 
 	const FLinearColor HudShadowColour(0.f, 0.f, 0.f, 0.85f);
 	const FVector2D HudShadowOffset(1.5, 1.5);
@@ -133,7 +145,7 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 
 		// --- Energy Core meter: bottom centre (segments are added when the vehicle's tuning is known)
 		EnergyCoreBox = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UCanvasPanelSlot* MeterSlot = Root->AddChildToCanvas(EnergyCoreBox);
+		MeterSlot = Root->AddChildToCanvas(EnergyCoreBox);
 		MeterSlot->SetAnchors(FAnchors(0.5f, 1.f));
 		MeterSlot->SetAlignment(FVector2D(0.5, 1.0));
 		MeterSlot->SetPosition(FVector2D(0.0, -HudMeterBottomMargin));
@@ -159,7 +171,7 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 		StatusBox->AddChildToVerticalBox(PassiveText)->SetHorizontalAlignment(HAlign_Right);
 		AbilityText = MakeText(HudInfoFontSize);
 		StatusBox->AddChildToVerticalBox(AbilityText)->SetHorizontalAlignment(HAlign_Right);
-		UCanvasPanelSlot* StatusSlot = Root->AddChildToCanvas(StatusBox);
+		StatusSlot = Root->AddChildToCanvas(StatusBox);
 		StatusSlot->SetAnchors(FAnchors(1.f, 1.f));
 		StatusSlot->SetAlignment(FVector2D(1.0, 1.0));
 		StatusSlot->SetPosition(FVector2D(-HudMargin, -HudMargin));
@@ -173,9 +185,58 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 	return Super::RebuildWidget();
 }
 
+void URaceHudWidget::ApplyLayout(bool bCompact)
+{
+	bLayoutApplied = true;
+	bCompactLayout = bCompact;
+
+	const auto SetFontSize = [](UTextBlock* Block, int32 Size)
+	{
+		if (Block)
+		{
+			FSlateFontInfo Font = Block->GetFont();
+			Font.Size = Size;
+			Block->SetFont(Font);
+		}
+	};
+	for (UTextBlock* Line : StandingLines)
+	{
+		SetFontSize(Line, bCompact ? HudCompactStandingFontSize : HudStandingFontSize);
+	}
+	SetFontSize(PlaceText, bCompact ? HudCompactPlaceFontSize : HudPlaceFontSize);
+	SetFontSize(LapText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
+	SetFontSize(ItemSlotText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
+	for (UTextBlock* Info : { EffectsText.Get(), PassiveText.Get(), AbilityText.Get() })
+	{
+		SetFontSize(Info, bCompact ? HudCompactInfoFontSize : HudInfoFontSize);
+	}
+
+	// The meter and the status lines share the bottom edge on a wide screen; on a narrow one the status lines
+	// move up, above the meter, so they never run into it.
+	if (MeterSlot)
+	{
+		MeterSlot->SetSize(FVector2D(bCompact ? HudCompactMeterWidth : HudMeterWidth, HudMeterHeight));
+	}
+	if (StatusSlot)
+	{
+		StatusSlot->SetPosition(FVector2D(-HudMargin, bCompact ? -(HudMeterBottomMargin + HudMeterHeight + HudCompactStatusGap) : -HudMargin));
+	}
+}
+
 void URaceHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// The layout follows the size of this player's part of the screen (it changes with the number of players).
+	const float HudWidth = MyGeometry.GetLocalSize().X;
+	if (HudWidth > 1.f)
+	{
+		const bool bCompact = HudWidth < HudCompactBelowWidth;
+		if (!bLayoutApplied || bCompact != bCompactLayout)
+		{
+			ApplyLayout(bCompact);
+		}
+	}
 
 	const APlayerController* Player = GetOwningPlayer();
 	const ARaceVehicle* OwnVehicle = Player ? Cast<ARaceVehicle>(Player->GetPawn()) : nullptr;
@@ -292,8 +353,11 @@ void URaceHudWidget::UpdateStandings(const ARaceGameState& RaceState, const ARac
 		const FString Name = Character ? Character->DisplayName.ToString() : GetNameSafe(Standing.Vehicle);
 		const bool bHoldsItem = bShowItemMarker && RaceState.GetItemSystem()->GetSlot(Standing.Vehicle).State != EItemSlotState::Empty;
 
-		// "> " marks the local player; "[item]" is the generic "holds an item" mark; a finished driver is ticked off.
-		Line->SetText(FText::FromString(FString::Printf(TEXT("%s%d  %s%s%s"), bOwn ? TEXT("> ") : TEXT("   "), Standing.Rank, *Name,
+		// "> " marks the local player; "P2" is a human's player number in local multiplayer; "[item]" is the
+		// generic "holds an item" mark; a finished driver is ticked off.
+		const int32 PlayerNumber = CosmicHotshots::RaceUI::GetLocalPlayerNumber(Standing.Vehicle);
+		const FString PlayerMark = PlayerNumber > 0 ? FString::Printf(TEXT("  P%d"), PlayerNumber) : FString();
+		Line->SetText(FText::FromString(FString::Printf(TEXT("%s%d  %s%s%s%s"), bOwn ? TEXT("> ") : TEXT("   "), Standing.Rank, *Name, *PlayerMark,
 			bHoldsItem ? TEXT("  [item]") : TEXT(""), Standing.bFinished ? TEXT("  (finished)") : TEXT(""))));
 		// While the character's ability runs or its passive is giving the car something, the name glows in
 		// the character's colour: bright pulsing text with an outline of that colour.

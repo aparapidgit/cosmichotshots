@@ -20,6 +20,7 @@ class COSMICHOTSHOTSGAME_API ARacePlayerController : public APlayerController
 
 public:
 	virtual void BeginPlay() override;
+	virtual void ReceivedPlayer() override;
 	virtual void PlayerTick(float DeltaTime) override;
 
 	/**
@@ -42,6 +43,9 @@ protected:
 	virtual void OnUnPossess() override;
 
 private:
+	/** Gives this player's input the driving and system mapping contexts. Safe to call more than once. */
+	void AddInputMappingContexts();
+
 	/** The first local player: owns what belongs to the whole race (results, pause menu, character select). */
 	bool IsPrimaryLocalPlayer() const;
 

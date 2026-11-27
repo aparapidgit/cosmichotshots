@@ -43,6 +43,18 @@ private:
 	void UpdatePassiveAndEffects(const ARaceVehicle& OwnVehicle);
 	void UpdateAbility(const ARaceVehicle& OwnVehicle);
 
+	/** Small viewports (split-screen): smaller text, a narrower Energy Core meter, and the status lines above it. */
+	void ApplyLayout(bool bCompact);
+
+	bool bLayoutApplied = false;
+	bool bCompactLayout = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UCanvasPanelSlot> MeterSlot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanelSlot> StatusSlot;
+
 	/** Is the character's active ability running, or its passive giving the car something right now? (Its name glows then.) */
 	static bool IsCharacterPowerActive(const ARaceVehicle& Vehicle);
 

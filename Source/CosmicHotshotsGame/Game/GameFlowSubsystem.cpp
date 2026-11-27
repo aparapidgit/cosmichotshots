@@ -85,6 +85,15 @@ int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count, bool bKeyboardForPlay
 	return GameInstance->GetNumLocalPlayers();
 }
 
+bool UGameFlowSubsystem::IsKeyboardForPlayerOne() const
+{
+	if (GetGameInstance()->GetNumLocalPlayers() > 1)
+	{
+		return GetDefault<UGameMapsSettings>()->GetSkipAssigningGamepadToPlayer1();
+	}
+	return SingleRaceSetup.bKeyboardForPlayerOne;
+}
+
 void UGameFlowSubsystem::OpenAdventureHub(const UObject* WorldContext)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;

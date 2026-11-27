@@ -115,6 +115,12 @@ public:
 	 */
 	int32 SetLocalPlayerCount(int32 Count, bool bKeyboardForPlayerOne = false);
 
+	/**
+	 * Does player 1 drive with the keyboard (so gamepad N is player N+1)? In a race with several humans: how the
+	 * race was set up. Otherwise: what the Single Race setup being filled in says.
+	 */
+	bool IsKeyboardForPlayerOne() const;
+
 	/** Opens the Adventure hub map (after the Adventure menu, and when the player comes back from a race). */
 	void OpenAdventureHub(const UObject* WorldContext);
 

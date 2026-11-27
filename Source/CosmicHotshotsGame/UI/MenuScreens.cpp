@@ -389,6 +389,7 @@ void URaceSetupWidget::HandleButton(int32 ButtonIndex)
 
 	UCharacterSelectWidget* CharacterSelect = CreateScreen<UCharacterSelectWidget>();
 	CharacterSelect->SetPartOfRaceSetup(true);
+	CharacterSelect->SetMenuPlayer(GetNumPlayers() > 1 ? 0 : MenuPlayerNone);
 	OpenChildScreen(CharacterSelect);
 }
 

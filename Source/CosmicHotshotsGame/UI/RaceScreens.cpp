@@ -11,6 +11,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -72,6 +73,14 @@ FString CosmicHotshots::RaceUI::FormatRaceTime(float Seconds)
 	return FString::Printf(TEXT("%d:%02d.%03d"), TotalMilliseconds / 60000, (TotalMilliseconds / 1000) % 60, TotalMilliseconds % 1000);
 }
 
+int32 CosmicHotshots::RaceUI::GetLocalPlayerNumber(const ARaceVehicle* Vehicle)
+{
+	const APlayerController* Player = Vehicle ? Cast<APlayerController>(Vehicle->GetController()) : nullptr;
+	const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	return GameInstance && GameInstance->GetNumLocalPlayers() > 1 ? LocalPlayer->GetLocalPlayerIndex() + 1 : 0;
+}
+
 void CosmicHotshots::RaceUI::StartRaceWithCharacter(const UObject* WorldContext, const UCharacterDefinition* Character)
 {
 	UGameFlowSubsystem* Flow = GetFlow(WorldContext);
@@ -88,6 +97,86 @@ void CosmicHotshots::RaceUI::StartRaceWithCharacter(const UObject* WorldContext,
 	Flow->SetRaceConfig(Config);
 	Flow->StartRace(WorldContext);
 }
+
+// --- FMenuTurnInputProcessor
+
+/**
+ * Local multiplayer menus where the players take turns: while it is registered, only the device of the player
+ * whose turn it is reaches the menu. The menu's focus belongs to input user 0 (keyboard and first gamepad), so
+ * the presses of another gamepad are handed on as user 0's; everybody else's are swallowed. With
+ * URaceScreenWidget::MenuPlayerAny nobody is swallowed: every gamepad drives the menu.
+ * Who owns a device follows the race setup: gamepad N is player N, or player N+1 when player 1 has the keyboard.
+ */
+class FMenuTurnInputProcessor : public IInputProcessor
+{
+public:
+	FMenuTurnInputProcessor(const UUserWidget* InScreen, int32 InPlayerIndex, bool bInKeyboardForPlayerOne)
+		: Screen(InScreen), PlayerIndex(InPlayerIndex), bKeyboardForPlayerOne(bInKeyboardForPlayerOne)
+	{
+	}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
+		{
+			SlateApp.ProcessKeyDownEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, InKeyEvent.IsRepeat(), InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
+		});
+	}
+
+	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
+		{
+			SlateApp.ProcessKeyUpEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, /*bInIsRepeat=*/false, InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
+		});
+	}
+
+	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
+	{
+		return Filter(InAnalogInputEvent, [&SlateApp, &InAnalogInputEvent]()
+		{
+			SlateApp.ProcessAnalogInputEvent(FAnalogInputEvent(InAnalogInputEvent.GetKey(), InAnalogInputEvent.GetModifierKeys(), MenuUser,
+				InAnalogInputEvent.IsRepeat(), InAnalogInputEvent.GetCharacter(), InAnalogInputEvent.GetKeyCode(), InAnalogInputEvent.GetAnalogValue()));
+		});
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("MenuTurn"); }
+
+private:
+	/** The input user the menus listen to. */
+	static constexpr uint32 MenuUser = 0;
+
+	/** Returns true when the event must not reach the menu as it is. Forward = send it again as the menu's user. */
+	template <typename ForwardType>
+	bool Filter(const FKeyEvent& Event, ForwardType&& Forward)
+	{
+		const UUserWidget* TurnScreen = Screen.Get();
+		if (bForwarding || !TurnScreen || !TurnScreen->IsInViewport())
+		{
+			return false;
+		}
+		// The keyboard is always player 1's.
+		const int32 Owner = Event.GetKey().IsGamepadKey() ? static_cast<int32>(Event.GetUserIndex()) + (bKeyboardForPlayerOne ? 1 : 0) : 0;
+		if (PlayerIndex != URaceScreenWidget::MenuPlayerAny && Owner != PlayerIndex)
+		{
+			return true;
+		}
+		if (Event.GetUserIndex() == MenuUser)
+		{
+			return false;
+		}
+		TGuardValue<bool> Guard(bForwarding, true);
+		Forward();
+		return true;
+	}
+
+	TWeakObjectPtr<const UUserWidget> Screen;
+	int32 PlayerIndex = 0;
+	bool bKeyboardForPlayerOne = false;
+	bool bForwarding = false;
+};
 
 // --- URaceMenuButton
 
@@ -267,6 +356,14 @@ void URaceScreenWidget::ShowScreen()
 	AddToViewport(ScreenZOrder);
 	HandleScreenShown();
 
+	// Local multiplayer: this screen's player only (or everybody), for as long as the screen is up.
+	if (MenuPlayer != MenuPlayerNone && !TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		const UGameFlowSubsystem* TurnFlow = UGameFlowSubsystem::Get(this);
+		TurnProcessor = MakeShared<FMenuTurnInputProcessor>(this, MenuPlayer, TurnFlow && TurnFlow->IsKeyboardForPlayerOne());
+		FSlateApplication::Get().RegisterInputPreProcessor(TurnProcessor);
+	}
+
 	APlayerController* Player = GetOwningPlayer();
 	if (!Player)
 	{
@@ -362,6 +459,22 @@ void URaceScreenWidget::HideScreen()
 		Player->SetInputMode(FInputModeGameOnly());
 		Player->SetShowMouseCursor(false);
 	}
+	// The menu had the keyboard's focus whoever owned it: every player's input goes back to the game.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetAllUserFocusToGameViewport();
+	}
+}
+
+void URaceScreenWidget::NativeDestruct()
+{
+	// Off the viewport: the devices are free again (a screen opened from this one sets up its own filter).
+	if (TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(TurnProcessor);
+	}
+	TurnProcessor.Reset();
+	Super::NativeDestruct();
 }
 
 void URaceScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -389,85 +502,6 @@ void URaceScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		HandleFocusChanged(FocusedButton);
 	}
 }
-
-// --- FMenuTurnInputProcessor
-
-/**
- * Local multiplayer menus where the players take turns: while it is registered, only the device of the player
- * whose turn it is reaches the menu. The menu's focus belongs to input user 0 (keyboard and first gamepad), so
- * the presses of another gamepad are handed on as user 0's; everybody else's are swallowed.
- * Who owns a device follows the race setup: gamepad N is player N, or player N+1 when player 1 has the keyboard.
- */
-class FMenuTurnInputProcessor : public IInputProcessor
-{
-public:
-	FMenuTurnInputProcessor(const UUserWidget* InScreen, int32 InPlayerIndex, bool bInKeyboardForPlayerOne)
-		: Screen(InScreen), PlayerIndex(InPlayerIndex), bKeyboardForPlayerOne(bInKeyboardForPlayerOne)
-	{
-	}
-
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
-
-	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
-	{
-		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
-		{
-			SlateApp.ProcessKeyDownEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, InKeyEvent.IsRepeat(), InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
-		});
-	}
-
-	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
-	{
-		return Filter(InKeyEvent, [&SlateApp, &InKeyEvent]()
-		{
-			SlateApp.ProcessKeyUpEvent(FKeyEvent(InKeyEvent.GetKey(), InKeyEvent.GetModifierKeys(), MenuUser, /*bInIsRepeat=*/false, InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode()));
-		});
-	}
-
-	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
-	{
-		return Filter(InAnalogInputEvent, [&SlateApp, &InAnalogInputEvent]()
-		{
-			SlateApp.ProcessAnalogInputEvent(FAnalogInputEvent(InAnalogInputEvent.GetKey(), InAnalogInputEvent.GetModifierKeys(), MenuUser,
-				InAnalogInputEvent.IsRepeat(), InAnalogInputEvent.GetCharacter(), InAnalogInputEvent.GetKeyCode(), InAnalogInputEvent.GetAnalogValue()));
-		});
-	}
-
-	virtual const TCHAR* GetDebugName() const override { return TEXT("MenuTurn"); }
-
-private:
-	/** The input user the menus listen to. */
-	static constexpr uint32 MenuUser = 0;
-
-	/** Returns true when the event must not reach the menu as it is. Forward = send it again as the menu's user. */
-	template <typename ForwardType>
-	bool Filter(const FKeyEvent& Event, ForwardType&& Forward)
-	{
-		const UUserWidget* TurnScreen = Screen.Get();
-		if (bForwarding || !TurnScreen || !TurnScreen->IsInViewport())
-		{
-			return false;
-		}
-		// The keyboard is always player 1's.
-		const int32 Owner = Event.GetKey().IsGamepadKey() ? static_cast<int32>(Event.GetUserIndex()) + (bKeyboardForPlayerOne ? 1 : 0) : 0;
-		if (Owner != PlayerIndex)
-		{
-			return true;
-		}
-		if (Event.GetUserIndex() == MenuUser)
-		{
-			return false;
-		}
-		TGuardValue<bool> Guard(bForwarding, true);
-		Forward();
-		return true;
-	}
-
-	TWeakObjectPtr<const UUserWidget> Screen;
-	int32 PlayerIndex = 0;
-	bool bKeyboardForPlayerOne = false;
-	bool bForwarding = false;
-};
 
 // --- UCharacterSelectWidget
 
@@ -515,29 +549,6 @@ void UCharacterSelectWidget::BuildScreen()
 	DescriptionText = AddLine(FText::GetEmpty(), ScreenDimColour);
 }
 
-void UCharacterSelectWidget::HandleScreenShown()
-{
-	Super::HandleScreenShown();
-
-	// Several humans: this player's device only, for as long as the screen is up.
-	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
-	if (bPartOfRaceSetup && Flow && Flow->EditSingleRaceSetup().HumanCharacters.Num() > 1 && !TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
-	{
-		TurnProcessor = MakeShared<FMenuTurnInputProcessor>(this, PlayerIndex, Flow->EditSingleRaceSetup().bKeyboardForPlayerOne);
-		FSlateApplication::Get().RegisterInputPreProcessor(TurnProcessor);
-	}
-}
-
-void UCharacterSelectWidget::NativeDestruct()
-{
-	if (TurnProcessor.IsValid() && FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(TurnProcessor);
-	}
-	TurnProcessor.Reset();
-	Super::NativeDestruct();
-}
-
 void UCharacterSelectWidget::HandleFocusChanged(int32 ButtonIndex)
 {
 	if (!DescriptionText)
@@ -582,11 +593,15 @@ void UCharacterSelectWidget::HandleButton(int32 ButtonIndex)
 			UCharacterSelectWidget* NextPlayer = CreateScreen<UCharacterSelectWidget>();
 			NextPlayer->SetPartOfRaceSetup(true);
 			NextPlayer->SetPlayerIndex(PlayerIndex + 1);
+			NextPlayer->SetMenuPlayer(PlayerIndex + 1);
 			OpenChildScreen(NextPlayer);
 		}
 		else
 		{
-			OpenChildScreen(CreateScreen<UTrackSelectWidget>());
+			// The track is player 1's choice again.
+			UTrackSelectWidget* TrackSelect = CreateScreen<UTrackSelectWidget>();
+			TrackSelect->SetMenuPlayer(Humans.Num() > 1 ? 0 : MenuPlayerNone);
+			OpenChildScreen(TrackSelect);
 		}
 		return;
 	}
@@ -612,7 +627,10 @@ void URaceResultsWidget::BuildScreen()
 		const FString TimeText = Entry.bFinished
 			? FString::Printf(TEXT("%s   best lap %s"), *CosmicHotshots::RaceUI::FormatRaceTime(Entry.TotalTime), *CosmicHotshots::RaceUI::FormatRaceTime(Entry.BestLapTime))
 			: FString(TEXT("did not finish"));
-		AddLine(FText::FromString(FString::Printf(TEXT("%d.  %s%s   %s"), Entry.Place, *Name.ToString(), Entry.bHuman ? TEXT("  (YOU)") : TEXT(""), *TimeText)),
+		// One human is "YOU"; several are told apart by their player number.
+		const int32 PlayerNumber = CosmicHotshots::RaceUI::GetLocalPlayerNumber(Entry.Vehicle);
+		const FString HumanMark = !Entry.bHuman ? FString() : PlayerNumber > 0 ? FString::Printf(TEXT("  (P%d)"), PlayerNumber) : FString(TEXT("  (YOU)"));
+		AddLine(FText::FromString(FString::Printf(TEXT("%d.  %s%s   %s"), Entry.Place, *Name.ToString(), *HumanMark, *TimeText)),
 			Entry.bHuman ? ScreenOwnRowColour : FLinearColor::White);
 	}
 
