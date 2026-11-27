@@ -11,6 +11,9 @@
 #include "Player/PlayerSettingsSubsystem.h"
 #include "UI/AdventureScreens.h"
 #include "Game/CosmicHotshotsSettings.h"
+#include "Components/TextBlock.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Game/GameFlowSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -53,9 +56,51 @@ namespace
 	/** Two FOV values closer than this (degrees) are the same position of the FOV slider. */
 	constexpr float FovMatchTolerance = 0.5f;
 
-	/** Humans in a Single Race until split-screen exists. */
-	constexpr int32 SetupHumanPlayers = 1;
+	// Values of the "Player 1 drives with" row.
+	constexpr int32 PlayerOneGamepadValue = 0;
+	constexpr int32 PlayerOneKeyboardValue = 1;
+
+	const FLinearColor JoinWaitingColour(1.f, 0.85f, 0.2f, 1.f);
+	const FLinearColor JoinReadyColour(0.4f, 1.f, 0.4f, 1.f);
+
+	TArray<FText> MakeRivalValues(int32 NumHumans)
+	{
+		TArray<FText> Values;
+		for (int32 Rivals = 0; Rivals <= UCosmicHotshotsSettings::MaxGridSize - NumHumans; ++Rivals)
+		{
+			Values.Add(FText::AsNumber(Rivals));
+		}
+		return Values;
+	}
 }
+
+/**
+ * Sees the accept button of every gamepad while the race setup is up, before Slate hands the press to a widget:
+ * a gamepad that is not player 1's has no focus in the menu, so its presses would otherwise go nowhere.
+ */
+class FRaceJoinInputProcessor : public IInputProcessor
+{
+public:
+	explicit FRaceJoinInputProcessor(URaceSetupWidget* InScreen) : Screen(InScreen) {}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		URaceSetupWidget* SetupScreen = Screen.Get();
+		if (!SetupScreen || !SetupScreen->IsInViewport() || InKeyEvent.IsRepeat() || InKeyEvent.GetKey() != EKeys::Gamepad_FaceButton_Bottom)
+		{
+			return false;
+		}
+		// Gamepad N reports as input user N.
+		return SetupScreen->HandleGamepadJoinPress(InKeyEvent.GetUserIndex());
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("RaceJoin"); }
+
+private:
+	TWeakObjectPtr<URaceSetupWidget> Screen;
+};
 
 // --- UMenuDialogWidget
 
@@ -153,15 +198,29 @@ void URaceSetupWidget::BuildScreen()
 
 	AddTitle(LOCTEXT("SetupTitle", "SINGLE RACE"));
 
-	// Local multiplayer (2-4 players, split-screen) comes later: one player for now, shown as a fixed row.
-	AddOptionRow(LOCTEXT("SetupPlayers", "Players"), { FText::AsNumber(SetupHumanPlayers) }, 0);
-
-	TArray<FText> RivalValues;
-	for (int32 Rivals = 0; Rivals <= UCosmicHotshotsSettings::MaxGridSize - SetupHumanPlayers; ++Rivals)
+	// Local multiplayer: 1 to 4 humans on one screen (split-screen). Row value = humans - 1.
+	const int32 SetupHumans = FMath::Clamp(Setup.HumanCharacters.Num(), 1, UCosmicHotshotsSettings::MaxLocalPlayers);
+	TArray<FText> PlayerValues;
+	for (int32 Players = 1; Players <= UCosmicHotshotsSettings::MaxLocalPlayers; ++Players)
 	{
-		RivalValues.Add(FText::AsNumber(Rivals));
+		PlayerValues.Add(FText::AsNumber(Players));
 	}
-	RivalsRow = AddOptionRow(LOCTEXT("SetupRivals", "Rivals"), RivalValues, Setup.NumAIOpponents);
+	PlayersRow = AddOptionRow(LOCTEXT("SetupPlayers", "Players"), PlayerValues, SetupHumans - 1);
+
+	// Who gets which gamepad: gamepad N is player N, or player 1 takes the keyboard and the gamepads start at player 2.
+	PlayerOneDeviceRow = AddOptionRow(LOCTEXT("SetupPlayerOneDevice", "Player 1 drives with"),
+		{ LOCTEXT("SetupPlayerOneGamepad", "Gamepad 1"), LOCTEXT("SetupPlayerOneKeyboard", "Keyboard") },
+		Setup.bKeyboardForPlayerOne ? PlayerOneKeyboardValue : PlayerOneGamepadValue);
+
+	// One line per possible extra player: who still has to press the accept button on their gamepad.
+	JoinedPlayers.Init(false, UCosmicHotshotsSettings::MaxLocalPlayers);
+	JoinLines.Reset();
+	for (int32 PlayerIndex = 1; PlayerIndex < UCosmicHotshotsSettings::MaxLocalPlayers; ++PlayerIndex)
+	{
+		JoinLines.Add(AddLine(FText::GetEmpty()));
+	}
+
+	RivalsRow = AddOptionRow(LOCTEXT("SetupRivals", "Rivals"), MakeRivalValues(SetupHumans), Setup.NumAIOpponents);
 
 	// Value 0 = the track's own lap count, value N = N laps (the same meaning as FRaceSessionConfig::NumLaps).
 	TArray<FText> LapValues;
@@ -191,7 +250,114 @@ void URaceSetupWidget::BuildScreen()
 
 	AddButton(LOCTEXT("SetupNext", "Next"));
 	NextButton = ItemBoxesRow + 1;
+	HintLine = AddLine(FText::GetEmpty(), JoinWaitingColour);
 	InitialFocusButton = RivalsRow;
+	RefreshPlayers();
+}
+
+int32 URaceSetupWidget::GetNumPlayers() const
+{
+	return GetOptionValue(PlayersRow) + 1;
+}
+
+bool URaceSetupWidget::IsKeyboardForPlayerOne() const
+{
+	return GetOptionValue(PlayerOneDeviceRow) == PlayerOneKeyboardValue;
+}
+
+bool URaceSetupWidget::HaveAllPlayersJoined() const
+{
+	for (int32 PlayerIndex = 1; PlayerIndex < GetNumPlayers(); ++PlayerIndex)
+	{
+		if (!JoinedPlayers.IsValidIndex(PlayerIndex) || !JoinedPlayers[PlayerIndex])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void URaceSetupWidget::RefreshPlayers()
+{
+	const int32 NumPlayers = GetNumPlayers();
+	SetOptionRowValues(RivalsRow, MakeRivalValues(NumPlayers), GetOptionValue(RivalsRow));
+
+	// Player P (1-based) drives gamepad P, or gamepad P-1 when player 1 has the keyboard.
+	const int32 GamepadOffset = IsKeyboardForPlayerOne() ? 0 : 1;
+	for (int32 PlayerIndex = 1; PlayerIndex < UCosmicHotshotsSettings::MaxLocalPlayers; ++PlayerIndex)
+	{
+		UTextBlock* Line = JoinLines.IsValidIndex(PlayerIndex - 1) ? JoinLines[PlayerIndex - 1].Get() : nullptr;
+		if (!Line)
+		{
+			continue;
+		}
+		if (PlayerIndex >= NumPlayers)
+		{
+			Line->SetText(FText::GetEmpty());
+			continue;
+		}
+		const bool bJoined = JoinedPlayers[PlayerIndex];
+		Line->SetText(bJoined
+			? FText::Format(LOCTEXT("SetupJoined", "Player {0}: ready  (gamepad {1})"), FText::AsNumber(PlayerIndex + 1), FText::AsNumber(PlayerIndex + GamepadOffset))
+			: FText::Format(LOCTEXT("SetupJoinPrompt", "Player {0}: press A / Cross on gamepad {1}"), FText::AsNumber(PlayerIndex + 1), FText::AsNumber(PlayerIndex + GamepadOffset)));
+		Line->SetColorAndOpacity(FSlateColor(bJoined ? JoinReadyColour : JoinWaitingColour));
+	}
+	if (HintLine && HaveAllPlayersJoined())
+	{
+		HintLine->SetText(FText::GetEmpty());
+	}
+}
+
+void URaceSetupWidget::HandleOptionChanged(int32 ButtonIndex, int32 Value)
+{
+	if (ButtonIndex == PlayerOneDeviceRow)
+	{
+		// Other gamepads belong to other players now: everybody joins again.
+		JoinedPlayers.Init(false, UCosmicHotshotsSettings::MaxLocalPlayers);
+	}
+	if (ButtonIndex == PlayersRow || ButtonIndex == PlayerOneDeviceRow)
+	{
+		RefreshPlayers();
+	}
+}
+
+bool URaceSetupWidget::HandleGamepadJoinPress(int32 GamepadIndex)
+{
+	const int32 PlayerIndex = GamepadIndex + (IsKeyboardForPlayerOne() ? 1 : 0);
+	if (PlayerIndex < 1 || PlayerIndex >= GetNumPlayers() || !JoinedPlayers.IsValidIndex(PlayerIndex))
+	{
+		// Player 1's gamepad (it runs the menu), or a gamepad nobody plays with.
+		return false;
+	}
+	if (!JoinedPlayers[PlayerIndex])
+	{
+		JoinedPlayers[PlayerIndex] = true;
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW race setup: player %d joined on gamepad %d"), PlayerIndex + 1, GamepadIndex + 1);
+		RefreshPlayers();
+	}
+	// Another player's button never clicks the menu, joined already or not.
+	return true;
+}
+
+void URaceSetupWidget::HandleScreenShown()
+{
+	Super::HandleScreenShown();
+	if (!JoinProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		JoinProcessor = MakeShared<FRaceJoinInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(JoinProcessor);
+	}
+}
+
+void URaceSetupWidget::NativeDestruct()
+{
+	// Off the viewport (a child screen opened, or the menu was left): the gamepads are the menu's again.
+	if (JoinProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(JoinProcessor);
+	}
+	JoinProcessor.Reset();
+	Super::NativeDestruct();
 }
 
 void URaceSetupWidget::HandleButton(int32 ButtonIndex)
@@ -202,7 +368,20 @@ void URaceSetupWidget::HandleButton(int32 ButtonIndex)
 		return;
 	}
 
+	if (!HaveAllPlayersJoined())
+	{
+		// Nobody starts a race for a player who has no gamepad in their hands.
+		if (HintLine)
+		{
+			HintLine->SetText(LOCTEXT("SetupJoinHint", "Every player has to join first (or lower Players)."));
+		}
+		return;
+	}
+
 	FRaceSessionConfig& Setup = Flow->EditSingleRaceSetup();
+	// Players who were in the last setup keep their character; new ones start without one.
+	Setup.HumanCharacters.SetNum(GetNumPlayers());
+	Setup.bKeyboardForPlayerOne = IsKeyboardForPlayerOne();
 	Setup.NumAIOpponents = GetOptionValue(RivalsRow);
 	Setup.NumLaps = GetOptionValue(LapsRow);
 	Setup.AIDifficulty = GetOptionValue(DifficultyRow);

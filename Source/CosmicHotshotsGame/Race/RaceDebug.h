@@ -33,6 +33,9 @@ namespace CosmicHotshots::RaceCVars
 
 	/** Humans in a race that has no setup from the menus (1..4, split-screen). Read when the race starts. */
 	extern TAutoConsoleVariable<int32> LocalPlayers;
+
+	/** 1 = in a race without a setup, player 1 drives with the keyboard and the first gamepad belongs to player 2. */
+	extern TAutoConsoleVariable<int32> KeyboardPlayerOne;
 }
 
 namespace CosmicHotshots::RaceCVars

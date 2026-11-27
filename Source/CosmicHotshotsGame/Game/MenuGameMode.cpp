@@ -81,10 +81,16 @@ void AMenuPlayerController::SetUpMenu()
 		TArray<FString> SetupParts;
 		CosmicHotshots::RaceCVars::AutoSetup.GetValueOnGameThread().ParseIntoArray(SetupParts, TEXT(":"));
 		UGameFlowSubsystem* AutoFlow = UGameFlowSubsystem::Get(this);
-		if (SetupParts.Num() == AutoSetupNumParts && AutoFlow)
+		if (SetupParts.Num() >= AutoSetupNumParts && AutoFlow)
 		{
 			FRaceSessionConfig& Setup = AutoFlow->EditSingleRaceSetup();
 			Setup.HumanCharacters = { PickedCharacter };
+			// Optional 5th and 6th part: humans (the ones after the first get a free character) and "keyboard for player 1".
+			if (SetupParts.IsValidIndex(AutoSetupNumParts))
+			{
+				Setup.HumanCharacters.SetNum(FMath::Clamp(FCString::Atoi(*SetupParts[AutoSetupNumParts]), 1, UCosmicHotshotsSettings::MaxLocalPlayers));
+			}
+			Setup.bKeyboardForPlayerOne = SetupParts.IsValidIndex(AutoSetupNumParts + 1) && FCString::Atoi(*SetupParts[AutoSetupNumParts + 1]) != 0;
 			Setup.NumAIOpponents = FCString::Atoi(*SetupParts[0]);
 			Setup.NumLaps = FCString::Atoi(*SetupParts[1]);
 			Setup.AIDifficulty = FCString::Atoi(*SetupParts[2]);

@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Game/CosmicHotshotsSettings.h"
+#include "GameMapsSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Race/RaceDebug.h"
 
@@ -35,10 +36,19 @@ TArray<const UCharacterDefinition*> UGameFlowSubsystem::DrawRivalCharacters(int3
 	return Pool;
 }
 
-int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count)
+int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count, bool bKeyboardForPlayerOne)
 {
 	UGameInstance* GameInstance = GetGameInstance();
 	Count = FMath::Clamp(Count, 1, UCosmicHotshotsSettings::MaxLocalPlayers);
+
+	// Which gamepad drives whom: the engine's own switch (the game viewport hands gamepad N to player N+1).
+	// With one player it stays off, so keyboard and gamepad both drive that player.
+	const bool bOffsetGamepads = bKeyboardForPlayerOne && Count > 1;
+	if (UGameMapsSettings* MapsSettings = UGameMapsSettings::GetGameMapsSettings(); MapsSettings && MapsSettings->GetSkipAssigningGamepadToPlayer1() != bOffsetGamepads)
+	{
+		MapsSettings->SetSkipAssigningGamepadToPlayer1(bOffsetGamepads);
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW local players: player 1 drives with %s"), bOffsetGamepads ? TEXT("the keyboard (gamepad 1 = player 2)") : TEXT("gamepad 1 or the keyboard"));
+	}
 
 	// The last one first, so the players that stay keep their index (and their settings).
 	const int32 NumBefore = GameInstance->GetNumLocalPlayers();
@@ -112,6 +122,9 @@ void UGameFlowSubsystem::StartSingleRace(const UObject* WorldContext)
 	}
 	NewConfig.NumAIOpponents = FMath::Clamp(NewConfig.NumAIOpponents, 0, UCosmicHotshotsSettings::MaxGridSize - NewConfig.HumanCharacters.Num());
 
+	NewConfig.HumanCharacters.SetNum(FMath::Min(NewConfig.HumanCharacters.Num(), UCosmicHotshotsSettings::MaxLocalPlayers));
+	NewConfig.NumAIOpponents = FMath::Clamp(NewConfig.NumAIOpponents, 0, UCosmicHotshotsSettings::MaxGridSize - NewConfig.HumanCharacters.Num());
+
 	// Rivals: a random draw from the characters nobody drives, made now. Characters stay unique per race.
 	TArray<const UCharacterDefinition*> Taken;
 	for (const UCharacterDefinition* Human : NewConfig.HumanCharacters)
@@ -119,6 +132,17 @@ void UGameFlowSubsystem::StartSingleRace(const UObject* WorldContext)
 		Taken.Add(Human);
 	}
 	int32 Seed = 0;
+
+	// A human after the first who picked nothing gets a free character from the same kind of draw.
+	for (int32 PlayerIndex = 1; PlayerIndex < NewConfig.HumanCharacters.Num(); ++PlayerIndex)
+	{
+		if (!NewConfig.HumanCharacters[PlayerIndex])
+		{
+			const TArray<const UCharacterDefinition*> Drawn = DrawRivalCharacters(1, Taken, Seed);
+			NewConfig.HumanCharacters[PlayerIndex] = Drawn.IsEmpty() ? nullptr : Drawn[0];
+			Taken.Add(NewConfig.HumanCharacters[PlayerIndex]);
+		}
+	}
 	FString RivalNames;
 	NewConfig.AICharacters.Reset();
 	for (const UCharacterDefinition* Rival : DrawRivalCharacters(NewConfig.NumAIOpponents, Taken, Seed))
@@ -134,8 +158,8 @@ void UGameFlowSubsystem::StartSingleRace(const UObject* WorldContext)
 		Adventure->ClearCurrentLevel();
 	}
 
-	UE_LOG(LogCosmicRace, Log, TEXT("FLOW single race: player=%s rivals=%d laps=%d difficulty=%d items=%d track=%s seed=%d ai=[%s]"),
-		*GetNameSafe(NewConfig.HumanCharacters[0]), NewConfig.NumAIOpponents, NewConfig.NumLaps, NewConfig.AIDifficulty,
+	UE_LOG(LogCosmicRace, Log, TEXT("FLOW single race: players=%d keyboardP1=%d player=%s rivals=%d laps=%d difficulty=%d items=%d track=%s seed=%d ai=[%s]"),
+		NewConfig.HumanCharacters.Num(), NewConfig.bKeyboardForPlayerOne ? 1 : 0, *GetNameSafe(NewConfig.HumanCharacters[0]), NewConfig.NumAIOpponents, NewConfig.NumLaps, NewConfig.AIDifficulty,
 		NewConfig.bItemBoxes ? 1 : 0, *GetNameSafe(NewConfig.Track), Seed, *RivalNames);
 
 	SetRaceConfig(NewConfig);

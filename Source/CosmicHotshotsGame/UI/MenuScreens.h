@@ -65,12 +65,45 @@ class COSMICHOTSHOTSGAME_API URaceSetupWidget : public URaceScreenWidget
 {
 	GENERATED_BODY()
 
+public:
+	/**
+	 * The accept button of a gamepad was pressed (seen before any widget, on every gamepad). GamepadIndex 0 = the
+	 * first gamepad. Returns true when the press was a player's "I am here" and must not reach the menu.
+	 */
+	bool HandleGamepadJoinPress(int32 GamepadIndex);
+
 protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void HandleOptionChanged(int32 ButtonIndex, int32 Value) override;
+	virtual void HandleScreenShown() override;
+	virtual void NativeDestruct() override;
 
 private:
+	int32 GetNumPlayers() const;
+	bool IsKeyboardForPlayerOne() const;
+
+	/** Players 2..N have all pressed the accept button on their gamepad. */
+	bool HaveAllPlayersJoined() const;
+
+	/** The rivals row offers 0 .. (grid size - humans); the lines of players 2..4 say who still has to join. */
+	void RefreshPlayers();
+
+	/** Watches every gamepad while the screen is up (Slate input pre-processor). */
+	TSharedPtr<class FRaceJoinInputProcessor> JoinProcessor;
+
+	/** Per player index: has joined. Player 1 runs the menu and is always in. */
+	TArray<bool> JoinedPlayers;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UTextBlock>> JoinLines;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextBlock> HintLine;
+
 	// Button indices of the option rows.
+	int32 PlayersRow = INDEX_NONE;
+	int32 PlayerOneDeviceRow = INDEX_NONE;
 	int32 RivalsRow = INDEX_NONE;
 	int32 LapsRow = INDEX_NONE;
 	int32 DifficultyRow = INDEX_NONE;

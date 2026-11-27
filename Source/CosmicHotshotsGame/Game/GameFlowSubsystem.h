@@ -45,6 +45,13 @@ struct FRaceSessionConfig
 	UPROPERTY(BlueprintReadWrite, Category = "Race")
 	TArray<TObjectPtr<const UCharacterDefinition>> HumanCharacters;
 
+	/**
+	 * Local multiplayer only: player 1 drives with the keyboard, so the first gamepad belongs to player 2, the
+	 * second to player 3 and so on. False = gamepad N is player N (and the keyboard is player 1's as well).
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Race")
+	bool bKeyboardForPlayerOne = false;
+
 	/** Computer drivers on the grid. Humans + computer drivers never exceed UCosmicHotshotsSettings::MaxGridSize. */
 	UPROPERTY(BlueprintReadWrite, Category = "Race")
 	int32 NumAIOpponents = 7;
@@ -104,8 +111,9 @@ public:
 	 * the ones after the first. A new player gets a controller (and so a car, in a race) at once. Local players
 	 * outlive level changes, so every map says how many it wants when it starts: a race its humans, every other
 	 * map one. Returns how many there are afterwards.
+	 * bKeyboardForPlayerOne (more than one player only): gamepads start at player 2, see FRaceSessionConfig.
 	 */
-	int32 SetLocalPlayerCount(int32 Count);
+	int32 SetLocalPlayerCount(int32 Count, bool bKeyboardForPlayerOne = false);
 
 	/** Opens the Adventure hub map (after the Adventure menu, and when the player comes back from a race). */
 	void OpenAdventureHub(const UObject* WorldContext);

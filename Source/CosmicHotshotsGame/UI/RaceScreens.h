@@ -122,6 +122,9 @@ protected:
 	 */
 	int32 AddOptionRow(const FText& Label, const TArray<FText>& Values, int32 InitialValue);
 
+	/** Replaces the values of an option row (e.g. when another row limits it) and picks Value, clamped to the new list. */
+	void SetOptionRowValues(int32 ButtonIndex, const TArray<FText>& Values, int32 Value);
+
 	/** Chosen value of the option row with this button index (0 when it is not an option row). */
 	int32 GetOptionValue(int32 ButtonIndex) const;
 

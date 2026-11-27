@@ -79,7 +79,8 @@ void ARaceGameMode::Tick(float DeltaSeconds)
 	if (UGameFlowSubsystem* MutableFlow = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGameFlowSubsystem>() : nullptr)
 	{
 		const int32 WantedPlayers = bHasConfig ? Flow->GetRaceConfig().HumanCharacters.Num() : CosmicHotshots::RaceCVars::LocalPlayers.GetValueOnGameThread();
-		const int32 NumPlayers = MutableFlow->SetLocalPlayerCount(WantedPlayers);
+		const bool bKeyboardForPlayerOne = bHasConfig ? Flow->GetRaceConfig().bKeyboardForPlayerOne : CosmicHotshots::RaceCVars::KeyboardPlayerOne.GetValueOnGameThread() != 0;
+		const int32 NumPlayers = MutableFlow->SetLocalPlayerCount(WantedPlayers, bKeyboardForPlayerOne);
 		if (NumPlayers > 1)
 		{
 			UE_LOG(LogCosmicRace, Log, TEXT("FLOW local players: %d humans in this race"), NumPlayers);

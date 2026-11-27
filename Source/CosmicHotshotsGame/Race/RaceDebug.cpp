@@ -28,6 +28,10 @@ namespace CosmicHotshots::RaceCVars
 		TEXT("ch.Race.AIOpponents"), 0,
 		TEXT("Computer drivers put on the free grid slots (0..7). Read when the race starts; stands in for the race setup menu."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> KeyboardPlayerOne(
+		TEXT("ch.Race.KeyboardPlayerOne"), 0,
+		TEXT("Split-screen race without a setup from the menus: 1 = player 1 drives with the keyboard, so the first gamepad is player 2's (two players with one gamepad). 0 = gamepad N is player N."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AIDifficulty(
 		TEXT("ch.Race.AIDifficulty"), -1,
 		TEXT("Difficulty index of the computer drivers (Project Settings > Cosmic Hotshots > AI). Negative = the project default."), ECVF_Cheat);

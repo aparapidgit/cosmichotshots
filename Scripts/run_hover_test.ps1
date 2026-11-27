@@ -91,6 +91,12 @@
 #   Race map loaded again with the players already there: add "ch.Test.ExecAt 1@open /Game/Maps/TestTrack" (same grid again, no extra car)
 #   Back to the menu:  add "ch.Test.ExecAt 3@open /Game/Maps/MainMenu"   (FLOW local players: 2 -> 1, one "map started" line)
 #   The split screen itself needs a window: UnrealEditor.exe <project> /Game/Maps/TestTrack -game -windowed -ExecCmds="...,ch.Race.LocalPlayers 4,ch.Test.WallScreenshotTime 14,ch.Test.WallQuitTime 18"
+#   "ch.Race.KeyboardPlayerOne 1": player 1 drives with the keyboard and gamepad 1 is player 2 (two players with one gamepad).
+#   Through the menus: ch.Test.AutoSetup takes two more parts, "rivals:laps:difficulty:items:players:keyboardP1", e.g. 3:1:1:1:2:1
+#                      (FLOW single race players=2 keyboardP1=1; the second human gets a free character from the draw)
+#   Join screen (needs a window; "Key#N" in ch.Test.MenuKeys = pressed on gamepad N+1): -Map /Game/Maps/MainMenu with
+#                      "ch.Test.AutoMenu RaceSetup,ch.Test.MenuKeys 3@Up:Up:Right/4.5@Gamepad_FaceButton_Bottom#1/5.5@Down:Down:Down:Down:Down:Down:Enter/7@Enter/8.5@Enter"
+#                      (FLOW race setup: player 2 joined on gamepad 2, then the race with 2 humans; without the join press Next does nothing)
 # The Unreal editor must be closed.
 
 param(

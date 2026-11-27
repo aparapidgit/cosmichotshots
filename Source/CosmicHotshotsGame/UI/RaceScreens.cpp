@@ -183,6 +183,16 @@ int32 URaceScreenWidget::AddOptionRow(const FText& Label, const TArray<FText>& V
 	return Row.ButtonIndex;
 }
 
+void URaceScreenWidget::SetOptionRowValues(int32 ButtonIndex, const TArray<FText>& Values, int32 Value)
+{
+	if (FRaceMenuOptionRow* Row = FindOptionRow(ButtonIndex))
+	{
+		Row->Values = Values;
+		Row->Value = FMath::Clamp(Value, 0, FMath::Max(Values.Num() - 1, 0));
+		RefreshOptionRow(*Row);
+	}
+}
+
 int32 URaceScreenWidget::GetOptionValue(int32 ButtonIndex) const
 {
 	for (const FRaceMenuOptionRow& Row : OptionRows)
@@ -414,8 +424,13 @@ void UCharacterSelectWidget::HandleButton(int32 ButtonIndex)
 	UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this);
 	if (bPartOfRaceSetup && Flow)
 	{
-		// One human for now; split-screen will ask every player in turn.
-		Flow->EditSingleRaceSetup().HumanCharacters = { Characters[ButtonIndex] };
+		// Player 1's pick. The other humans keep their entries (empty = a free character, drawn when the race starts).
+		TArray<TObjectPtr<const UCharacterDefinition>>& Humans = Flow->EditSingleRaceSetup().HumanCharacters;
+		if (Humans.IsEmpty())
+		{
+			Humans.AddDefaulted();
+		}
+		Humans[0] = Characters[ButtonIndex];
 		OpenChildScreen(CreateScreen<UTrackSelectWidget>());
 		return;
 	}

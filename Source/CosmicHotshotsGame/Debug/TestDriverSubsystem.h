@@ -43,6 +43,9 @@ private:
 	/** Frames the held key still stays down ("W*90" holds W for 90 frames; a plain key is one frame). */
 	int32 HeldFramesRemaining = 0;
 
+	/** Input user (gamepad) the held key was pressed on: "Key#N" in ch.Test.MenuKeys. */
+	int32 HeldKeyUser = 0;
+
 	bool bScreenshotTaken = false;
 
 	/** ch.Test.ExecAt has run its command. */

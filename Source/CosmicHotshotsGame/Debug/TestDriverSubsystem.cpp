@@ -47,7 +47,7 @@ void UTestDriverSubsystem::Tick(float DeltaTime)
 		{
 			if (--HeldFramesRemaining <= 0)
 			{
-				FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(FKey(*HeldKey), FModifierKeysState(), /*InUserIndex=*/0, /*bInIsRepeat=*/false, 0, 0));
+				FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(FKey(*HeldKey), FModifierKeysState(), HeldKeyUser, /*bInIsRepeat=*/false, 0, 0));
 				HeldKey.Reset();
 			}
 		}
@@ -62,7 +62,16 @@ void UTestDriverSubsystem::Tick(float DeltaTime)
 				HeldFramesRemaining = FMath::Max(FCString::Atoi(*FramesText), 1);
 			}
 			PendingKeys.RemoveAt(0);
-			FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(FKey(*HeldKey), FModifierKeysState(), /*InUserIndex=*/0, /*bInIsRepeat=*/false, 0, 0));
+			// "Key#N": the key comes from input user N (gamepad N+1), the way a second player's gamepad reports it.
+			FString KeyName;
+			FString UserText;
+			HeldKeyUser = 0;
+			if (HeldKey.Split(TEXT("#"), &KeyName, &UserText))
+			{
+				HeldKey = KeyName;
+				HeldKeyUser = FMath::Max(FCString::Atoi(*UserText), 0);
+			}
+			FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(FKey(*HeldKey), FModifierKeysState(), HeldKeyUser, /*bInIsRepeat=*/false, 0, 0));
 		}
 	}
 
