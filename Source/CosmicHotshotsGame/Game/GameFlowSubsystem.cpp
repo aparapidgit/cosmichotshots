@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "Game/CosmicHotshotsSettings.h"
 #include "GameMapsSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Race/RaceDebug.h"
 
@@ -82,7 +83,60 @@ int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count, bool bKeyboardForPlay
 	{
 		UE_LOG(LogCosmicRace, Log, TEXT("FLOW local players: %d -> %d"), NumBefore, GameInstance->GetNumLocalPlayers());
 	}
+	ApplyQualityForPlayerCount(GameInstance->GetNumLocalPlayers());
 	return GameInstance->GetNumLocalPlayers();
+}
+
+void UGameFlowSubsystem::ApplyQualityForPlayerCount(int32 NumPlayers)
+{
+	// ch.Render.SplitScreenQuality 0: as if there were no presets (what was applied is put back).
+	const bool bEnabled = CosmicHotshots::RaceCVars::SplitScreenQuality.GetValueOnGameThread() != 0;
+	const int32 Wanted = bEnabled ? NumPlayers : 0;
+	if (Wanted == QualityAppliedPlayers)
+	{
+		return;
+	}
+	QualityAppliedPlayers = Wanted;
+
+	IConsoleManager& Console = IConsoleManager::Get();
+	for (const TPair<FString, FString>& Saved : QualitySavedValues)
+	{
+		if (IConsoleVariable* Variable = Console.FindConsoleVariable(*Saved.Key))
+		{
+			Variable->Set(*Saved.Value, ECVF_SetByGameSetting);
+		}
+	}
+	if (!QualitySavedValues.IsEmpty())
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW quality: %d render settings put back"), QualitySavedValues.Num());
+	}
+	QualitySavedValues.Reset();
+
+	const TArray<FSplitScreenQualityPreset>& Presets = GetDefault<UCosmicHotshotsSettings>()->QualityByPlayerCount;
+	if (!Presets.IsValidIndex(Wanted - 1))
+	{
+		return;
+	}
+	FString Applied;
+	for (const FString& Entry : Presets[Wanted - 1].ConsoleVariables)
+	{
+		FString Name;
+		FString Value;
+		IConsoleVariable* Variable = Entry.TrimStartAndEnd().Split(TEXT(" "), &Name, &Value) ? Console.FindConsoleVariable(*Name) : nullptr;
+		if (!Variable)
+		{
+			UE_LOG(LogCosmicRace, Warning, TEXT("FLOW quality: '%s' is not \"console variable value\" (Project Settings > Cosmic Hotshots > Rendering)."), *Entry);
+			continue;
+		}
+		QualitySavedValues.Add(Name, Variable->GetString());
+		// Below the console's priority: a value typed in the console (or given to a test) still wins.
+		Variable->Set(*Value.TrimStartAndEnd(), ECVF_SetByGameSetting);
+		Applied += (Applied.IsEmpty() ? TEXT("") : TEXT(", ")) + Entry;
+	}
+	if (!Applied.IsEmpty() || Wanted > 1)
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW quality: preset for %d players: %s"), Wanted, Applied.IsEmpty() ? TEXT("(nothing)") : *Applied);
+	}
 }
 
 bool UGameFlowSubsystem::IsKeyboardForPlayerOne() const

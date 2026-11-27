@@ -3,6 +3,22 @@
 #include "AI/AIDifficultyData.h"
 #include "Character/CharacterDefinition.h"
 
+UCosmicHotshotsSettings::UCosmicHotshotsSettings()
+{
+	// Defaults of the split-screen quality presets (Project Settings > Game > Cosmic Hotshots > Rendering).
+	// One player: nothing changes. Two: no Lumen (global illumination and reflections are paid per viewport),
+	// 75 % resolution and the cheaper anti-aliasing. Three and four: lower resolution still and plain shadow maps.
+	const TCHAR* const NoLumenDiffuse = TEXT("r.Lumen.DiffuseIndirect.Allow 0");
+	const TCHAR* const NoLumenReflections = TEXT("r.Lumen.Reflections.Allow 0");
+	const TCHAR* const CheapAntiAliasing = TEXT("r.AntiAliasingMethod 2");
+	const TCHAR* const NoVirtualShadowMaps = TEXT("r.Shadow.Virtual.Enable 0");
+
+	QualityByPlayerCount.SetNum(MaxLocalPlayers);
+	QualityByPlayerCount[1].ConsoleVariables = { NoLumenDiffuse, NoLumenReflections, CheapAntiAliasing, TEXT("r.ScreenPercentage 75") };
+	QualityByPlayerCount[2].ConsoleVariables = { NoLumenDiffuse, NoLumenReflections, CheapAntiAliasing, NoVirtualShadowMaps, TEXT("r.ScreenPercentage 67") };
+	QualityByPlayerCount[3].ConsoleVariables = QualityByPlayerCount[2].ConsoleVariables;
+}
+
 TArray<const UCharacterDefinition*> UCosmicHotshotsSettings::GetRaceCharacters() const
 {
 	TArray<const UCharacterDefinition*> Result;

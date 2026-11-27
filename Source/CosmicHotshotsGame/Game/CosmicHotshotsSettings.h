@@ -17,12 +17,36 @@ class UTrackDefinition;
 class URaceTuningData;
 class UVehicleTuningData;
 
+/** Render settings of a race with a given number of humans on one screen. */
+USTRUCT()
+struct FSplitScreenQualityPreset
+{
+	GENERATED_BODY()
+
+	/**
+	 * Console variables set while that many humans race, one "name value" per entry (e.g. "r.ScreenPercentage 75").
+	 * Each one goes back to what it was when the number of players changes.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
+	TArray<FString> ConsoleVariables;
+};
+
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Cosmic Hotshots"))
 class COSMICHOTSHOTSGAME_API UCosmicHotshotsSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
+	UCosmicHotshotsSettings();
+
+	/**
+	 * Split-screen render quality: entry N-1 is used while N humans race on one screen (every viewport is a
+	 * full render of the scene, so more players need a cheaper picture). An empty or missing entry changes
+	 * nothing. The defaults come from measurements on the test track; tune them per track and target PC.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
+	TArray<FSplitScreenQualityPreset> QualityByPlayerCount;
+
 	virtual FName GetCategoryName() const override { return FName(TEXT("Game")); }
 
 	/**

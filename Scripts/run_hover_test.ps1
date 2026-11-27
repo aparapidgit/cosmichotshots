@@ -104,6 +104,10 @@
 #                      "ch.Race.LocalPlayers 2,ch.Race.Countdown 3,ch.Test.MenuKeys 9@Gamepad_Special_Right#1/10@Enter/12@Gamepad_FaceButton_Bottom#1"
 #                      (FLOW pause: by player 2; the Enter is player 1's and does nothing; player 2's accept button resumes)
 #   The HUD switches to its compact layout by itself in narrow viewports (3 and 4 players); results mark humans (P1)..(P4).
+#   Split-screen render quality (Project Settings > Cosmic Hotshots > Rendering > Quality By Player Count; FLOW quality lines):
+#     Frame times (window, 1080p): UnrealEditor.exe <project> /Game/Maps/TestTrack -game -windowed -ResX=1920 -ResY=1080 -ExecCmds="ch.Flow.SkipMenus 1,
+#                      ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 6,ch.Race.LocalPlayers 2,r.VSync 0,t.MaxFPS 0,ch.Test.FrameStats 8,ch.Test.WallQuitTime 20"
+#                      (TEST frames=... avgMs=...; add "ch.Render.SplitScreenQuality 0" to measure without the preset)
 # The Unreal editor must be closed.
 
 param(

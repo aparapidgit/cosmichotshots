@@ -28,6 +28,10 @@ namespace CosmicHotshots::RaceCVars
 		TEXT("ch.Race.AIOpponents"), 0,
 		TEXT("Computer drivers put on the free grid slots (0..7). Read when the race starts; stands in for the race setup menu."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> SplitScreenQuality(
+		TEXT("ch.Render.SplitScreenQuality"), 1,
+		TEXT("1 = apply the split-screen quality preset of the number of humans (Project Settings > Cosmic Hotshots > Rendering). 0 = leave the render settings alone. Read when the number of local players is set."), ECVF_Default);
+
 	TAutoConsoleVariable<int32> KeyboardPlayerOne(
 		TEXT("ch.Race.KeyboardPlayerOne"), 0,
 		TEXT("Split-screen race without a setup from the menus: 1 = player 1 drives with the keyboard, so the first gamepad is player 2's (two players with one gamepad). 0 = gamepad N is player N."), ECVF_Cheat);

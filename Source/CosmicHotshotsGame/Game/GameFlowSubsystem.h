@@ -159,6 +159,18 @@ public:
 	const FRaceResultData& GetLastResults() const { return LastResults; }
 
 private:
+	/**
+	 * Split-screen render quality: puts back the console variables the last preset changed, then applies the
+	 * preset for this many humans (UCosmicHotshotsSettings::QualityByPlayerCount).
+	 */
+	void ApplyQualityForPlayerCount(int32 NumPlayers);
+
+	/** Console variables the applied preset changed, with the values they had before. */
+	TMap<FString, FString> QualitySavedValues;
+
+	/** Number of humans the applied preset is for (0 = none applied yet). */
+	int32 QualityAppliedPlayers = 0;
+
 	UPROPERTY(Transient)
 	FRaceSessionConfig Config;
 
