@@ -113,6 +113,12 @@ protected:
 	/** Button that has the focus when the screen is shown for the first time. Set it in BuildScreen. */
 	int32 InitialFocusButton = 0;
 
+	/**
+	 * Set in the constructor of a screen with more rows than fit on the screen: the column gets a limited
+	 * height and scrolls, following the focus.
+	 */
+	bool bScrollable = false;
+
 	/** Fills the screen: call AddTitle / AddLine / AddButton. */
 	virtual void BuildScreen() PURE_VIRTUAL(URaceScreenWidget::BuildScreen, );
 

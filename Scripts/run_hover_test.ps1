@@ -115,6 +115,9 @@
 #      ch.Test.MenuKeys 8@Gamepad_Special_Right#1/9@Gamepad_Special_Left#1/10@Gamepad_FaceButton_Bottom#1/11@Gamepad_Special_Right/12@Enter"
 #     (the old button does nothing for player 2, the new one pauses "by player 2", player 1 still pauses with the old one;
 #      run again without the ExecAt: "SETTINGS bindings ready for player 2: 1 changed" and the new button still pauses)
+#   Controls screen (window, -Map /Game/Maps/MainMenu, "ch.Flow.SkipMenus 0,ch.Settings.Slot TestRemap2"; main menu > Options > Controls > Gamepad):
+#     "ch.Test.MenuKeys 3@Down:Down:Enter/4@Down:Down:Enter/5@Enter/6@Enter/7@W/7.5@Gamepad_FaceButton_Top/8.5@Down:Enter/9.5@Escape"
+#     (the W is the wrong device and is ignored; "SETTINGS binding of player 1: Driving.Throttle... -> Gamepad_FaceButton_Top"; Escape cancels the second row)
 # The Unreal editor must be closed.
 
 param(

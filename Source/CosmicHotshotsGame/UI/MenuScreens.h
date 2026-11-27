@@ -161,11 +161,7 @@ protected:
 	virtual void HandleOptionChanged(int32 ButtonIndex, int32 Value) override;
 };
 
-/**
- * Options > Controls: a read-only overview of every action and the buttons and keys bound to it, grouped by
- * where it is used (driving, system, on foot). It reads the bindings from the input mapping contexts, so a
- * new action or binding in the assets shows up here by itself. Remapping is not built yet.
- */
+/** Options > Controls: which device's bindings to look at and change (gamepad, or keyboard). */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UControlsOptionsWidget : public URaceScreenWidget
 {
@@ -174,10 +170,67 @@ class COSMICHOTSHOTSGAME_API UControlsOptionsWidget : public URaceScreenWidget
 protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
+};
+
+/**
+ * Options > Controls > Gamepad / Keyboard: every binding of that device, grouped by where it is used (driving,
+ * system, on foot), with the button or key the player has it on. The list comes from the input mapping contexts,
+ * so a new action or binding in the assets shows up here by itself.
+ *
+ * Changing one: accept on its row, then press the new button or key (of the same device). Escape or the
+ * gamepad's View / Share button cancels. The change is the owning player's own, saved with their settings and
+ * used at once. A binding that differs from its default is marked. Stick and mouse axes are listed but fixed.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API UControlsBindingsWidget : public URaceScreenWidget
+{
+	GENERATED_BODY()
+
+public:
+	UControlsBindingsWidget();
+
+	/** Call before the screen is shown: true = the gamepad's bindings, false = the keyboard's. */
+	void SetGamepad(bool bInGamepad) { bGamepad = bInGamepad; }
+
+	/**
+	 * A key went down while the screen waits for the new button of a binding (seen before any widget).
+	 * Returns true when the screen took the press, which is always while it is waiting.
+	 */
+	bool HandleListenKey(const FKey& Key);
+
+protected:
+	virtual void BuildScreen() override;
+	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void NativeDestruct() override;
 
 private:
-	/** One group: its name, then a line per action of the mapping context with its gamepad and keyboard bindings. */
+	/** One group: its name, then a row per binding of the mapping context that belongs to this screen's device. */
 	void AddBindingGroup(const FText& GroupName, const class UInputMappingContext* MappingContext);
+
+	/** Writes a row's label: action, key, the "changed" mark, or the prompt while the screen waits for its new key. */
+	void RefreshRow(int32 RowIndex);
+
+	void StopListening();
+
+	/** A binding with a button of its own on this screen. */
+	struct FBindingRow
+	{
+		int32 ButtonIndex = INDEX_NONE;
+		FName BindingName;
+		FText ActionName;
+		/** The default is an analog trigger: a trigger pressed for it is bound as the analog axis again. */
+		bool bAnalogTrigger = false;
+	};
+	TArray<FBindingRow> Rows;
+
+	/** Row waiting for its new key, INDEX_NONE = none. */
+	int32 ListeningRow = INDEX_NONE;
+
+	/** Takes every key press while a row is waiting (Slate input pre-processor). */
+	TSharedPtr<class FBindingListenInputProcessor> ListenProcessor;
+
+	int32 BackButton = INDEX_NONE;
+	bool bGamepad = true;
 };
 
 /** Pause menu of a race: Resume, Options, Restart, Main menu. The game is paused while it is open. */

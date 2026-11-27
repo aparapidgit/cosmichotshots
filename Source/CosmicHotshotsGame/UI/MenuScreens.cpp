@@ -8,6 +8,8 @@
 #include "Input/SystemInputConfig.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "PlayerMappableKeySettings.h"
 #include "Player/PlayerSettingsSubsystem.h"
 #include "UI/AdventureScreens.h"
 #include "Game/CosmicHotshotsSettings.h"
@@ -37,11 +39,18 @@ namespace
 	constexpr int32 OptionsHudButton = 1;
 	constexpr int32 OptionsControlsButton = 2;
 
+	// Buttons of the Controls screen.
+	constexpr int32 ControlsGamepadButton = 0;
+	constexpr int32 ControlsKeyboardButton = 1;
+
 	/** Input action assets are named "IA_<Action>": the overview shows the part after this prefix. */
 	const TCHAR* const InputActionNamePrefix = TEXT("IA_");
 
 	const FLinearColor ControlsGroupColour(1.f, 0.85f, 0.2f, 1.f);
 	const FLinearColor ControlsNoteColour(0.7f, 0.7f, 0.7f, 1.f);
+
+	/** Names of the bindings of the pause action start with this (Scripts/create_remap_assets.py). */
+	const TCHAR* const PauseBindingPrefix = TEXT("System.Pause.");
 
 	// Buttons of the pause menu, top to bottom.
 	constexpr int32 PauseResumeButton = 0;
@@ -544,7 +553,65 @@ void UHudOptionsWidget::HandleButton(int32 ButtonIndex)
 void UControlsOptionsWidget::BuildScreen()
 {
 	AddTitle(LOCTEXT("ControlsTitle", "CONTROLS"));
+	AddButton(LOCTEXT("ControlsGamepad", "Gamepad"));
+	AddButton(LOCTEXT("ControlsKeyboard", "Keyboard"));
+	AddButton(LOCTEXT("ControlsBack", "Back"));
+	AddLine(LOCTEXT("ControlsMenus", "Menus:   D-pad or stick to move,  A / Enter to accept,  B / Escape to go back"), ControlsNoteColour);
+}
 
+void UControlsOptionsWidget::HandleButton(int32 ButtonIndex)
+{
+	if (ButtonIndex == ControlsGamepadButton || ButtonIndex == ControlsKeyboardButton)
+	{
+		UControlsBindingsWidget* Bindings = CreateScreen<UControlsBindingsWidget>();
+		Bindings->SetGamepad(ButtonIndex == ControlsGamepadButton);
+		OpenChildScreen(Bindings);
+		return;
+	}
+	GoBack();
+}
+
+// --- UControlsBindingsWidget
+
+/** While a binding waits for its new key, every key press belongs to the Controls screen and to nothing else. */
+class FBindingListenInputProcessor : public IInputProcessor
+{
+public:
+	explicit FBindingListenInputProcessor(UControlsBindingsWidget* InScreen) : Screen(InScreen) {}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		UControlsBindingsWidget* BindingsScreen = Screen.Get();
+		if (!BindingsScreen || !BindingsScreen->IsInViewport())
+		{
+			return false;
+		}
+		// A held key repeats: it is still the press that was taken (or the one that opened the prompt).
+		return InKeyEvent.IsRepeat() ? true : BindingsScreen->HandleListenKey(InKeyEvent.GetKey());
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("BindingListen"); }
+
+private:
+	TWeakObjectPtr<UControlsBindingsWidget> Screen;
+};
+
+UControlsBindingsWidget::UControlsBindingsWidget()
+{
+	// More rows than fit on a screen.
+	bScrollable = true;
+}
+
+void UControlsBindingsWidget::BuildScreen()
+{
+	AddTitle(bGamepad ? LOCTEXT("ControlsGamepadTitle", "CONTROLS: GAMEPAD") : LOCTEXT("ControlsKeyboardTitle", "CONTROLS: KEYBOARD"));
+	AddLine(bGamepad
+		? LOCTEXT("ControlsGamepadHelp", "Accept on a row, then press the new button.   View / Share cancels.   * = changed")
+		: LOCTEXT("ControlsKeyboardHelp", "Accept on a row, then press the new key.   Escape cancels.   * = changed"), ControlsNoteColour);
+
+	Rows.Reset();
 	const UCosmicHotshotsSettings* Settings = GetDefault<UCosmicHotshotsSettings>();
 	const UDrivingInputConfig* Driving = Settings->DrivingInput.LoadSynchronous();
 	const USystemInputConfig* System = Settings->SystemInput.LoadSynchronous();
@@ -553,12 +620,15 @@ void UControlsOptionsWidget::BuildScreen()
 	AddBindingGroup(LOCTEXT("ControlsSystem", "System"), System ? System->MappingContext.Get() : nullptr);
 	AddBindingGroup(LOCTEXT("ControlsOnFoot", "On foot (Adventure hub)"), OnFoot ? OnFoot->MappingContext.Get() : nullptr);
 
-	AddLine(LOCTEXT("ControlsMenus", "Menus:   D-pad or stick to move,  A / Enter to accept,  B / Escape to go back"), ControlsNoteColour);
-	AddLine(LOCTEXT("ControlsNote", "Changing the bindings comes later."), ControlsNoteColour);
-	AddButton(LOCTEXT("ControlsBack", "Back"));
+	AddButton(LOCTEXT("ControlsBindingsBack", "Back"));
+	BackButton = Rows.IsEmpty() ? 0 : Rows.Last().ButtonIndex + 1;
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		RefreshRow(RowIndex);
+	}
 }
 
-void UControlsOptionsWidget::AddBindingGroup(const FText& GroupName, const UInputMappingContext* MappingContext)
+void UControlsBindingsWidget::AddBindingGroup(const FText& GroupName, const UInputMappingContext* MappingContext)
 {
 	if (!MappingContext)
 	{
@@ -566,39 +636,167 @@ void UControlsOptionsWidget::AddBindingGroup(const FText& GroupName, const UInpu
 	}
 	AddLine(GroupName, ControlsGroupColour);
 
-	// The mapping context lists one entry per binding: gather them per action, in the order the actions first appear.
-	TArray<const UInputAction*> Actions;
-	TMap<const UInputAction*, FString> GamepadKeys;
-	TMap<const UInputAction*, FString> KeyboardKeys;
+	// Actions with a key for each direction (steer left / right, move forward / back): one of their rows is negated.
+	const auto HasModifier = [](const FEnhancedActionKeyMapping& Mapping, const UClass* ModifierClass)
+	{
+		return Mapping.Modifiers.ContainsByPredicate([ModifierClass](const UInputModifier* Modifier) { return Modifier && Modifier->IsA(ModifierClass); });
+	};
+	TSet<const UInputAction*> DirectionalActions;
 	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
 	{
-		const UInputAction* Action = Mapping.Action;
-		if (!Action)
+		if (Mapping.Action && HasModifier(Mapping, UInputModifierNegate::StaticClass()))
+		{
+			DirectionalActions.Add(Mapping.Action);
+		}
+	}
+
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		const UPlayerMappableKeySettings* KeySettings = Mapping.GetPlayerMappableKeySettings();
+		if (!Mapping.Action || Mapping.Key.IsGamepadKey() != bGamepad)
 		{
 			continue;
 		}
-		Actions.AddUnique(Action);
-		FString& Keys = (Mapping.Key.IsGamepadKey() ? GamepadKeys : KeyboardKeys).FindOrAdd(Action);
-		Keys += (Keys.IsEmpty() ? TEXT("") : TEXT(", ")) + Mapping.Key.GetDisplayName().ToString();
-	}
-
-	for (const UInputAction* Action : Actions)
-	{
-		FString ActionName = Action->GetName();
+		FString ActionName = Mapping.Action->GetName();
 		ActionName.RemoveFromStart(InputActionNamePrefix);
-		const FString* Gamepad = GamepadKeys.Find(Action);
-		const FString* Keyboard = KeyboardKeys.Find(Action);
-		AddLine(FText::Format(LOCTEXT("ControlsLine", "{0}:   {1}   |   {2}"),
-			FText::FromString(FName::NameToDisplayString(ActionName, /*bIsBool=*/false)),
-			Gamepad ? FText::FromString(*Gamepad) : LOCTEXT("ControlsNone", "-"),
-			Keyboard ? FText::FromString(*Keyboard) : LOCTEXT("ControlsNone", "-")));
+		ActionName = FName::NameToDisplayString(ActionName, /*bIsBool=*/false);
+		// A key of a directional action says which way it goes: swizzled = the forward / back axis, negated = the other way.
+		if (DirectionalActions.Contains(Mapping.Action) && !Mapping.Key.IsAxis1D() && !Mapping.Key.IsAxis2D())
+		{
+			const bool bNegated = HasModifier(Mapping, UInputModifierNegate::StaticClass());
+			const bool bForwardAxis = HasModifier(Mapping, UInputModifierSwizzleAxis::StaticClass());
+			ActionName += bForwardAxis ? (bNegated ? TEXT(" back") : TEXT(" forward")) : (bNegated ? TEXT(" left") : TEXT(" right"));
+		}
+		const FText ActionText = FText::FromString(ActionName);
+
+		// Sticks and the mouse are axes: there is no "press the new one" for them, so they are shown as they are.
+		// (An analog trigger is an axis too, but a trigger or any button can stand in for it.)
+		const bool bAnalogTrigger = Mapping.Key == EKeys::Gamepad_LeftTriggerAxis || Mapping.Key == EKeys::Gamepad_RightTriggerAxis;
+		const bool bFixedAxis = (Mapping.Key.IsAxis1D() || Mapping.Key.IsAxis2D() || Mapping.Key.IsAxis3D()) && !bAnalogTrigger;
+		if (bFixedAxis || !KeySettings || KeySettings->Name.IsNone())
+		{
+			AddLine(FText::Format(LOCTEXT("ControlsFixedLine", "{0}:   {1}   (fixed)"), ActionText, Mapping.Key.GetDisplayName()), ControlsNoteColour);
+			continue;
+		}
+
+		FBindingRow& Row = Rows.AddDefaulted_GetRef();
+		Row.BindingName = KeySettings->Name;
+		Row.ActionName = ActionText;
+		Row.bAnalogTrigger = bAnalogTrigger;
+		AddButton(FText::GetEmpty());
+		// Buttons are numbered in the order they are added, and this screen adds nothing but rows before Back.
+		Row.ButtonIndex = Rows.Num() - 1;
 	}
 }
 
-void UControlsOptionsWidget::HandleButton(int32 ButtonIndex)
+void UControlsBindingsWidget::RefreshRow(int32 RowIndex)
 {
-	// The only button is Back.
-	GoBack();
+	if (!Rows.IsValidIndex(RowIndex))
+	{
+		return;
+	}
+	const FBindingRow& Row = Rows[RowIndex];
+	if (RowIndex == ListeningRow)
+	{
+		SetButtonText(Row.ButtonIndex, FText::Format(bGamepad
+			? LOCTEXT("ControlsListenGamepad", "{0}:   press a button ...")
+			: LOCTEXT("ControlsListenKeyboard", "{0}:   press a key ..."), Row.ActionName), ControlsGroupColour);
+		return;
+	}
+
+	FKey CurrentKey;
+	bool bChanged = false;
+	if (UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer()))
+	{
+		for (const FInputBindingInfo& Binding : PlayerSettings->GetInputBindings())
+		{
+			if (Binding.Name == Row.BindingName)
+			{
+				CurrentKey = Binding.CurrentKey;
+				bChanged = Binding.CurrentKey != Binding.DefaultKey;
+				break;
+			}
+		}
+	}
+	SetButtonText(Row.ButtonIndex, FText::Format(bChanged ? LOCTEXT("ControlsRowChanged", "{0}:   {1}   *") : LOCTEXT("ControlsRow", "{0}:   {1}"),
+		Row.ActionName, CurrentKey.IsValid() ? CurrentKey.GetDisplayName() : LOCTEXT("ControlsNone", "-")),
+		bChanged ? ControlsGroupColour : FLinearColor::White);
+}
+
+void UControlsBindingsWidget::HandleButton(int32 ButtonIndex)
+{
+	const int32 RowIndex = Rows.IndexOfByPredicate([ButtonIndex](const FBindingRow& Row) { return Row.ButtonIndex == ButtonIndex; });
+	if (RowIndex == INDEX_NONE)
+	{
+		GoBack();
+		return;
+	}
+
+	// Wait for the new key: from now on every key press comes to HandleListenKey first.
+	ListeningRow = RowIndex;
+	RefreshRow(RowIndex);
+	if (!ListenProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		ListenProcessor = MakeShared<FBindingListenInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(ListenProcessor);
+	}
+}
+
+bool UControlsBindingsWidget::HandleListenKey(const FKey& Key)
+{
+	if (!Rows.IsValidIndex(ListeningRow))
+	{
+		return false;
+	}
+	const int32 RowIndex = ListeningRow;
+
+	// The cancel keys are never bound from this screen.
+	if (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Left)
+	{
+		StopListening();
+		RefreshRow(RowIndex);
+		return true;
+	}
+
+	// The other device, the mouse, or a stick pushed far enough to count as a key: keep waiting.
+	const bool bStickDirection = Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down || Key == EKeys::Gamepad_LeftStick_Left
+		|| Key == EKeys::Gamepad_LeftStick_Right || Key == EKeys::Gamepad_RightStick_Up || Key == EKeys::Gamepad_RightStick_Down
+		|| Key == EKeys::Gamepad_RightStick_Left || Key == EKeys::Gamepad_RightStick_Right;
+	if (Key.IsGamepadKey() != bGamepad || Key.IsMouseButton() || bStickDirection)
+	{
+		return true;
+	}
+
+	// A trigger pressed for a binding that is an analog trigger by default stays analog (how far it is pulled).
+	FKey NewKey = Key;
+	if (Rows[RowIndex].bAnalogTrigger)
+	{
+		NewKey = Key == EKeys::Gamepad_LeftTrigger ? EKeys::Gamepad_LeftTriggerAxis : Key == EKeys::Gamepad_RightTrigger ? EKeys::Gamepad_RightTriggerAxis : Key;
+	}
+
+	StopListening();
+	if (UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer()))
+	{
+		PlayerSettings->RemapInputBinding(Rows[RowIndex].BindingName, NewKey);
+	}
+	RefreshRow(RowIndex);
+	return true;
+}
+
+void UControlsBindingsWidget::StopListening()
+{
+	ListeningRow = INDEX_NONE;
+	if (ListenProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(ListenProcessor);
+	}
+	ListenProcessor.Reset();
+}
+
+void UControlsBindingsWidget::NativeDestruct()
+{
+	StopListening();
+	Super::NativeDestruct();
 }
 
 // --- UPauseMenuWidget
@@ -633,7 +831,17 @@ FReply UPauseMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKey
 {
 	// The pause button itself closes the menu again (the game does not see input while the menu is up).
 	// Not on auto-repeat: the press that opened the menu is still held and would close it at once.
-	if (InKeyEvent.GetKey() == EKeys::Gamepad_Special_Right && !InKeyEvent.IsRepeat())
+	// "The pause button" is whatever this player has the pause action on (Options > Controls).
+	bool bPauseKey = false;
+	if (UPlayerSettingsSubsystem* PlayerSettings = InKeyEvent.IsRepeat() ? nullptr : UPlayerSettingsSubsystem::Get(GetOwningPlayer()))
+	{
+		for (const FInputBindingInfo& Binding : PlayerSettings->GetInputBindings())
+		{
+			bPauseKey |= Binding.CurrentKey == InKeyEvent.GetKey() && Binding.Name.ToString().StartsWith(PauseBindingPrefix);
+		}
+	}
+	// Escape is the back button too: the base class resumes with it.
+	if (bPauseKey && InKeyEvent.GetKey() != EKeys::Escape)
 	{
 		Resume();
 		return FReply::Handled();

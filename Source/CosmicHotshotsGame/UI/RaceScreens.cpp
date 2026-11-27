@@ -7,6 +7,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Character/CharacterDefinition.h"
 #include "Components/Border.h"
+#include "Components/ScrollBox.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -36,6 +38,8 @@ namespace
 	constexpr float ScreenButtonPadding = 6.f;
 	constexpr float TitlePadding = 18.f;
 	constexpr int32 ScreenZOrder = 10;
+	/** Height of the column of a scrolling screen (Slate units; the screens are laid out for 1080 high). */
+	constexpr float ScrollableScreenHeight = 820.f;
 	constexpr int32 OverlayZOrder = 5;
 
 	const FLinearColor ScreenBackColour(0.02f, 0.02f, 0.03f, 0.88f);
@@ -211,7 +215,21 @@ TSharedRef<SWidget> URaceScreenWidget::RebuildWidget()
 		WidgetTree->RootWidget = Background;
 
 		Column = WidgetTree->ConstructWidget<UVerticalBox>();
-		Background->SetContent(Column);
+		if (bScrollable)
+		{
+			// A long list: limited height, and the list scrolls to whichever button gets the focus.
+			USizeBox* Limit = WidgetTree->ConstructWidget<USizeBox>();
+			Limit->SetMaxDesiredHeight(ScrollableScreenHeight);
+			UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+			Scroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::AnimatedScroll);
+			Scroll->AddChild(Column);
+			Limit->SetContent(Scroll);
+			Background->SetContent(Limit);
+		}
+		else
+		{
+			Background->SetContent(Column);
+		}
 
 		BuildScreen();
 	}
