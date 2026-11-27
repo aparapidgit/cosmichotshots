@@ -42,6 +42,9 @@ protected:
 	virtual void OnUnPossess() override;
 
 private:
+	/** The first local player: owns what belongs to the whole race (results, pause menu, character select). */
+	bool IsPrimaryLocalPlayer() const;
+
 	/** Controller rumble for this player's own impacts. */
 	UFUNCTION()
 	void HandleVehicleImpact(const FVehicleImpactInfo& ImpactInfo);

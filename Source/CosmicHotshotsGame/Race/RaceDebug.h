@@ -30,6 +30,9 @@ namespace CosmicHotshots::RaceCVars
 
 	/** Difficulty index of those computer drivers. Negative = the project default. */
 	extern TAutoConsoleVariable<int32> AIDifficulty;
+
+	/** Humans in a race that has no setup from the menus (1..4, split-screen). Read when the race starts. */
+	extern TAutoConsoleVariable<int32> LocalPlayers;
 }
 
 namespace CosmicHotshots::RaceCVars

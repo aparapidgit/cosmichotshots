@@ -2,6 +2,7 @@
 
 #include "CosmicHotshotsGame.h"
 #include "Game/CosmicHotshotsSettings.h"
+#include "Engine/GameInstance.h"
 #include "Game/GameFlowSubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -108,8 +109,25 @@ void ARacePlayerController::HandleToggleHudPressed()
 	}
 }
 
+bool ARacePlayerController::IsPrimaryLocalPlayer() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return LocalPlayer && LocalPlayer->IsPrimaryPlayer();
+}
+
 void ARacePlayerController::HandlePausePressed()
 {
+	// Split-screen: anybody can pause. The pause menu covers the whole window and belongs to the first player.
+	if (!IsPrimaryLocalPlayer())
+	{
+		ARacePlayerController* Primary = GetGameInstance() ? Cast<ARacePlayerController>(GetGameInstance()->GetFirstLocalPlayerController(GetWorld())) : nullptr;
+		if (Primary && Primary != this)
+		{
+			Primary->HandlePausePressed();
+		}
+		return;
+	}
+
 	// Nothing to pause on: no window, already paused, or a screen is up (character select, results).
 	if (!FApp::CanEverRender() || IsPaused() || (ScreenWidget && ScreenWidget->IsInViewport()))
 	{
@@ -215,14 +233,20 @@ void ARacePlayerController::SetUpRaceScreens()
 	{
 		return;
 	}
-	RaceState->OnRaceFinished.AddUniqueDynamic(this, &ARacePlayerController::HandleRaceFinished);
+	// Split-screen: what belongs to the whole race (the results, the character select before a race) is the
+	// first player's; every player has their own overlay and HUD on their part of the screen.
+	const bool bPrimary = IsPrimaryLocalPlayer();
+	if (bPrimary)
+	{
+		RaceState->OnRaceFinished.AddUniqueDynamic(this, &ARacePlayerController::HandleRaceFinished);
+	}
 
 	const bool bWaitingForSetup = Flow->IsWaitingForRaceSetup();
 
 #if !UE_BUILD_SHIPPING
 	// Test helper (ch.Test.AutoSelectCharacter): pick a character without the screen, the way the button does.
 	const int32 AutoSelect = CosmicHotshots::RaceCVars::AutoSelectCharacter.GetValueOnGameThread();
-	if (bWaitingForSetup && AutoSelect >= 0)
+	if (bPrimary && bWaitingForSetup && AutoSelect >= 0)
 	{
 		const UCharacterDefinition* PickedCharacter = GetDefault<UCosmicHotshotsSettings>()->FindCharacter(FString::FromInt(AutoSelect));
 		UE_LOG(LogCosmicRace, Log, TEXT("FLOW character select: auto-selected %s"), *GetNameSafe(PickedCharacter));
@@ -238,7 +262,7 @@ void ARacePlayerController::SetUpRaceScreens()
 	}
 
 	OverlayWidget = CreateWidget<URaceOverlayWidget>(this, URaceOverlayWidget::StaticClass());
-	OverlayWidget->AddToViewport();
+	OverlayWidget->AddToPlayerScreen();
 
 	// This player's HUD, on this player's part of the screen (split-screen ready), under the overlay and the menus.
 	if (CosmicHotshots::RaceCVars::RaceHudEnabled.GetValueOnGameThread() != 0)
@@ -247,7 +271,7 @@ void ARacePlayerController::SetUpRaceScreens()
 		HudWidget->AddToPlayerScreen(HudZOrder);
 	}
 
-	if (bWaitingForSetup)
+	if (bPrimary && bWaitingForSetup)
 	{
 		ScreenWidget = CreateWidget<UCharacterSelectWidget>(this, UCharacterSelectWidget::StaticClass());
 		ScreenWidget->ShowScreen();

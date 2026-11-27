@@ -4,6 +4,9 @@
 #include "Adventure/AdventureSubsystem.h"
 #include "Character/CharacterDefinition.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Game/CosmicHotshotsSettings.h"
 #include "Kismet/GameplayStatics.h"
@@ -30,6 +33,46 @@ TArray<const UCharacterDefinition*> UGameFlowSubsystem::DrawRivalCharacters(int3
 	}
 	Pool.SetNum(FMath::Clamp(Count, 0, Pool.Num()));
 	return Pool;
+}
+
+int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count)
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	Count = FMath::Clamp(Count, 1, UCosmicHotshotsSettings::MaxLocalPlayers);
+
+	// The last one first, so the players that stay keep their index (and their settings).
+	const int32 NumBefore = GameInstance->GetNumLocalPlayers();
+	while (GameInstance->GetNumLocalPlayers() > Count)
+	{
+		ULocalPlayer* Leaving = GameInstance->GetLocalPlayerByIndex(GameInstance->GetNumLocalPlayers() - 1);
+		// Their car goes with them: an empty car must not stay on the grid.
+		APlayerController* LeavingController = Leaving ? Leaving->GetPlayerController(GetWorld()) : nullptr;
+		if (APawn* LeavingPawn = LeavingController ? LeavingController->GetPawn() : nullptr)
+		{
+			LeavingPawn->Destroy();
+		}
+		if (!GameInstance->RemoveLocalPlayer(Leaving))
+		{
+			UE_LOG(LogCosmicRace, Warning, TEXT("FLOW local players: player %d not removed"), GameInstance->GetNumLocalPlayers());
+			break;
+		}
+	}
+	while (GameInstance->GetNumLocalPlayers() < Count)
+	{
+		// Controller id = player index: gamepad N drives player N (the keyboard stays with player 1).
+		FString Error;
+		const int32 ControllerId = GameInstance->GetNumLocalPlayers();
+		if (!GameInstance->CreateLocalPlayer(ControllerId, Error, /*bSpawnPlayerController=*/true))
+		{
+			UE_LOG(LogCosmicRace, Warning, TEXT("FLOW local players: player %d not created: %s"), ControllerId + 1, *Error);
+			break;
+		}
+	}
+	if (GameInstance->GetNumLocalPlayers() != NumBefore)
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW local players: %d -> %d"), NumBefore, GameInstance->GetNumLocalPlayers());
+	}
+	return GameInstance->GetNumLocalPlayers();
 }
 
 void UGameFlowSubsystem::OpenAdventureHub(const UObject* WorldContext)

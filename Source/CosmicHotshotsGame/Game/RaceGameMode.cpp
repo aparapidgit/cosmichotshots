@@ -74,18 +74,43 @@ void ARaceGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 
-	// Characters the humans picked.
-	if (bHasConfig)
+	// Local multiplayer: one local player per human of the setup. A player added here gets a controller and a
+	// car on the next grid slot at once, so every human's car exists before the first physics step.
+	if (UGameFlowSubsystem* MutableFlow = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGameFlowSubsystem>() : nullptr)
 	{
+		const int32 WantedPlayers = bHasConfig ? Flow->GetRaceConfig().HumanCharacters.Num() : CosmicHotshots::RaceCVars::LocalPlayers.GetValueOnGameThread();
+		const int32 NumPlayers = MutableFlow->SetLocalPlayerCount(WantedPlayers);
+		if (NumPlayers > 1)
+		{
+			UE_LOG(LogCosmicRace, Log, TEXT("FLOW local players: %d humans in this race"), NumPlayers);
+		}
+	}
+
+	// Characters the humans picked. Without a setup (dev), every human after the first takes the next race
+	// character nobody drives, so characters stay unique per race.
+	{
+		TArray<const UCharacterDefinition*> FreeCharacters = GetDefault<UCosmicHotshotsSettings>()->GetRaceCharacters();
 		int32 PlayerIndex = 0;
 		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It, ++PlayerIndex)
 		{
 			ARaceVehicle* HumanVehicle = It->IsValid() ? Cast<ARaceVehicle>((*It)->GetPawn()) : nullptr;
-			const TArray<TObjectPtr<const UCharacterDefinition>>& Picked = Flow->GetRaceConfig().HumanCharacters;
-			if (HumanVehicle && Picked.IsValidIndex(PlayerIndex) && Picked[PlayerIndex])
+			if (!HumanVehicle)
 			{
-				HumanVehicle->SetCharacter(Picked[PlayerIndex]);
+				continue;
 			}
+			if (bHasConfig)
+			{
+				const TArray<TObjectPtr<const UCharacterDefinition>>& Picked = Flow->GetRaceConfig().HumanCharacters;
+				if (Picked.IsValidIndex(PlayerIndex) && Picked[PlayerIndex])
+				{
+					HumanVehicle->SetCharacter(Picked[PlayerIndex]);
+				}
+			}
+			else if (PlayerIndex > 0 && !FreeCharacters.IsEmpty())
+			{
+				HumanVehicle->SetCharacter(FreeCharacters[0]);
+			}
+			FreeCharacters.Remove(HumanVehicle->GetCharacter());
 		}
 	}
 

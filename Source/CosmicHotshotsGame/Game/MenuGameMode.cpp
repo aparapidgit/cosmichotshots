@@ -36,6 +36,15 @@ AMenuGameMode::AMenuGameMode()
 	PlayerControllerClass = AMenuPlayerController::StaticClass();
 }
 
+void AMenuGameMode::StartPlay()
+{
+	if (UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this))
+	{
+		Flow->SetLocalPlayerCount(1);
+	}
+	Super::StartPlay();
+}
+
 void AMenuPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);

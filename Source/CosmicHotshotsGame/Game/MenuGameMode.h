@@ -20,6 +20,9 @@ class COSMICHOTSHOTSGAME_API AMenuGameMode : public AGameModeBase
 
 public:
 	AMenuGameMode();
+
+	/** Menus are for one player: the extra local players of a split-screen race are removed here. */
+	virtual void StartPlay() override;
 };
 
 UCLASS()

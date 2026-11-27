@@ -31,6 +31,10 @@ namespace CosmicHotshots::RaceCVars
 	TAutoConsoleVariable<int32> AIDifficulty(
 		TEXT("ch.Race.AIDifficulty"), -1,
 		TEXT("Difficulty index of the computer drivers (Project Settings > Cosmic Hotshots > AI). Negative = the project default."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> LocalPlayers(
+		TEXT("ch.Race.LocalPlayers"), 1,
+		TEXT("Humans in a race without a setup from the menus (1..4, split-screen). Read when the race starts; stands in for the race setup menu."), ECVF_Cheat);
 }
 
 namespace CosmicHotshots::RaceCVars

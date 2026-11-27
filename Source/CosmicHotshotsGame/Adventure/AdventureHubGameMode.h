@@ -25,6 +25,9 @@ public:
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 
+	/** The hub is for one player: extra local players (left from a split-screen race) are removed here. */
+	virtual void StartPlay() override;
+
 	/** The player appears at the hub entrance, or in front of the portal of the race they come back from. */
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 

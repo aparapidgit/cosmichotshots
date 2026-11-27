@@ -34,6 +34,9 @@ public:
 	/** Most vehicles on the grid, humans and computer drivers together. Menus, race setup, grid and AI all use this one value. */
 	static constexpr int32 MaxGridSize = 8;
 
+	/** Most humans in one race on one PC (split-screen). */
+	static constexpr int32 MaxLocalPlayers = 4;
+
 	/** Most laps the race setup menu offers. */
 	static constexpr int32 MaxSetupLaps = 9;
 

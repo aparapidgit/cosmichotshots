@@ -85,6 +85,12 @@
 #   "ch.Settings.Persist 0") so a test never touches the player's own saved Options. Headless runs never load or save settings.
 #   By default the script passes "ch.Race.Countdown 0" and "ch.Flow.SkipMenus 1": tests start at once, without the character select.
 # Race lines (LogCosmicRace) carry the race time of the physics step and must match at every frame rate too.
+# Local multiplayer (split-screen; "ch.Race.LocalPlayers N" = N humans, 1..4, in a race without a setup from the menus):
+#   Frame-rate check:  -Seconds 25 -LogInterval 5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 2,ch.Race.AIDifficulty 1,ch.Race.LocalPlayers 2"
+#                      (FLOW local players lines; the humans are the first cars on the grid, each on autopilot; sorted logs must match at 30, 60, 144)
+#   Race map loaded again with the players already there: add "ch.Test.ExecAt 1@open /Game/Maps/TestTrack" (same grid again, no extra car)
+#   Back to the menu:  add "ch.Test.ExecAt 3@open /Game/Maps/MainMenu"   (FLOW local players: 2 -> 1, one "map started" line)
+#   The split screen itself needs a window: UnrealEditor.exe <project> /Game/Maps/TestTrack -game -windowed -ExecCmds="...,ch.Race.LocalPlayers 4,ch.Test.WallScreenshotTime 14,ch.Test.WallQuitTime 18"
 # The Unreal editor must be closed.
 
 param(

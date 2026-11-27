@@ -99,6 +99,14 @@ public:
 	 */
 	static TArray<const UCharacterDefinition*> DrawRivalCharacters(int32 Count, const TArray<const UCharacterDefinition*>& Taken, int32& OutSeed);
 
+	/**
+	 * Local multiplayer: makes the game have exactly Count local players (1..MaxLocalPlayers), adding or removing
+	 * the ones after the first. A new player gets a controller (and so a car, in a race) at once. Local players
+	 * outlive level changes, so every map says how many it wants when it starts: a race its humans, every other
+	 * map one. Returns how many there are afterwards.
+	 */
+	int32 SetLocalPlayerCount(int32 Count);
+
 	/** Opens the Adventure hub map (after the Adventure menu, and when the player comes back from a race). */
 	void OpenAdventureHub(const UObject* WorldContext);
 

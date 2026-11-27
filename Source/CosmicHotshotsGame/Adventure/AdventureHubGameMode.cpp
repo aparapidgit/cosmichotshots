@@ -1,5 +1,7 @@
 #include "Adventure/AdventureHubGameMode.h"
 
+#include "Game/GameFlowSubsystem.h"
+
 #include "CosmicHotshotsGame.h"
 #include "Adventure/AdventureDefinitions.h"
 #include "Adventure/AdventureHubActors.h"
@@ -33,6 +35,15 @@ AAdventureHubGameMode::AAdventureHubGameMode()
 	DefaultPawnClass = AHubCharacter::StaticClass();
 	PlayerControllerClass = AHubPlayerController::StaticClass();
 	HUDClass = nullptr;
+}
+
+void AAdventureHubGameMode::StartPlay()
+{
+	if (UGameFlowSubsystem* Flow = UGameFlowSubsystem::Get(this))
+	{
+		Flow->SetLocalPlayerCount(1);
+	}
+	Super::StartPlay();
 }
 
 void AAdventureHubGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
