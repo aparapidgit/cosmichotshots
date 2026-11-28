@@ -180,6 +180,11 @@ protected:
  * Changing one: accept on its row, then press the new button or key (of the same device). Escape or the
  * gamepad's View / Share button cancels. The change is the owning player's own, saved with their settings and
  * used at once. A binding that differs from its default is marked. Stick and mouse axes are listed but fixed.
+ *
+ * Conflicts: when the new button already does something else in the same situation (driving bindings clash with
+ * driving and system bindings, on-foot bindings with on-foot and system ones), the player chooses to swap the
+ * two or to leave everything as it was. Nothing can be left without a button from here: a binding only ever
+ * changes to another button, and the two cancel buttons cannot be given away, so pause always stays reachable.
  */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UControlsBindingsWidget : public URaceScreenWidget
@@ -201,9 +206,18 @@ public:
 protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void HandleScreenShown() override;
 	virtual void NativeDestruct() override;
 
 private:
+	/** The answer to "this button is in use": swap the two bindings, or change nothing. */
+	void HandleConflictChoice(int32 AnswerIndex);
+
+	// What the conflict dialog is about: the row being changed, its new key, and the binding that has that key now.
+	int32 PendingRow = INDEX_NONE;
+	FKey PendingKey;
+	FName PendingConflict;
+
 	/** One group: its name, then a row per binding of the mapping context that belongs to this screen's device. */
 	void AddBindingGroup(const FText& GroupName, const class UInputMappingContext* MappingContext);
 

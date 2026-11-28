@@ -118,6 +118,8 @@
 #   Controls screen (window, -Map /Game/Maps/MainMenu, "ch.Flow.SkipMenus 0,ch.Settings.Slot TestRemap2"; main menu > Options > Controls > Gamepad):
 #     "ch.Test.MenuKeys 3@Down:Down:Enter/4@Down:Down:Enter/5@Enter/6@Enter/7@W/7.5@Gamepad_FaceButton_Top/8.5@Down:Enter/9.5@Escape"
 #     (the W is the wrong device and is ignored; "SETTINGS binding of player 1: Driving.Throttle... -> Gamepad_FaceButton_Top"; Escape cancels the second row)
+#   Conflict (same screen): ".../6@Enter/7@Gamepad_FaceButton_Top/8.5@Enter"  = Throttle onto the Look Back button, then Swap
+#     ("SETTINGS binding conflict: ..." then two "SETTINGS binding of player 1" lines; Down:Enter in the dialog = Cancel, no binding line)
 # The Unreal editor must be closed.
 
 param(

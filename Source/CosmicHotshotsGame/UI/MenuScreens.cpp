@@ -39,6 +39,34 @@ namespace
 	constexpr int32 OptionsHudButton = 1;
 	constexpr int32 OptionsControlsButton = 2;
 
+	// Answers of the "this button is in use" dialog. "Swap" comes first and has the focus.
+	constexpr int32 ConflictSwapAnswer = 0;
+
+	/** A trigger is one button whether it is read as a button or as an analog axis. */
+	FKey ToPhysicalButton(const FKey& Key)
+	{
+		return Key == EKeys::Gamepad_LeftTriggerAxis ? EKeys::Gamepad_LeftTrigger : Key == EKeys::Gamepad_RightTriggerAxis ? EKeys::Gamepad_RightTrigger : Key;
+	}
+
+	bool IsSameButton(const FKey& A, const FKey& B)
+	{
+		return A.IsValid() && ToPhysicalButton(A) == ToPhysicalButton(B);
+	}
+
+	/**
+	 * Can two bindings be live at the same moment? Their names start with the context ("Driving.", "System.",
+	 * "OnFoot."): the system context is used with both others, driving and on foot never together.
+	 */
+	bool AreUsedTogether(FName BindingA, FName BindingB)
+	{
+		FString ContextA;
+		FString ContextB;
+		BindingA.ToString().Split(TEXT("."), &ContextA, nullptr);
+		BindingB.ToString().Split(TEXT("."), &ContextB, nullptr);
+		static const FString SystemContext(TEXT("System"));
+		return ContextA == ContextB || ContextA == SystemContext || ContextB == SystemContext;
+	}
+
 	// Buttons of the Controls screen.
 	constexpr int32 ControlsGamepadButton = 0;
 	constexpr int32 ControlsKeyboardButton = 1;
@@ -775,12 +803,87 @@ bool UControlsBindingsWidget::HandleListenKey(const FKey& Key)
 	}
 
 	StopListening();
-	if (UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer()))
+	UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer());
+	if (!PlayerSettings)
 	{
-		PlayerSettings->RemapInputBinding(Rows[RowIndex].BindingName, NewKey);
+		RefreshRow(RowIndex);
+		return true;
 	}
+
+	// Is the button doing something else in the same situation already?
+	const FName OwnName = Rows[RowIndex].BindingName;
+	const FInputBindingInfo* Conflict = nullptr;
+	const TArray<FInputBindingInfo> Bindings = PlayerSettings->GetInputBindings();
+	for (const FInputBindingInfo& Binding : Bindings)
+	{
+		if (Binding.Name != OwnName && IsSameButton(Binding.CurrentKey, NewKey) && AreUsedTogether(Binding.Name, OwnName))
+		{
+			Conflict = &Binding;
+			break;
+		}
+	}
+	if (!Conflict)
+	{
+		PlayerSettings->RemapInputBinding(OwnName, NewKey);
+		RefreshRow(RowIndex);
+		return true;
+	}
+
+	// Ask: swap the two, or leave everything as it was.
+	PendingRow = RowIndex;
+	PendingKey = NewKey;
+	PendingConflict = Conflict->Name;
 	RefreshRow(RowIndex);
+	UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS binding conflict: %s wants %s, which %s has"), *OwnName.ToString(), *NewKey.ToString(), *Conflict->Name.ToString());
+
+	UMenuDialogWidget* Dialog = CreateScreen<UMenuDialogWidget>();
+	Dialog->Setup(LOCTEXT("ConflictTitle", "ALREADY IN USE"),
+		FText::Format(LOCTEXT("ConflictMessage", "{0} is already used for {1} ({2}).\nSwap gives {1} the button {3} had."),
+			NewKey.GetDisplayName(), FText::FromString(FName::NameToDisplayString(Conflict->DisplayName.ToString(), /*bIsBool=*/false)),
+			Conflict->Category, Rows[RowIndex].ActionName),
+		{ LOCTEXT("ConflictSwap", "Swap"), LOCTEXT("ConflictCancel", "Cancel") }, ConflictSwapAnswer);
+	Dialog->OnChoice.AddUObject(this, &UControlsBindingsWidget::HandleConflictChoice);
+	OpenChildScreen(Dialog);
 	return true;
+}
+
+void UControlsBindingsWidget::HandleConflictChoice(int32 AnswerIndex)
+{
+	UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer());
+	if (AnswerIndex == ConflictSwapAnswer && PlayerSettings && Rows.IsValidIndex(PendingRow))
+	{
+		// The other binding takes the button this one gives up; then this one takes the new button.
+		const FName OwnName = Rows[PendingRow].BindingName;
+		FKey OldKey;
+		for (const FInputBindingInfo& Binding : PlayerSettings->GetInputBindings())
+		{
+			if (Binding.Name == OwnName)
+			{
+				OldKey = Binding.CurrentKey;
+			}
+		}
+		if (OldKey.IsValid())
+		{
+			PlayerSettings->RemapInputBinding(PendingConflict, OldKey);
+			PlayerSettings->RemapInputBinding(OwnName, PendingKey);
+		}
+	}
+	PendingRow = INDEX_NONE;
+	PendingConflict = NAME_None;
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		RefreshRow(RowIndex);
+	}
+}
+
+void UControlsBindingsWidget::HandleScreenShown()
+{
+	Super::HandleScreenShown();
+	// Back from the conflict dialog (or shown for the first time): the rows say what is bound now.
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		RefreshRow(RowIndex);
+	}
 }
 
 void UControlsBindingsWidget::StopListening()
