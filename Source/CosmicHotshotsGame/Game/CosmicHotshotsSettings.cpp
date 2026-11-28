@@ -7,10 +7,10 @@ UCosmicHotshotsSettings::UCosmicHotshotsSettings()
 {
 	// Defaults of the split-screen quality presets (Project Settings > Game > Cosmic Hotshots > Rendering).
 	// One player: nothing changes. Two: no Lumen (global illumination and reflections are paid per viewport),
-	// 75 % of the player's resolution and the cheaper anti-aliasing. Three and four: lower resolution still and
-	// plain shadow maps.
-	constexpr float TwoPlayerResolutionScale = 0.75f;
-	constexpr float ManyPlayerResolutionScale = 0.67f;
+	// the player's own resolution and the cheaper anti-aliasing. Three and four: 90 % of that resolution and
+	// plain shadow maps. (At 1080p the automatic resolution is about 73 %, so these are about 73 % and 66 %.)
+	constexpr float TwoPlayerResolutionScale = 1.f;
+	constexpr float ManyPlayerResolutionScale = 0.9f;
 	const TCHAR* const NoLumenDiffuse = TEXT("r.Lumen.DiffuseIndirect.Allow 0");
 	const TCHAR* const NoLumenReflections = TEXT("r.Lumen.Reflections.Allow 0");
 	const TCHAR* const CheapAntiAliasing = TEXT("r.AntiAliasingMethod 2");

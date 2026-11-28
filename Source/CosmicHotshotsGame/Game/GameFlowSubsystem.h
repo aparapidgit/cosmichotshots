@@ -89,6 +89,8 @@ class COSMICHOTSHOTSGAME_API UGameFlowSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
 	/** The flow subsystem of the game the object lives in. Null without a world or a game instance. */
 	static UGameFlowSubsystem* Get(const UObject* WorldContext);
 

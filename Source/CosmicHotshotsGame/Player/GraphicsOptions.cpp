@@ -2,7 +2,10 @@
 
 #include "CosmicHotshotsGame.h"
 #include "Engine/Engine.h"
+#include "Game/CosmicHotshotsSettings.h"
 #include "Game/GameFlowSubsystem.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Scalability.h"
@@ -63,6 +66,15 @@ namespace
 	void ApplyAndSave(const UObject* WorldContext, UGameUserSettings& Settings, bool bWindowChanged)
 	{
 		Settings.ApplyNonResolutionSettings();
+		// "Auto" resolution: the engine does nothing for it, which would leave the last fixed percentage in place.
+		// Take that percentage off, so the automatic one shows through again.
+		if (CosmicHotshots::Graphics::GetResolutionScale() <= CosmicHotshots::Graphics::AutoResolutionScale)
+		{
+			if (IConsoleVariable* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+			{
+				ScreenPercentage->Unset(ECVF_SetByScalability);
+			}
+		}
 		if (bWindowChanged)
 		{
 			// Command-line overrides (-windowed, -ResX: the test runs) keep the last word.
@@ -84,15 +96,15 @@ float CosmicHotshots::Graphics::GetResolutionScale()
 	const UGameUserSettings* Settings = GetUserSettings();
 	if (!Settings)
 	{
-		return MaxResolutionScale;
+		return AutoResolutionScale;
 	}
 	float Normalized = 0.f;
 	float Value = MaxResolutionScale;
 	float MinValue = 0.f;
 	float MaxValue = MaxResolutionScale;
 	Settings->GetResolutionScaleInformationEx(Normalized, Value, MinValue, MaxValue);
-	// 0 is the engine's "not chosen: the project's default", which is the full resolution.
-	return Value <= 0.f ? MaxResolutionScale : FMath::Clamp(Value, MinResolutionScale, MaxResolutionScale);
+	// 0 is the engine's "not chosen": it then picks the resolution from the size of the window.
+	return Value <= 0.f ? AutoResolutionScale : FMath::Clamp(Value, MinResolutionScale, MaxResolutionScale);
 }
 
 FGraphicsOptions CosmicHotshots::Graphics::GetOptions()
@@ -121,7 +133,7 @@ void CosmicHotshots::Graphics::ApplyOptions(const UObject* WorldContext, const F
 	{
 		SetCommonQualityLevel(*Settings, FMath::Clamp(Options.Quality, 0, NumQualityLevels - 1));
 	}
-	Settings->SetResolutionScaleValueEx(FMath::Clamp(Options.ResolutionScale, MinResolutionScale, MaxResolutionScale));
+	Settings->SetResolutionScaleValueEx(Options.ResolutionScale <= 0.f ? AutoResolutionScale : FMath::Clamp(Options.ResolutionScale, MinResolutionScale, MaxResolutionScale));
 	const bool bWindowChanged = Settings->GetFullscreenMode() != Options.WindowMode;
 	Settings->SetFullscreenMode(Options.WindowMode);
 	Settings->SetVSyncEnabled(Options.bVSync);
@@ -129,6 +141,23 @@ void CosmicHotshots::Graphics::ApplyOptions(const UObject* WorldContext, const F
 
 	ApplyAndSave(WorldContext, *Settings, bWindowChanged);
 	LogOptions(TEXT("applied"), GetOptions());
+}
+
+bool CosmicHotshots::Graphics::IsFirstRun()
+{
+	// In the editor the quality levels are the editor's own (and saved in its file); without a window there is
+	// nothing to draw. "Saved" = the settings file has the quality section the engine writes with every save.
+	static const TCHAR* const SavedQualitySection = TEXT("ScalabilityGroups");
+	return !GIsEditor && FApp::CanEverRender() && GConfig && !GConfig->DoesSectionExist(SavedQualitySection, GGameUserSettingsIni);
+}
+
+void CosmicHotshots::Graphics::ApplyFirstRunDefaults(const UObject* WorldContext)
+{
+	FGraphicsOptions Options = GetOptions();
+	Options.Quality = FMath::Clamp(GetDefault<UCosmicHotshotsSettings>()->FirstRunGraphicsQuality, 0, NumQualityLevels - 1);
+	Options.ResolutionScale = AutoResolutionScale;
+	UE_LOG(LogCosmicRace, Log, TEXT("GRAPHICS first run: no saved options, using quality %d"), Options.Quality);
+	ApplyOptions(WorldContext, Options);
 }
 
 FGraphicsOptions CosmicHotshots::Graphics::ApplyAutoDetectedQuality(const UObject* WorldContext)
@@ -161,7 +190,7 @@ namespace
 	// Dev: what Options > Graphics does, from the console (and from tests).
 	FAutoConsoleCommandWithWorldAndArgs GraphicsSetCommand(
 		TEXT("ch.Graphics.Set"),
-		TEXT("ch.Graphics.Set <quality 0..3> <resolution scale 50..100>: overall quality and render resolution, e.g. ch.Graphics.Set 1 80"),
+		TEXT("ch.Graphics.Set <quality 0..3> <resolution scale 50..100, 0 = auto>: overall quality and render resolution, e.g. ch.Graphics.Set 1 80"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (Args.Num() != 2)

@@ -618,13 +618,17 @@ void UGraphicsOptionsWidget::BuildScreen()
 	const bool bCustom = Options.Quality == INDEX_NONE;
 	QualityRow = AddOptionRow(LOCTEXT("GraphicsQuality", "Quality"), MakeQualityValues(bCustom), bCustom ? GraphicsCustomQualityValue : Options.Quality);
 
-	// The row's positions, and the one nearest to the scale in use.
+	// The row's positions: "Auto" (the engine picks by the size of the window) and the fixed percentages; the
+	// one in use is Auto, or the percentage nearest to the scale in use.
 	ResolutionValues.Reset();
 	TArray<FText> ResolutionTexts;
-	int32 ResolutionIndex = 0;
+	ResolutionValues.Add(AutoResolutionScale);
+	ResolutionTexts.Add(LOCTEXT("GraphicsResolutionAuto", "Auto"));
+	const bool bAutoResolution = Options.ResolutionScale <= AutoResolutionScale;
+	int32 ResolutionIndex = bAutoResolution ? 0 : INDEX_NONE;
 	for (float Scale = MinResolutionScale; Scale <= MaxResolutionScale + UE_KINDA_SMALL_NUMBER; Scale += GraphicsResolutionStep)
 	{
-		if (FMath::Abs(Scale - Options.ResolutionScale) < FMath::Abs(ResolutionValues.IsEmpty() ? MAX_flt : ResolutionValues[ResolutionIndex] - Options.ResolutionScale))
+		if (!bAutoResolution && (ResolutionIndex == INDEX_NONE || FMath::Abs(Scale - Options.ResolutionScale) < FMath::Abs(ResolutionValues[ResolutionIndex] - Options.ResolutionScale)))
 		{
 			ResolutionIndex = ResolutionValues.Num();
 		}

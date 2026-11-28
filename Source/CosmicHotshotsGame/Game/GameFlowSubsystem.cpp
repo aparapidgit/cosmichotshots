@@ -11,9 +11,25 @@
 #include "Game/CosmicHotshotsSettings.h"
 #include "GameMapsSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
 #include "Player/GraphicsOptions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Race/RaceDebug.h"
+
+void UGameFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	// A PC that runs the game for the first time starts on the project's default quality, not on the engine's.
+	// Whether it is the first time is known now (no settings file yet); the quality is applied when the engine
+	// has finished starting, because until then it puts its own loaded levels back.
+	if (CosmicHotshots::Graphics::IsFirstRun())
+	{
+		FCoreDelegates::OnFEngineLoopInitComplete.AddWeakLambda(this, [this]()
+		{
+			CosmicHotshots::Graphics::ApplyFirstRunDefaults(this);
+		});
+	}
+}
 
 UGameFlowSubsystem* UGameFlowSubsystem::Get(const UObject* WorldContext)
 {
@@ -147,14 +163,27 @@ void UGameFlowSubsystem::ApplyQualityForPlayerCount(int32 NumPlayers)
 	// The resolution: the player's own scale (Options > Graphics) times the preset's factor.
 	if (Preset.ResolutionScale < 1.f - UE_KINDA_SMALL_NUMBER)
 	{
-		if (IConsoleVariable* ScreenPercentage = Console.FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		const float Factor = FMath::Max(Preset.ResolutionScale, UE_KINDA_SMALL_NUMBER);
+		const float PlayerScale = CosmicHotshots::Graphics::GetResolutionScale();
+		if (PlayerScale <= CosmicHotshots::Graphics::AutoResolutionScale)
 		{
-			const float Percent = CosmicHotshots::Graphics::GetResolutionScale() * FMath::Max(Preset.ResolutionScale, UE_KINDA_SMALL_NUMBER);
-			const FString PercentText = FString::Printf(TEXT("%.0f"), Percent);
+			// "Auto": the engine picks the resolution from the window's size. Its own knob scales the number of
+			// rendered pixels, which is the square of a factor on width and height.
+			if (IConsoleVariable* PixelCount = Console.FindConsoleVariable(TEXT("r.ScreenPercentage.Auto.PixelCountMultiplier")))
+			{
+				const FString MultiplierText = FString::Printf(TEXT("%.3f"), Factor * Factor);
+				PixelCount->Set(*MultiplierText, ECVF_SetByGameSetting, QualityTag);
+				++QualityNumApplied;
+				Applied += FString::Printf(TEXT("%sresolution %.0f%% of the player's automatic one"), Applied.IsEmpty() ? TEXT("") : TEXT(", "), Factor * 100.f);
+			}
+		}
+		else if (IConsoleVariable* ScreenPercentage = Console.FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			const FString PercentText = FString::Printf(TEXT("%.0f"), PlayerScale * Factor);
 			ScreenPercentage->Set(*PercentText, ECVF_SetByGameSetting, QualityTag);
 			++QualityNumApplied;
 			Applied += FString::Printf(TEXT("%sr.ScreenPercentage %s (%.0f%% of the player's %.0f)"), Applied.IsEmpty() ? TEXT("") : TEXT(", "), *PercentText,
-				Preset.ResolutionScale * 100.f, CosmicHotshots::Graphics::GetResolutionScale());
+				Factor * 100.f, PlayerScale);
 		}
 	}
 	if (!Applied.IsEmpty() || Wanted > 1)

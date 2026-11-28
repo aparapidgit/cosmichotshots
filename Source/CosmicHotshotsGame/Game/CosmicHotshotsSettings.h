@@ -32,7 +32,8 @@ struct FSplitScreenQualityPreset
 
 	/**
 	 * Render resolution while that many humans race, as a factor of the resolution scale the player chose in
-	 * Options > Graphics (1 = unchanged). 0.75 with a player's 80 % gives 60 %.
+	 * Options > Graphics (1 = unchanged). 0.75 with a player's 80 % gives 60 %; with the player's "Auto" it is
+	 * 0.75 of the resolution the engine picks for the window.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Rendering", meta = (ClampMin = "0.25", ClampMax = "1.0"))
 	float ResolutionScale = 1.f;
@@ -53,6 +54,14 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
 	TArray<FSplitScreenQualityPreset> QualityByPlayerCount;
+
+	/**
+	 * Overall quality (0 Low .. 3 Epic) of a PC that has never run the game: used once, when no graphics
+	 * options are saved yet. After that the player's choice in Options > Graphics counts. (Developer decision:
+	 * High, which keeps Lumen and is much cheaper than Epic; Unreal's own benchmark overrates what this game can use.)
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Rendering", meta = (ClampMin = "0", ClampMax = "3"))
+	int32 FirstRunGraphicsQuality = 2;
 
 	virtual FName GetCategoryName() const override { return FName(TEXT("Game")); }
 

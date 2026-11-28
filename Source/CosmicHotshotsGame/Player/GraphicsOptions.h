@@ -17,8 +17,12 @@ struct FGraphicsOptions
 	/** Overall quality 0..3 (Low, Medium, High, Epic). INDEX_NONE = the quality groups differ (set by hand in the ini). */
 	int32 Quality = 3;
 
-	/** Render resolution in percent of the window's (see MinResolutionScale / MaxResolutionScale). */
-	float ResolutionScale = 100.f;
+	/**
+	 * Render resolution in percent of the window's (MinResolutionScale .. MaxResolutionScale), or
+	 * AutoResolutionScale: the engine picks it from the size of the window (full resolution at 720p, about
+	 * 73 % at 1080p, 50 % at 4K; the upscaler fills in the rest). Auto is what a fresh install has.
+	 */
+	float ResolutionScale = 0.f;
 
 	EWindowMode::Type WindowMode = EWindowMode::WindowedFullscreen;
 
@@ -33,6 +37,8 @@ namespace CosmicHotshots::Graphics
 	constexpr int32 NumQualityLevels = 4;
 	constexpr float MinResolutionScale = 50.f;
 	constexpr float MaxResolutionScale = 100.f;
+	/** FGraphicsOptions::ResolutionScale: let the engine choose (its "0 = the project's default"). */
+	constexpr float AutoResolutionScale = 0.f;
 
 	/** The options in use now. */
 	COSMICHOTSHOTSGAME_API FGraphicsOptions GetOptions();
@@ -47,6 +53,17 @@ namespace CosmicHotshots::Graphics
 	/** Runs Unreal's hardware benchmark and uses the quality it suggests. Returns the options afterwards. */
 	COSMICHOTSHOTSGAME_API FGraphicsOptions ApplyAutoDetectedQuality(const UObject* WorldContext);
 
-	/** The player's resolution scale in percent (what split-screen multiplies by its factor). */
+	/**
+	 * A PC that has no saved graphics options yet gets the project's first-run quality
+	 * (UCosmicHotshotsSettings::FirstRunGraphicsQuality) and the automatic resolution, saved at once so it
+	 * happens only that one time. Does nothing in the editor, without a window, or when options are saved.
+	 *
+	 * Two calls, because the engine applies its own loaded quality once more while it starts up: ask
+	 * IsFirstRun() early (before the engine has written a settings file), apply when the engine is up.
+	 */
+	COSMICHOTSHOTSGAME_API bool IsFirstRun();
+	COSMICHOTSHOTSGAME_API void ApplyFirstRunDefaults(const UObject* WorldContext);
+
+	/** The player's resolution scale in percent, or AutoResolutionScale (what split-screen applies its factor to). */
 	COSMICHOTSHOTSGAME_API float GetResolutionScale();
 }

@@ -131,6 +131,8 @@
 #   Graphics screen (window, -Map /Game/Maps/MainMenu, own -GameUserSettingsINI; main menu > Options > Graphics):
 #     "ch.Test.MenuKeys 3@Down:Down:Enter/4@Down:Down:Down:Enter/5@Left/6@Down:Left:Left/7@Down:Down:Right/8@Down:Right:Right/9@Down:Enter"
 #     (one GRAPHICS applied line per change: quality 2, resolution 95 then 90, vsync 1, frame limit 30 then 60, then the benchmark)
+#   Resolution scale 0 = "Auto" (the engine picks by window size: about 73 % at 1080p). Frame times per quality level, 1 player, 1080p:
+#     ... -ResX=1920 -ResY=1080 -GameUserSettingsINI=... -ExecCmds="...,r.VSync 0,t.MaxFPS 0,ch.Test.ExecAt 4@ch.Graphics.Set <0..3> 0,ch.Test.FrameStats 8,ch.Test.WallQuitTime 18"
 # The Unreal editor must be closed.
 
 param(
