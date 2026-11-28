@@ -152,6 +152,9 @@ public:
 	/** The camera tuning the Options screens and the settings use (project default, else class defaults). */
 	static const UCameraTuningData* GetCameraTuning();
 
+	/** False without a window, or with ch.Settings.Persist 0: nothing the player changes in Options is written to disk. */
+	static bool IsPersistenceEnabled();
+
 	// --- Controls (remappable bindings)
 	//
 	// Built on Enhanced Input's user settings (UEnhancedInputUserSettings): they hold the bindings of this

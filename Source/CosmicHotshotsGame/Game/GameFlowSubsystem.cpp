@@ -11,6 +11,7 @@
 #include "Game/CosmicHotshotsSettings.h"
 #include "GameMapsSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "Player/GraphicsOptions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Race/RaceDebug.h"
 
@@ -87,9 +88,17 @@ int32 UGameFlowSubsystem::SetLocalPlayerCount(int32 Count, bool bKeyboardForPlay
 	return GameInstance->GetNumLocalPlayers();
 }
 
+void UGameFlowSubsystem::RefreshRenderQuality()
+{
+	// Forget what is applied, so the preset is taken off and put on again with the values of now.
+	const int32 NumPlayers = GetGameInstance()->GetNumLocalPlayers();
+	QualityAppliedPlayers = INDEX_NONE;
+	ApplyQualityForPlayerCount(NumPlayers);
+}
+
 void UGameFlowSubsystem::ApplyQualityForPlayerCount(int32 NumPlayers)
 {
-	// ch.Render.SplitScreenQuality 0: as if there were no presets (what was applied is put back).
+	// ch.Render.SplitScreenQuality 0: as if there were no presets (what was applied is taken off).
 	const bool bEnabled = CosmicHotshots::RaceCVars::SplitScreenQuality.GetValueOnGameThread() != 0;
 	const int32 Wanted = bEnabled ? NumPlayers : 0;
 	if (Wanted == QualityAppliedPlayers)
@@ -98,27 +107,28 @@ void UGameFlowSubsystem::ApplyQualityForPlayerCount(int32 NumPlayers)
 	}
 	QualityAppliedPlayers = Wanted;
 
+	// A preset sits ON TOP of the player's graphics options: its values are set with their own priority and
+	// tag, and taking them off again uncovers whatever the options (or the project) say underneath, also when
+	// the player changed the options in between.
+	static const FName QualityTag(TEXT("CosmicHotshotsSplitScreen"));
 	IConsoleManager& Console = IConsoleManager::Get();
-	for (const TPair<FString, FString>& Saved : QualitySavedValues)
+	if (QualityNumApplied > 0)
 	{
-		if (IConsoleVariable* Variable = Console.FindConsoleVariable(*Saved.Key))
-		{
-			Variable->Set(*Saved.Value, ECVF_SetByGameSetting);
-		}
+		Console.UnsetAllConsoleVariablesWithTag(QualityTag, ECVF_SetByGameSetting);
+		const IConsoleVariable* ScreenPercentageNow = Console.FindConsoleVariable(TEXT("r.ScreenPercentage"));
+		UE_LOG(LogCosmicRace, Log, TEXT("FLOW quality: %d render settings put back (r.ScreenPercentage is %s again)"), QualityNumApplied,
+			ScreenPercentageNow ? *ScreenPercentageNow->GetString() : TEXT("?"));
+		QualityNumApplied = 0;
 	}
-	if (!QualitySavedValues.IsEmpty())
-	{
-		UE_LOG(LogCosmicRace, Log, TEXT("FLOW quality: %d render settings put back"), QualitySavedValues.Num());
-	}
-	QualitySavedValues.Reset();
 
 	const TArray<FSplitScreenQualityPreset>& Presets = GetDefault<UCosmicHotshotsSettings>()->QualityByPlayerCount;
 	if (!Presets.IsValidIndex(Wanted - 1))
 	{
 		return;
 	}
+	const FSplitScreenQualityPreset& Preset = Presets[Wanted - 1];
 	FString Applied;
-	for (const FString& Entry : Presets[Wanted - 1].ConsoleVariables)
+	for (const FString& Entry : Preset.ConsoleVariables)
 	{
 		FString Name;
 		FString Value;
@@ -128,10 +138,24 @@ void UGameFlowSubsystem::ApplyQualityForPlayerCount(int32 NumPlayers)
 			UE_LOG(LogCosmicRace, Warning, TEXT("FLOW quality: '%s' is not \"console variable value\" (Project Settings > Cosmic Hotshots > Rendering)."), *Entry);
 			continue;
 		}
-		QualitySavedValues.Add(Name, Variable->GetString());
 		// Below the console's priority: a value typed in the console (or given to a test) still wins.
-		Variable->Set(*Value.TrimStartAndEnd(), ECVF_SetByGameSetting);
+		Variable->Set(*Value.TrimStartAndEnd(), ECVF_SetByGameSetting, QualityTag);
+		++QualityNumApplied;
 		Applied += (Applied.IsEmpty() ? TEXT("") : TEXT(", ")) + Entry;
+	}
+
+	// The resolution: the player's own scale (Options > Graphics) times the preset's factor.
+	if (Preset.ResolutionScale < 1.f - UE_KINDA_SMALL_NUMBER)
+	{
+		if (IConsoleVariable* ScreenPercentage = Console.FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			const float Percent = CosmicHotshots::Graphics::GetResolutionScale() * FMath::Max(Preset.ResolutionScale, UE_KINDA_SMALL_NUMBER);
+			const FString PercentText = FString::Printf(TEXT("%.0f"), Percent);
+			ScreenPercentage->Set(*PercentText, ECVF_SetByGameSetting, QualityTag);
+			++QualityNumApplied;
+			Applied += FString::Printf(TEXT("%sr.ScreenPercentage %s (%.0f%% of the player's %.0f)"), Applied.IsEmpty() ? TEXT("") : TEXT(", "), *PercentText,
+				Preset.ResolutionScale * 100.f, CosmicHotshots::Graphics::GetResolutionScale());
+		}
 	}
 	if (!Applied.IsEmpty() || Wanted > 1)
 	{

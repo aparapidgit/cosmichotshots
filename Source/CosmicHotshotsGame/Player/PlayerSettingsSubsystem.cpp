@@ -55,9 +55,14 @@ const UCameraTuningData* UPlayerSettingsSubsystem::GetCameraTuning()
 	return GetDefault<UCameraTuningData>();
 }
 
-bool UPlayerSettingsSubsystem::ShouldPersist() const
+bool UPlayerSettingsSubsystem::IsPersistenceEnabled()
 {
 	return FApp::CanEverRender() && CVarSettingsPersist.GetValueOnGameThread() != 0;
+}
+
+bool UPlayerSettingsSubsystem::ShouldPersist() const
+{
+	return IsPersistenceEnabled();
 }
 
 FString UPlayerSettingsSubsystem::GetSlotName() const

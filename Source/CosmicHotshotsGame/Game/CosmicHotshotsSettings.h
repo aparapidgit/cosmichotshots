@@ -29,6 +29,13 @@ struct FSplitScreenQualityPreset
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
 	TArray<FString> ConsoleVariables;
+
+	/**
+	 * Render resolution while that many humans race, as a factor of the resolution scale the player chose in
+	 * Options > Graphics (1 = unchanged). 0.75 with a player's 80 % gives 60 %.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Rendering", meta = (ClampMin = "0.25", ClampMax = "1.0"))
+	float ResolutionScale = 1.f;
 };
 
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Cosmic Hotshots"))

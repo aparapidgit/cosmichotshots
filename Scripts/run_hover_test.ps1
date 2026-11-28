@@ -122,6 +122,12 @@
 #     ("SETTINGS binding conflict: ..." then two "SETTINGS binding of player 1" lines; Down:Enter in the dialog = Cancel, no binding line)
 #   Reset: "Reset gamepad / keyboard to defaults" is the button under the rows (13 x Down from the first gamepad row), "Reset all to defaults"
 #     is on the Controls screen; both ask first (Down:Enter = Reset).  Log: "SETTINGS gamepad bindings of player 1 reset ... (N were changed)".
+# Graphics options (Options > Graphics; Unreal's GameUserSettings, per machine). The engine saves them by itself, so EVERY windowed test
+#   that touches them (and any windowed test, if the player's saved window size matters) runs with its own file on the command line:
+#     -GameUserSettingsINI="<project>/Saved/Config/TestGameUserSettings.ini"      (delete the file afterwards)
+#   Console: "ch.Graphics.Set <quality 0..3> <resolution scale 50..100>", "ch.Graphics.Auto", "ch.Graphics.Print" (GRAPHICS lines with the live values).
+#   With 2 players the preset's resolution is a factor of the player's: "r.ScreenPercentage 60 (75% of the player's 80)", and leaving
+#   split-screen logs "put back (r.ScreenPercentage is 80 again)".
 # The Unreal editor must be closed.
 
 param(

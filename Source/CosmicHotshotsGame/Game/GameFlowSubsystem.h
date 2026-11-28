@@ -121,6 +121,12 @@ public:
 	 */
 	bool IsKeyboardForPlayerOne() const;
 
+	/**
+	 * Applies the split-screen quality preset again for the players there are now. Options > Graphics calls
+	 * this after a change: the preset's resolution is a factor of the player's own resolution scale.
+	 */
+	void RefreshRenderQuality();
+
 	/** Opens the Adventure hub map (after the Adventure menu, and when the player comes back from a race). */
 	void OpenAdventureHub(const UObject* WorldContext);
 
@@ -165,8 +171,8 @@ private:
 	 */
 	void ApplyQualityForPlayerCount(int32 NumPlayers);
 
-	/** Console variables the applied preset changed, with the values they had before. */
-	TMap<FString, FString> QualitySavedValues;
+	/** How many console variables the applied preset holds (they are taken off again by their tag). */
+	int32 QualityNumApplied = 0;
 
 	/** Number of humans the applied preset is for (0 = none applied yet). */
 	int32 QualityAppliedPlayers = 0;
