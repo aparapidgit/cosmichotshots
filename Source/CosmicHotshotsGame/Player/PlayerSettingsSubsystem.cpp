@@ -368,6 +368,45 @@ void UPlayerSettingsSubsystem::ResetInputBindings()
 	HandleSettingsChanged();
 }
 
+void UPlayerSettingsSubsystem::ResetInputBindingsOfDevice(bool bGamepad)
+{
+	EnsureLoaded();
+	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
+	if (!UserSettings)
+	{
+		return;
+	}
+	// A binding belongs to the device of its DEFAULT key (the Controls screen never moves one to the other device).
+	int32 NumReset = 0;
+	for (const FInputBindingInfo& Binding : GetInputBindings())
+	{
+		if (Binding.DefaultKey.IsGamepadKey() == bGamepad && Settings.InputBindings.Contains(Binding.Name))
+		{
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Binding.Name;
+			Args.Slot = EPlayerMappableKeySlot::First;
+			FGameplayTagContainer Failure;
+			UserSettings->ResetAllPlayerKeysInRow(Args, Failure);
+			Settings.InputBindings.Remove(Binding.Name);
+			++NumReset;
+		}
+	}
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UE_LOG(LogCosmicRace, Log, TEXT("SETTINGS %s bindings of player %d reset to the defaults (%d were changed)"), bGamepad ? TEXT("gamepad") : TEXT("keyboard"),
+		LocalPlayer ? LocalPlayer->GetLocalPlayerIndex() + 1 : 0, NumReset);
+	HandleSettingsChanged();
+}
+
+int32 UPlayerSettingsSubsystem::GetNumChangedInputBindings(bool bGamepad)
+{
+	int32 NumChanged = 0;
+	for (const FInputBindingInfo& Binding : GetInputBindings())
+	{
+		NumChanged += (Binding.DefaultKey.IsGamepadKey() == bGamepad && Binding.CurrentKey != Binding.DefaultKey) ? 1 : 0;
+	}
+	return NumChanged;
+}
+
 #if !UE_BUILD_SHIPPING
 namespace
 {

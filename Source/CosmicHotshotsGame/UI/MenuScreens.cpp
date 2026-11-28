@@ -70,6 +70,11 @@ namespace
 	// Buttons of the Controls screen.
 	constexpr int32 ControlsGamepadButton = 0;
 	constexpr int32 ControlsKeyboardButton = 1;
+	constexpr int32 ControlsResetAllButton = 2;
+
+	// Answers of the "reset the bindings?" confirmations. "Cancel" comes first and has the focus.
+	constexpr int32 ResetDialogCancelAnswer = 0;
+	constexpr int32 ResetDialogResetAnswer = 1;
 
 	/** Input action assets are named "IA_<Action>": the overview shows the part after this prefix. */
 	const TCHAR* const InputActionNamePrefix = TEXT("IA_");
@@ -581,10 +586,29 @@ void UHudOptionsWidget::HandleButton(int32 ButtonIndex)
 void UControlsOptionsWidget::BuildScreen()
 {
 	AddTitle(LOCTEXT("ControlsTitle", "CONTROLS"));
-	AddButton(LOCTEXT("ControlsGamepad", "Gamepad"));
-	AddButton(LOCTEXT("ControlsKeyboard", "Keyboard"));
+	AddButton(FText::GetEmpty());
+	AddButton(FText::GetEmpty());
+	AddButton(LOCTEXT("ControlsResetAll", "Reset all to defaults"));
 	AddButton(LOCTEXT("ControlsBack", "Back"));
 	AddLine(LOCTEXT("ControlsMenus", "Menus:   D-pad or stick to move,  A / Enter to accept,  B / Escape to go back"), ControlsNoteColour);
+	RefreshButtons();
+}
+
+void UControlsOptionsWidget::RefreshButtons()
+{
+	UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer());
+	const int32 GamepadChanged = PlayerSettings ? PlayerSettings->GetNumChangedInputBindings(/*bGamepad=*/true) : 0;
+	const int32 KeyboardChanged = PlayerSettings ? PlayerSettings->GetNumChangedInputBindings(/*bGamepad=*/false) : 0;
+	SetButtonText(ControlsGamepadButton, GamepadChanged > 0
+		? FText::Format(LOCTEXT("ControlsGamepadChanged", "Gamepad   ({0} changed)"), FText::AsNumber(GamepadChanged)) : LOCTEXT("ControlsGamepad", "Gamepad"));
+	SetButtonText(ControlsKeyboardButton, KeyboardChanged > 0
+		? FText::Format(LOCTEXT("ControlsKeyboardChanged", "Keyboard   ({0} changed)"), FText::AsNumber(KeyboardChanged)) : LOCTEXT("ControlsKeyboard", "Keyboard"));
+}
+
+void UControlsOptionsWidget::HandleScreenShown()
+{
+	Super::HandleScreenShown();
+	RefreshButtons();
 }
 
 void UControlsOptionsWidget::HandleButton(int32 ButtonIndex)
@@ -596,7 +620,26 @@ void UControlsOptionsWidget::HandleButton(int32 ButtonIndex)
 		OpenChildScreen(Bindings);
 		return;
 	}
+	if (ButtonIndex == ControlsResetAllButton)
+	{
+		UMenuDialogWidget* Dialog = CreateScreen<UMenuDialogWidget>();
+		Dialog->Setup(LOCTEXT("ResetAllTitle", "RESET CONTROLS"), LOCTEXT("ResetAllMessage", "Put every gamepad and keyboard binding back to its default?"),
+			{ LOCTEXT("ResetCancel", "Cancel"), LOCTEXT("ResetConfirm", "Reset") }, ResetDialogCancelAnswer);
+		Dialog->OnChoice.AddUObject(this, &UControlsOptionsWidget::HandleResetChoice);
+		OpenChildScreen(Dialog);
+		return;
+	}
 	GoBack();
+}
+
+void UControlsOptionsWidget::HandleResetChoice(int32 AnswerIndex)
+{
+	UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer());
+	if (AnswerIndex == ResetDialogResetAnswer && PlayerSettings)
+	{
+		PlayerSettings->ResetInputBindings();
+	}
+	RefreshButtons();
 }
 
 // --- UControlsBindingsWidget
@@ -648,8 +691,11 @@ void UControlsBindingsWidget::BuildScreen()
 	AddBindingGroup(LOCTEXT("ControlsSystem", "System"), System ? System->MappingContext.Get() : nullptr);
 	AddBindingGroup(LOCTEXT("ControlsOnFoot", "On foot (Adventure hub)"), OnFoot ? OnFoot->MappingContext.Get() : nullptr);
 
+	// After the rows (their button index is their row index): reset this device, then Back.
+	AddButton(bGamepad ? LOCTEXT("ControlsResetGamepad", "Reset gamepad to defaults") : LOCTEXT("ControlsResetKeyboard", "Reset keyboard to defaults"));
+	ResetButton = Rows.Num();
 	AddButton(LOCTEXT("ControlsBindingsBack", "Back"));
-	BackButton = Rows.IsEmpty() ? 0 : Rows.Last().ButtonIndex + 1;
+	BackButton = ResetButton + 1;
 	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
 	{
 		RefreshRow(RowIndex);
@@ -753,6 +799,16 @@ void UControlsBindingsWidget::RefreshRow(int32 RowIndex)
 
 void UControlsBindingsWidget::HandleButton(int32 ButtonIndex)
 {
+	if (ButtonIndex == ResetButton)
+	{
+		UMenuDialogWidget* Dialog = CreateScreen<UMenuDialogWidget>();
+		Dialog->Setup(LOCTEXT("ResetDeviceTitle", "RESET CONTROLS"),
+			bGamepad ? LOCTEXT("ResetGamepadMessage", "Put every gamepad binding back to its default?") : LOCTEXT("ResetKeyboardMessage", "Put every keyboard binding back to its default?"),
+			{ LOCTEXT("ResetDeviceCancel", "Cancel"), LOCTEXT("ResetDeviceConfirm", "Reset") }, ResetDialogCancelAnswer);
+		Dialog->OnChoice.AddUObject(this, &UControlsBindingsWidget::HandleResetChoice);
+		OpenChildScreen(Dialog);
+		return;
+	}
 	const int32 RowIndex = Rows.IndexOfByPredicate([ButtonIndex](const FBindingRow& Row) { return Row.ButtonIndex == ButtonIndex; });
 	if (RowIndex == INDEX_NONE)
 	{
@@ -870,6 +926,19 @@ void UControlsBindingsWidget::HandleConflictChoice(int32 AnswerIndex)
 	}
 	PendingRow = INDEX_NONE;
 	PendingConflict = NAME_None;
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		RefreshRow(RowIndex);
+	}
+}
+
+void UControlsBindingsWidget::HandleResetChoice(int32 AnswerIndex)
+{
+	UPlayerSettingsSubsystem* PlayerSettings = UPlayerSettingsSubsystem::Get(GetOwningPlayer());
+	if (AnswerIndex == ResetDialogResetAnswer && PlayerSettings)
+	{
+		PlayerSettings->ResetInputBindingsOfDevice(bGamepad);
+	}
 	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
 	{
 		RefreshRow(RowIndex);

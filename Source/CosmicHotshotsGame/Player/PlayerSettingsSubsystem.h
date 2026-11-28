@@ -174,6 +174,12 @@ public:
 	/** All of this player's bindings back to their default keys. */
 	void ResetInputBindings();
 
+	/** The bindings of one device back to their defaults: the gamepad's, or the keyboard's. The other device's stay. */
+	void ResetInputBindingsOfDevice(bool bGamepad);
+
+	/** How many of this player's bindings differ from the default, on the gamepad or on the keyboard. */
+	int32 GetNumChangedInputBindings(bool bGamepad);
+
 private:
 	void EnsureLoaded();
 

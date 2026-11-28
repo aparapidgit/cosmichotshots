@@ -120,6 +120,8 @@
 #     (the W is the wrong device and is ignored; "SETTINGS binding of player 1: Driving.Throttle... -> Gamepad_FaceButton_Top"; Escape cancels the second row)
 #   Conflict (same screen): ".../6@Enter/7@Gamepad_FaceButton_Top/8.5@Enter"  = Throttle onto the Look Back button, then Swap
 #     ("SETTINGS binding conflict: ..." then two "SETTINGS binding of player 1" lines; Down:Enter in the dialog = Cancel, no binding line)
+#   Reset: "Reset gamepad / keyboard to defaults" is the button under the rows (13 x Down from the first gamepad row), "Reset all to defaults"
+#     is on the Controls screen; both ask first (Down:Enter = Reset).  Log: "SETTINGS gamepad bindings of player 1 reset ... (N were changed)".
 # The Unreal editor must be closed.
 
 param(

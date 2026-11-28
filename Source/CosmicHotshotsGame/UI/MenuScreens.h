@@ -161,7 +161,10 @@ protected:
 	virtual void HandleOptionChanged(int32 ButtonIndex, int32 Value) override;
 };
 
-/** Options > Controls: which device's bindings to look at and change (gamepad, or keyboard). */
+/**
+ * Options > Controls: which device's bindings to look at and change (gamepad, or keyboard), and "reset
+ * everything": all of this player's bindings back to the defaults, after a confirmation.
+ */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UControlsOptionsWidget : public URaceScreenWidget
 {
@@ -170,6 +173,13 @@ class COSMICHOTSHOTSGAME_API UControlsOptionsWidget : public URaceScreenWidget
 protected:
 	virtual void BuildScreen() override;
 	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void HandleScreenShown() override;
+
+private:
+	void HandleResetChoice(int32 AnswerIndex);
+
+	/** The device buttons say how many bindings are changed. */
+	void RefreshButtons();
 };
 
 /**
@@ -212,6 +222,11 @@ protected:
 private:
 	/** The answer to "this button is in use": swap the two bindings, or change nothing. */
 	void HandleConflictChoice(int32 AnswerIndex);
+
+	/** The answer to "reset this device's bindings?". */
+	void HandleResetChoice(int32 AnswerIndex);
+
+	int32 ResetButton = INDEX_NONE;
 
 	// What the conflict dialog is about: the row being changed, its new key, and the binding that has that key now.
 	int32 PendingRow = INDEX_NONE;
