@@ -162,6 +162,39 @@ protected:
 };
 
 /**
+ * Options > Graphics: overall quality, render resolution, window mode, VSync and frame rate limit, plus
+ * "auto detect" (Unreal's hardware benchmark picks the quality). Every change is used and saved at once, so
+ * opened from the pause menu the race behind shows it. These options belong to the machine, not to a player.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API UGraphicsOptionsWidget : public URaceScreenWidget
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void BuildScreen() override;
+	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void HandleOptionChanged(int32 ButtonIndex, int32 Value) override;
+
+private:
+	/** The quality row's values: the four levels, and "Custom" while the saved quality groups differ. */
+	TArray<FText> MakeQualityValues(bool bWithCustom) const;
+
+	/** Reads every row and hands the result to the graphics options. */
+	void ApplyRows();
+
+	/** Resolution scale (percent) of every position of its row. */
+	TArray<float> ResolutionValues;
+
+	int32 QualityRow = INDEX_NONE;
+	int32 ResolutionRow = INDEX_NONE;
+	int32 WindowModeRow = INDEX_NONE;
+	int32 VSyncRow = INDEX_NONE;
+	int32 FrameLimitRow = INDEX_NONE;
+	int32 AutoButton = INDEX_NONE;
+};
+
+/**
  * Options > Controls: which device's bindings to look at and change (gamepad, or keyboard), and "reset
  * everything": all of this player's bindings back to the defaults, after a confirmation.
  */

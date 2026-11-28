@@ -128,6 +128,9 @@
 #   Console: "ch.Graphics.Set <quality 0..3> <resolution scale 50..100>", "ch.Graphics.Auto", "ch.Graphics.Print" (GRAPHICS lines with the live values).
 #   With 2 players the preset's resolution is a factor of the player's: "r.ScreenPercentage 60 (75% of the player's 80)", and leaving
 #   split-screen logs "put back (r.ScreenPercentage is 80 again)".
+#   Graphics screen (window, -Map /Game/Maps/MainMenu, own -GameUserSettingsINI; main menu > Options > Graphics):
+#     "ch.Test.MenuKeys 3@Down:Down:Enter/4@Down:Down:Down:Enter/5@Left/6@Down:Left:Left/7@Down:Down:Right/8@Down:Right:Right/9@Down:Enter"
+#     (one GRAPHICS applied line per change: quality 2, resolution 95 then 90, vsync 1, frame limit 30 then 60, then the benchmark)
 # The Unreal editor must be closed.
 
 param(

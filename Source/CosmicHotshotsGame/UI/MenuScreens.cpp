@@ -10,6 +10,7 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "PlayerMappableKeySettings.h"
+#include "Player/GraphicsOptions.h"
 #include "Player/PlayerSettingsSubsystem.h"
 #include "UI/AdventureScreens.h"
 #include "Game/CosmicHotshotsSettings.h"
@@ -38,6 +39,15 @@ namespace
 	constexpr int32 OptionsCameraButton = 0;
 	constexpr int32 OptionsHudButton = 1;
 	constexpr int32 OptionsControlsButton = 2;
+	constexpr int32 OptionsGraphicsButton = 3;
+
+	// Options > Graphics. Frame rate limits offered (0 = no limit) and the step of the resolution row (percent).
+	constexpr int32 GraphicsFrameLimits[] = { 0, 30, 60, 90, 120, 144 };
+	constexpr float GraphicsResolutionStep = 5.f;
+	/** Position of "Custom" on the quality row, after the real levels. */
+	constexpr int32 GraphicsCustomQualityValue = CosmicHotshots::Graphics::NumQualityLevels;
+	// The window mode row's values are these, in this order.
+	constexpr EWindowMode::Type GraphicsWindowModes[] = { EWindowMode::Fullscreen, EWindowMode::WindowedFullscreen, EWindowMode::Windowed };
 
 	// Answers of the "this button is in use" dialog. "Swap" comes first and has the focus.
 	constexpr int32 ConflictSwapAnswer = 0;
@@ -443,6 +453,7 @@ void UOptionsWidget::BuildScreen()
 	AddButton(LOCTEXT("OptionsCamera", "Camera"));
 	AddButton(LOCTEXT("OptionsHud", "HUD"));
 	AddButton(LOCTEXT("OptionsControls", "Controls"));
+	AddButton(LOCTEXT("OptionsGraphics", "Graphics"));
 	AddButton(LOCTEXT("OptionsBack", "Back"));
 }
 
@@ -459,6 +470,10 @@ void UOptionsWidget::HandleButton(int32 ButtonIndex)
 	else if (ButtonIndex == OptionsControlsButton)
 	{
 		OpenChildScreen(CreateScreen<UControlsOptionsWidget>());
+	}
+	else if (ButtonIndex == OptionsGraphicsButton)
+	{
+		OpenChildScreen(CreateScreen<UGraphicsOptionsWidget>());
 	}
 	else
 	{
@@ -578,6 +593,111 @@ void UHudOptionsWidget::HandleOptionChanged(int32 ButtonIndex, int32 Value)
 void UHudOptionsWidget::HandleButton(int32 ButtonIndex)
 {
 	// The only plain button is Back.
+	GoBack();
+}
+
+// --- UGraphicsOptionsWidget
+
+TArray<FText> UGraphicsOptionsWidget::MakeQualityValues(bool bWithCustom) const
+{
+	TArray<FText> Values = { LOCTEXT("QualityLow", "Low"), LOCTEXT("QualityMedium", "Medium"), LOCTEXT("QualityHigh", "High"), LOCTEXT("QualityEpic", "Epic") };
+	if (bWithCustom)
+	{
+		Values.Add(LOCTEXT("QualityCustom", "Custom"));
+	}
+	return Values;
+}
+
+void UGraphicsOptionsWidget::BuildScreen()
+{
+	using namespace CosmicHotshots::Graphics;
+	const FGraphicsOptions Options = GetOptions();
+
+	AddTitle(LOCTEXT("GraphicsTitle", "GRAPHICS"));
+
+	const bool bCustom = Options.Quality == INDEX_NONE;
+	QualityRow = AddOptionRow(LOCTEXT("GraphicsQuality", "Quality"), MakeQualityValues(bCustom), bCustom ? GraphicsCustomQualityValue : Options.Quality);
+
+	// The row's positions, and the one nearest to the scale in use.
+	ResolutionValues.Reset();
+	TArray<FText> ResolutionTexts;
+	int32 ResolutionIndex = 0;
+	for (float Scale = MinResolutionScale; Scale <= MaxResolutionScale + UE_KINDA_SMALL_NUMBER; Scale += GraphicsResolutionStep)
+	{
+		if (FMath::Abs(Scale - Options.ResolutionScale) < FMath::Abs(ResolutionValues.IsEmpty() ? MAX_flt : ResolutionValues[ResolutionIndex] - Options.ResolutionScale))
+		{
+			ResolutionIndex = ResolutionValues.Num();
+		}
+		ResolutionValues.Add(Scale);
+		ResolutionTexts.Add(FText::Format(LOCTEXT("GraphicsPercent", "{0} %"), FText::AsNumber(FMath::RoundToInt32(Scale))));
+	}
+	ResolutionRow = AddOptionRow(LOCTEXT("GraphicsResolution", "Render resolution"), ResolutionTexts, ResolutionIndex);
+
+	int32 WindowModeIndex = 1;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GraphicsWindowModes); ++Index)
+	{
+		if (GraphicsWindowModes[Index] == Options.WindowMode)
+		{
+			WindowModeIndex = Index;
+		}
+	}
+	WindowModeRow = AddOptionRow(LOCTEXT("GraphicsWindowMode", "Display"),
+		{ LOCTEXT("WindowFullscreen", "Fullscreen"), LOCTEXT("WindowBorderless", "Borderless"), LOCTEXT("WindowWindowed", "Window") }, WindowModeIndex);
+
+	// Value 0 = off, 1 = on.
+	VSyncRow = AddOptionRow(LOCTEXT("GraphicsVSync", "VSync"), { LOCTEXT("GraphicsOff", "Off"), LOCTEXT("GraphicsOn", "On") }, Options.bVSync ? 1 : 0);
+
+	TArray<FText> LimitTexts;
+	int32 LimitIndex = 0;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GraphicsFrameLimits); ++Index)
+	{
+		const int32 Limit = GraphicsFrameLimits[Index];
+		LimitTexts.Add(Limit == 0 ? LOCTEXT("GraphicsNoLimit", "No limit") : FText::Format(LOCTEXT("GraphicsFps", "{0} FPS"), FText::AsNumber(Limit)));
+		if (FMath::Abs(Limit - Options.FrameRateLimit) < FMath::Abs(GraphicsFrameLimits[LimitIndex] - Options.FrameRateLimit))
+		{
+			LimitIndex = Index;
+		}
+	}
+	FrameLimitRow = AddOptionRow(LOCTEXT("GraphicsFrameLimit", "Frame rate limit"), LimitTexts, LimitIndex);
+
+	AddButton(LOCTEXT("GraphicsAuto", "Auto detect quality"));
+	AutoButton = FrameLimitRow + 1;
+	AddButton(LOCTEXT("GraphicsBack", "Back"));
+	AddLine(LOCTEXT("GraphicsNote", "With several players on one screen the picture is made cheaper on top of these."), ControlsNoteColour);
+}
+
+void UGraphicsOptionsWidget::ApplyRows()
+{
+	FGraphicsOptions Options = CosmicHotshots::Graphics::GetOptions();
+	// "Custom" is not a level to choose: on it the quality groups stay as they are.
+	const int32 QualityValue = GetOptionValue(QualityRow);
+	Options.Quality = QualityValue == GraphicsCustomQualityValue ? INDEX_NONE : QualityValue;
+	Options.ResolutionScale = ResolutionValues.IsValidIndex(GetOptionValue(ResolutionRow)) ? ResolutionValues[GetOptionValue(ResolutionRow)] : Options.ResolutionScale;
+	Options.WindowMode = GraphicsWindowModes[FMath::Clamp(GetOptionValue(WindowModeRow), 0, static_cast<int32>(UE_ARRAY_COUNT(GraphicsWindowModes)) - 1)];
+	Options.bVSync = GetOptionValue(VSyncRow) != 0;
+	Options.FrameRateLimit = GraphicsFrameLimits[FMath::Clamp(GetOptionValue(FrameLimitRow), 0, static_cast<int32>(UE_ARRAY_COUNT(GraphicsFrameLimits)) - 1)];
+	CosmicHotshots::Graphics::ApplyOptions(this, Options);
+}
+
+void UGraphicsOptionsWidget::HandleOptionChanged(int32 ButtonIndex, int32 Value)
+{
+	ApplyRows();
+	// A real level was chosen: "Custom" has nothing left to stand for.
+	if (ButtonIndex == QualityRow && Value != GraphicsCustomQualityValue)
+	{
+		SetOptionRowValues(QualityRow, MakeQualityValues(/*bWithCustom=*/false), Value);
+	}
+}
+
+void UGraphicsOptionsWidget::HandleButton(int32 ButtonIndex)
+{
+	if (ButtonIndex == AutoButton)
+	{
+		const FGraphicsOptions Detected = CosmicHotshots::Graphics::ApplyAutoDetectedQuality(this);
+		const bool bCustom = Detected.Quality == INDEX_NONE;
+		SetOptionRowValues(QualityRow, MakeQualityValues(bCustom), bCustom ? GraphicsCustomQualityValue : Detected.Quality);
+		return;
+	}
 	GoBack();
 }
 
