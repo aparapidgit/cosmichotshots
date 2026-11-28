@@ -133,6 +133,13 @@
 #     (one GRAPHICS applied line per change: quality 2, resolution 95 then 90, vsync 1, frame limit 30 then 60, then the benchmark)
 #   Resolution scale 0 = "Auto" (the engine picks by window size: about 73 % at 1080p). Frame times per quality level, 1 player, 1080p:
 #     ... -ResX=1920 -ResY=1080 -GameUserSettingsINI=... -ExecCmds="...,r.VSync 0,t.MaxFPS 0,ch.Test.ExecAt 4@ch.Graphics.Set <0..3> 0,ch.Test.FrameStats 8,ch.Test.WallQuitTime 18"
+# Computer drivers and track zones (second AI pass; how early a driver notices a zone and how far it moves for one are per difficulty,
+#   Scripts/update_ai_difficulty_assets.py). "ch.AI.ZoneAwareness 0" = drivers ignore zones, to compare. AI_STEP lines end with zone=avoid/seek/boost/-.
+#   -Seconds 150 -LogInterval 60 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 2,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 1,ch.Race.AICharacterSeed 7,
+#      ch.Test.SpawnZones GravityAbyss@400:6/DustVortex@1200:-8/Magnetonium@900:10/EnergyDock@250:-7/TurboHub@1500:7/SpectralTower@2100:-6"
+#   Count the ZONE lines of RaceVehicle_1..7 per type with and without awareness (fewer GravityAbyss and DustVortex, more EnergyDock) and the
+#   touches= of the AI_LAP lines (must not rise). A vortex in the middle ("DustVortex@1200:0") cannot be passed: zone=boost steps.
+#   Two runs at the SAME -Fps write the same log file: run them one after the other, or at different frame rates.
 # The Unreal editor must be closed.
 
 param(

@@ -14,7 +14,9 @@
 //  - defends against a faster car behind with ONE move towards that car's side, never weaving;
 //  - backs off when it is stuck against something;
 //  - optionally drifts sharp corners and boosts where the track allows (difficulty);
-//  - makes small seeded mistakes (lifts, runs wide, forgets to boost), as often as its difficulty says.
+//  - makes small seeded mistakes (lifts, runs wide, forgets to boost), as often as its difficulty says;
+//  - knows the track zones ahead as far as its difficulty lets it look: drives around the harmful ones
+//    when there is room, lines up for the helpful ones, and boosts through a dust vortex it cannot avoid.
 // It only produces an FVehicleInputState: the same throttle, brake, steering and buttons a
 // human has. It uses the same vehicle physics, character stats and passives as everybody.
 
@@ -74,6 +76,9 @@ struct FRaceAIDriverParams
 	float DriftGrip = 2.f;
 	/** The driver leaves its line by at most this much (cm) to collect an item box. */
 	float ItemBoxMaxSidestep = 1100.f;
+	/** Track zones: how far ahead the driver notices one (seconds of travel; 0 = not at all) and how far it leaves its line for one (cm). */
+	float ZoneLookAheadTime = 0.f;
+	float ZoneMaxSidestep = 0.f;
 	/** Centre line to wall (cm) and half the width of the car's body (cm). */
 	float TrackHalfWidth = 1500.f;
 	float BodyHalfWidth = 100.f;
@@ -131,6 +136,30 @@ struct FRaceAIBoxSpot
 	bool bActive = false;
 };
 
+/** What a track zone means to the driver right now (the controller decides it from the zone's type and the car's state). */
+enum class ERaceAIZoneKind : uint8
+{
+	/** Costs something (boost, speed, control): driven around when there is room. */
+	Avoid,
+	/** Gives something (boost, speed): lined up for when it is near the driver's line. */
+	Seek
+};
+
+/** A track zone as the driver sees it. */
+struct FRaceAIZoneSpot
+{
+	float TrackDistance = 0.f;
+	float LateralOffset = 0.f;
+	/** Half the zone's reach along and across the track (cm). */
+	float HalfLength = 0.f;
+	float HalfWidth = 0.f;
+	ERaceAIZoneKind Kind = ERaceAIZoneKind::Avoid;
+	/** The boost powers through this zone: a driver that cannot go around it boosts through. */
+	bool bBoostThrough = false;
+	/** The zone is weaker further from its centre (a pull): a driver that cannot go around it still moves away. */
+	bool bWeakerFurtherOut = false;
+};
+
 /** What the driver sees in one step. */
 struct FRaceAIDriverInput
 {
@@ -154,6 +183,8 @@ struct FRaceAIDriverInput
 	TConstArrayView<FRaceAIOtherCar> Others;
 	/** Item boxes on the track; the driver lines up for the nearest one of a row ahead. */
 	TConstArrayView<FRaceAIBoxSpot> Boxes;
+	/** Track zones that matter to this driver now. */
+	TConstArrayView<FRaceAIZoneSpot> Zones;
 };
 
 /** A small slip-up that lasts for one stretch of track. */
@@ -199,6 +230,10 @@ struct FRaceAIDriverState
 	float StuckTime = 0.f;
 	float ReverseTimeRemaining = 0.f;
 	bool bBoostHeld = false;
+	/** Track zones, for the debug display and the lap statistics: steering around one / lining up for one / boosting through one. */
+	bool bAvoidingZone = false;
+	bool bSeekingZone = false;
+	bool bBoostingThroughZone = false;
 	/** Overtaking: the side the driver committed to (+1 right, -1 left, 0 none) and how long (s) the commitment still holds without a car to pass. */
 	float PassSide = 0.f;
 	float PassHoldRemaining = 0.f;

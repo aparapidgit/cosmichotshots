@@ -74,6 +74,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
 	float ItemBoxMaxSidestep = 1100.f;
 
+	/**
+	 * Track zones: how early the driver notices one, in seconds of travel at its speed. 0 = it does not know
+	 * zones exist. A late notice leaves no time to go around a zone.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
+	float ZoneLookAheadTime = 1.2f;
+
+	/** Track zones: the driver leaves its line by at most this much (cm) to go around a harmful zone or to reach a helpful one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
+	float ZoneMaxSidestep = 900.f;
+
 	/** How fast the steering moves, in full locks per second. Lower = smoother and slower to react. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.5"))
 	float SteeringSpeed = 6.f;

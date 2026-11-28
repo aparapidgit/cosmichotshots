@@ -95,6 +95,15 @@ private:
 	TArray<FRaceAIOtherCar> OtherCars;
 	/** Item boxes along the track, found once when the driver takes the car. */
 	TArray<FRaceAIBoxSpot> BoxSpots;
+
+	/** Fills ZoneSpots: every zone of the race that matters to this driver now, as something to avoid or to seek. */
+	void UpdateZoneSpots(float BoostCharge);
+
+	/** The race's zones (fetched from the car in the first step; the race sets them up after the drivers). */
+	TSharedPtr<const struct FTrackZoneTable> ZoneTable;
+	/** Per zone of the table: how much its arrows point along the driving direction (-1..1). Used by Arrows Pads. */
+	TArray<float> ZoneArrowAlong;
+	TArray<FRaceAIZoneSpot> ZoneSpots;
 	/** The car's steering-by-speed curve, sampled once (the physics step must not touch the asset's curve). */
 	TArray<float> SteeringBySpeedSamples;
 

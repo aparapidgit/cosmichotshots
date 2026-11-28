@@ -20,12 +20,19 @@
 #include "Vehicle/VehicleModifierStack.h"
 #include "Vehicle/VehicleStatsComponent.h"
 #include "Vehicle/VehicleTuningData.h"
+#include "Zone/TrackZoneDefinition.h"
+#include "Zone/TrackZoneTable.h"
+#include "Zone/VehicleZoneComponent.h"
 
 namespace
 {
 	TAutoConsoleVariable<int32> CVarRubberBanding(
 		TEXT("ch.AI.RubberBanding"), 1,
 		TEXT("0 = switch off AI rubber banding (the catch-up bonus and the slow-down for computer drivers)."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarZoneAwareness(
+		TEXT("ch.AI.ZoneAwareness"), 1,
+		TEXT("0 = computer drivers drive as if track zones did not exist (to compare; the zones still affect them)."), ECVF_Cheat);
 
 	TAutoConsoleVariable<int32> CVarDebugAI(
 		TEXT("ch.Debug.AI"), 0,
@@ -48,6 +55,14 @@ namespace
 	constexpr float MinTopSpeedFactor = 0.3f;
 	constexpr float MinBoostStartCharge = 0.1f;
 	constexpr float MinCornerSteeringShare = 0.2f;
+
+	// Track zones, as a driver judges them.
+	/** An Energy Dock is worth lining up for while the meter is below this. */
+	constexpr float ZoneDockMaxCharge = 0.9f;
+	/** Arrows Pad: its arrows count as pushing along (or against) the track from this share of their push. */
+	constexpr float ZoneArrowMinAlong = 0.5f;
+	/** Magnetonium: the driver goes around this share of its reach (the pull is weak further out). */
+	constexpr float ZoneMagnetAvoidShare = 0.5f;
 
 	// Debug drawing only.
 	constexpr float AIDebugPointSize = 14.f;
@@ -109,6 +124,7 @@ void ARaceAIController::DriveAfterFinish(ARaceVehicle* Vehicle)
 void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFinish)
 {
 	DrivenVehicle = Vehicle;
+	ZoneTable.Reset();
 	bOnlyAfterFinish = bInOnlyAfterFinish;
 	bTookOver = false;
 	RacerId = INDEX_NONE;
@@ -274,9 +290,90 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.MistakeWideOffset = Data->MistakeWideOffset;
 	Params.MistakeSeed = Personality.MistakeSeed;
 	Params.ItemBoxMaxSidestep = Data->ItemBoxMaxSidestep;
+	Params.ZoneLookAheadTime = CVarZoneAwareness.GetValueOnAnyThread() != 0 ? Data->ZoneLookAheadTime : 0.f;
+	Params.ZoneMaxSidestep = Data->ZoneMaxSidestep;
 	Params.bUseBoost = Data->bUseBoost;
 	Params.BoostMinCharge = FMath::Clamp(Data->BoostMinCharge + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
 	return Params;
+}
+
+void ARaceAIController::UpdateZoneSpots(float BoostCharge)
+{
+	ZoneSpots.Reset();
+	const ARaceVehicle* Vehicle = DrivenVehicle.Get();
+	if (!ZoneTable.IsValid() && Vehicle && Vehicle->GetZones())
+	{
+		ZoneTable = Vehicle->GetZones()->GetZoneTable();
+		ZoneArrowAlong.Reset();
+		if (ZoneTable.IsValid())
+		{
+			for (const FTrackZoneEntry& Zone : ZoneTable->Zones)
+			{
+				ZoneArrowAlong.Add(static_cast<float>(FVector::DotProduct(Zone.ArrowDirection, Track->GetFrameAtDistance(Zone.TrackDistance).Direction)));
+			}
+		}
+	}
+	if (!ZoneTable.IsValid())
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < ZoneTable->Zones.Num(); ++Index)
+	{
+		const FTrackZoneEntry& Zone = ZoneTable->Zones[Index];
+		const UTrackZoneDefinition* Def = Zone.Definition;
+		if (!Def)
+		{
+			continue;
+		}
+		FRaceAIZoneSpot Spot;
+		Spot.TrackDistance = Zone.TrackDistance;
+		Spot.LateralOffset = Zone.Lateral;
+		Spot.HalfLength = Def->HalfLength;
+		Spot.HalfWidth = Zone.HalfWidth;
+
+		// What the zone means to THIS driver right now.
+		bool bMatters = true;
+		switch (Def->Type)
+		{
+		case ETrackZoneType::TurboHub:
+		case ETrackZoneType::WarpGate:
+			Spot.Kind = ERaceAIZoneKind::Seek;
+			break;
+		case ETrackZoneType::EnergyDock:
+			// Worth a detour only with room in the meter.
+			Spot.Kind = ERaceAIZoneKind::Seek;
+			bMatters = BoostCharge < ZoneDockMaxCharge;
+			break;
+		case ETrackZoneType::ArrowsPad:
+			// Arrows that push forward help, arrows that push back hurt, arrows across the track are left alone.
+			Spot.Kind = ZoneArrowAlong[Index] > 0.f ? ERaceAIZoneKind::Seek : ERaceAIZoneKind::Avoid;
+			bMatters = FMath::Abs(ZoneArrowAlong[Index]) >= ZoneArrowMinAlong;
+			break;
+		case ETrackZoneType::DustVortex:
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+			Spot.HalfLength = Def->Radius;
+			Spot.HalfWidth = Def->Radius;
+			Spot.bBoostThrough = true;
+			Spot.bWeakerFurtherOut = true;
+			break;
+		case ETrackZoneType::Magnetonium:
+			// The pull fades to nothing at the edge of its reach: the inner part is what is worth going around.
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+			Spot.HalfLength = Def->Radius;
+			Spot.HalfWidth = Def->Radius * ZoneMagnetAvoidShare;
+			Spot.bWeakerFurtherOut = true;
+			break;
+		default:
+			// Gravity Abyss, Meteor Cluster, Spectral Tower (its wave only helps the others).
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+			break;
+		}
+		if (bMatters)
+		{
+			ZoneSpots.Add(Spot);
+		}
+	}
 }
 
 FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContext& Context)
@@ -354,6 +451,9 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	}
 	Input.Boxes = BoxSpots;
 
+	UpdateZoneSpots(Input.BoostCharge);
+	Input.Zones = ZoneSpots;
+
 	const FVehicleInputState Out = FRaceAIDriverSim::Step(*Track, BuildParams(Context), Input, DriverState);
 
 #if !UE_BUILD_SHIPPING
@@ -361,11 +461,12 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	if (LogInterval > 0.f && Context.ElapsedSimTime >= NextStepLogTime)
 	{
 		NextStepLogTime = Context.ElapsedSimTime + LogInterval;
-		UE_LOG(LogCosmicRace, Log, TEXT("AI_STEP %s t=%.3f dist=%.0f lateral=%.0f target=%.0f lineError=%.0f hug=%d kmh=%.1f targetKmh=%.1f steer=%.2f yawRate=%.1f slip=%.1f throttle=%.2f brake=%.2f drift=%d boost=%d charge=%.3f wallL=%.0f wallR=%.0f mode=%d"),
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_STEP %s t=%.3f dist=%.0f lateral=%.0f target=%.0f lineError=%.0f hug=%d kmh=%.1f targetKmh=%.1f steer=%.2f yawRate=%.1f slip=%.1f throttle=%.2f brake=%.2f drift=%d boost=%d charge=%.3f wallL=%.0f wallR=%.0f mode=%d zone=%s"),
 			*VehicleName, Context.ElapsedSimTime, DriverState.TrackDistance, DriverState.LateralOffset, DriverState.TargetLateral, DriverState.LineError,
 			DriverState.bHuggingWall ? 1 : 0, Context.Velocity.Size() * AICmPerSecondToKmh, DriverState.TargetSpeed * AICmPerSecondToKmh,
 			Out.Steer, Context.State ? Context.State->YawRate : 0.f, Context.State ? Context.State->SlipAngle : 0.f, Out.Throttle, Out.Brake, Out.bDriftRight ? 1 : (Out.bDriftLeft ? -1 : 0), Out.bBoost ? 1 : 0, Input.BoostCharge,
-			Input.WallClearanceLeft, Input.WallClearanceRight, static_cast<int32>(DriverState.Mode));
+			Input.WallClearanceLeft, Input.WallClearanceRight, static_cast<int32>(DriverState.Mode),
+			DriverState.bBoostingThroughZone ? TEXT("boost") : DriverState.bAvoidingZone ? TEXT("avoid") : DriverState.bSeekingZone ? TEXT("seek") : TEXT("-"));
 	}
 #endif
 	return Out;

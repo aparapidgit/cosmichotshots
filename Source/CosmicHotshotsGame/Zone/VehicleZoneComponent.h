@@ -47,6 +47,9 @@ public:
 	/** The zones of this race. Game thread, when the race is set up (before the first physics step of the race). */
 	void SetZones(TSharedPtr<const FTrackZoneTable> InZones, TSharedPtr<const FTrackSplineTable> InTrack, URaceTrackerComponent* InTracker);
 
+	/** The zones of this race (null before the race is set up). The computer driver of the car reads them. */
+	TSharedPtr<const FTrackZoneTable> GetZoneTable() const { return Zones; }
+
 	/** One physics step: applies the zones the car is in. Changes State (boost meter, control loss) and the modifier stack. */
 	FVehicleZoneStep StepZones(float DeltaTime, float SimTime, const FVector& Location, const FVector& Velocity,
 		FHoverSimState& State, FVehicleModifierStack* Modifiers, int32 BoostSegments);
