@@ -7,6 +7,11 @@
 // the cost (one whole Energy Core segment, only when the ability really fires), the cooldown and
 // the button; an ability only says what it does.
 //
+// Computer drivers ask a third thing: "is NOW a good moment?" (IsWorthUsing). CanActivate says
+// the ability is possible; IsWorthUsing says a segment spent now buys something (a rival in reach,
+// a straight to use the burst on, more cars held back than helped). How long a driver waits for a
+// good moment before it fires anyway is its difficulty (UAIDifficultyData::AbilityPatience).
+//
 // Abilities act through systems that exist: the modifier stack (also on OTHER cars, queued so it
 // starts in their next step) and two things the component offers for other cars: a pull or push
 // for a while, and moving a car to another place on the track. Positions, "ahead" and ranges are
@@ -92,12 +97,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.0"))
 	float Cooldown = 2.f;
 
-	/** Computer drivers fire the ability this long (s, somewhere between the two, by driver) after it became possible. Simple rule until the second AI pass. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.0"))
+	/**
+	 * Computer drivers: seconds (somewhere between the two, by driver) the ability must have been possible
+	 * before a driver that ran out of patience fires it without a good moment. A good moment is taken
+	 * faster: after a quarter of this.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
 	float AIUseDelayMin = 1.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
 	float AIUseDelayMax = 4.f;
+
+	/** Computer drivers: the track counts as "a straight" for a burst or a jump when it turns no more than this (radians per cm) ... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIStraightCurvature = 0.00006f;
+
+	/** ... over this distance (cm) from the place in question. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIStraightLength = 3000.f;
 
 	/** Seconds the speed changes of the ability take to fade out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.0"))
@@ -119,7 +136,16 @@ public:
 	/** Fire. Called only when CanActivate said yes in the same step. */
 	virtual void Activate(const FAbilityContext& Context) PURE_VIRTUAL(UActiveAbilityBase::Activate, );
 
+	/**
+	 * Computer drivers: is now a good moment to spend a segment on this? Asked only when CanActivate said
+	 * yes in the same step. Humans decide for themselves.
+	 */
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const { return true; }
+
 protected:
+	/** Does the track run (nearly) straight from this distance along it, as far as the definition's AIStraightLength? */
+	bool IsTrackStraightFrom(const FAbilityContext& Context, float TrackDistance) const;
+
 	template <typename DefinitionType>
 	const DefinitionType* GetDefinitionAs() const { return CastChecked<DefinitionType>(Definition); }
 
@@ -154,6 +180,10 @@ public:
 	/** Seconds the others' burst lasts (hers lasts ActiveTime). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "0.0"))
 	float OthersDuration = 1.5f;
+
+	/** Computer drivers: worth it with a rival at most this far ahead (cm), on a straight, and never while leading (the leader's burst only helps the others). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIChaseRange = 4000.f;
 };
 
 UCLASS()
@@ -163,6 +193,7 @@ class COSMICHOTSHOTSGAME_API UFreyaSurgeAbility : public UActiveAbilityBase
 
 public:
 	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 };
 
 // ---------------------------------------------------------------------------- Sulgwen: surge with leader disruption
@@ -188,6 +219,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surge", meta = (ClampMin = "0.0"))
 	float LeaderDuration = 1.5f;
+
+	/** Computer drivers: worth it on a straight with the leader at most this far ahead (cm): close enough to be caught. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AILeaderRange = 8000.f;
 };
 
 UCLASS()
@@ -198,6 +233,7 @@ class COSMICHOTSHOTSGAME_API USulgwenSurgeAbility : public UActiveAbilityBase
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 };
 
 // ---------------------------------------------------------------------------- Killjoke: drive disruption
@@ -216,6 +252,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0"))
 	float RivalDuration = 1.5f;
+
+	/** Computer drivers: worth it with at least AIMinRivals rivals (or all there are ahead, if fewer) at most this far ahead (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIRivalRange = 6000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "1"))
+	int32 AIMinRivals = 2;
 };
 
 UCLASS()
@@ -226,6 +269,7 @@ class COSMICHOTSHOTSGAME_API UKilljokeDisruptionAbility : public UActiveAbilityB
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 };
 
 // ---------------------------------------------------------------------------- Glick: magnetic field
@@ -256,6 +300,8 @@ class COSMICHOTSHOTSGAME_API UGlickMagnetAbility : public UActiveAbilityBase
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
+	/** Computer drivers: worth it when the pull holds back at least as many cars (those ahead) as it brings closer (those behind). */
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 
 private:
 	bool IsInRange(const FAbilityContext& Context, int32 OtherId) const;
@@ -286,6 +332,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Teleport", meta = (ClampMin = "0.0"))
 	float FreeWidth = 300.f;
+
+	/** Computer drivers: worth it when the jump gains at least this much track (cm) and lands on a straight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIMinGain = 1500.f;
 };
 
 UCLASS()
@@ -296,6 +346,7 @@ class COSMICHOTSHOTSGAME_API USparkTeleportAbility : public UActiveAbilityBase
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 
 private:
 	/** The rival to appear behind, or INDEX_NONE when the teleport is not possible now. */
@@ -315,6 +366,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Position swap", meta = (ClampMin = "100.0"))
 	float Range = 3000.f;
+
+	/** Computer drivers: worth it when the rival is at least this far ahead (cm) and where he is the track runs straight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIMinGain = 800.f;
 };
 
 UCLASS()
@@ -325,4 +380,5 @@ class COSMICHOTSHOTSGAME_API UWilqisSwapAbility : public UActiveAbilityBase
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 };

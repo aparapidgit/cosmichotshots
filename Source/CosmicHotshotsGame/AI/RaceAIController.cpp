@@ -1,6 +1,7 @@
 #include "AI/RaceAIController.h"
 
 #include "AI/AIDifficultyData.h"
+#include "Ability/VehicleAbilityComponent.h"
 #include "CosmicHotshotsGame.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -125,6 +126,11 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 {
 	DrivenVehicle = Vehicle;
 	ZoneTable.Reset();
+	// How long this driver waits for a good moment to use the car's ability (not the stand-by driver of a human's car).
+	if (Vehicle && !bInOnlyAfterFinish && Vehicle->GetAbility())
+	{
+		Vehicle->GetAbility()->SetAIPatience(GetDifficulty()->AbilityPatience);
+	}
 	bOnlyAfterFinish = bInOnlyAfterFinish;
 	bTookOver = false;
 	RacerId = INDEX_NONE;

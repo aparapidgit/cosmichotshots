@@ -81,6 +81,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
 	float ZoneLookAheadTime = 1.2f;
 
+	/**
+	 * Active ability: seconds the driver waits for a good moment (the ability says when a segment buys
+	 * something) before it fires anyway. Short = close to pressing the button whenever it lights up.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boost", meta = (ClampMin = "0.0"))
+	float AbilityPatience = 15.f;
+
 	/** Track zones: the driver leaves its line by at most this much (cm) to go around a harmful zone or to reach a helpful one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
 	float ZoneMaxSidestep = 900.f;

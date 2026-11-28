@@ -15,6 +15,8 @@ namespace
 	const FName KilljokeAbilitySource(TEXT("Ability.Killjoke"));
 
 	const int32 LeaderRank = 1;
+	/** Computer drivers: "is the track straight" is sampled this often (cm). */
+	constexpr float AIStraightSampleStep = 500.f;
 
 	FVehicleModifierSpec MakeAbilityModifier(FName Source, EVehicleStat Stat, float Value, float Duration, float FadeOut)
 	{
@@ -317,4 +319,95 @@ void UWilqisSwapAbility::Activate(const FAbilityContext& Context)
 
 	Context.QueueEffectOn(Context.RacerId, ToRivalsPlace);
 	Context.QueueEffectOn(Target, ToOwnPlace);
+}
+
+// ---------------------------------------------------------------------------- Computer drivers: is now a good moment?
+
+bool UActiveAbilityBase::IsTrackStraightFrom(const FAbilityContext& Context, float TrackDistance) const
+{
+	const UActiveAbilityDefinition* Def = GetDefinition();
+	if (!Context.Track || !Def)
+	{
+		return true;
+	}
+	for (float Ahead = 0.f; Ahead <= Def->AIStraightLength; Ahead += AIStraightSampleStep)
+	{
+		if (FMath::Abs(Context.Track->GetCurvatureAtDistance(TrackDistance + Ahead)) > Def->AIStraightCurvature)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UFreyaSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// Everybody gets a burst, hers is the strongest: it pays when there is somebody to catch and room to use it.
+	return Context.Self().Rank != LeaderRank && Context.FindNearestRivalAhead(GetDefinitionAs<UFreyaSurgeDefinition>()->AIChaseRange) != INDEX_NONE
+		&& IsTrackStraightFrom(Context, Context.Self().TrackDistance);
+}
+
+bool USulgwenSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// Her burst plus a slowed leader: only when the leader is near enough for that to turn into a pass.
+	const float LeaderRange = GetDefinitionAs<USulgwenSurgeDefinition>()->AILeaderRange;
+	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	{
+		if (Context.IsRival(OtherId) && Context.Race->Racers[OtherId].Rank == LeaderRank)
+		{
+			const float Ahead = Context.GetAheadDistance(OtherId);
+			return Ahead > 0.f && Ahead <= LeaderRange && IsTrackStraightFrom(Context, Context.Self().TrackDistance);
+		}
+	}
+	return false;
+}
+
+bool UKilljokeDisruptionAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// It slows everybody ahead of him: the more of them are near, the more places it can win.
+	const UKilljokeDisruptionDefinition* Def = GetDefinitionAs<UKilljokeDisruptionDefinition>();
+	int32 NumAhead = 0;
+	int32 NumNear = 0;
+	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	{
+		if (Context.IsRival(OtherId) && Context.Race->Racers[OtherId].Rank < Context.Self().Rank)
+		{
+			++NumAhead;
+			const float Ahead = Context.GetAheadDistance(OtherId);
+			NumNear += (Ahead > 0.f && Ahead <= Def->AIRivalRange) ? 1 : 0;
+		}
+	}
+	return NumNear >= 1 && NumNear >= FMath::Min(Def->AIMinRivals, NumAhead);
+}
+
+bool UGlickMagnetAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// The pull holds back cars ahead and brings cars behind closer.
+	int32 NumAhead = 0;
+	int32 NumBehind = 0;
+	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	{
+		if (IsInRange(Context, OtherId))
+		{
+			(Context.GetAheadDistance(OtherId) > 0.f ? NumAhead : NumBehind) += 1;
+		}
+	}
+	return NumAhead >= 1 && NumAhead >= NumBehind;
+}
+
+bool USparkTeleportAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// A short hop is a wasted segment, and coming out in a corner behind a rival is asking for a wall.
+	const USparkTeleportDefinition* Def = GetDefinitionAs<USparkTeleportDefinition>();
+	const int32 Target = FindTarget(Context);
+	return Target != INDEX_NONE && Context.GetAheadDistance(Target) - Def->BehindDistance >= Def->AIMinGain
+		&& IsTrackStraightFrom(Context, Context.Race->Racers[Target].TrackDistance - Def->BehindDistance);
+}
+
+bool UWilqisSwapAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	const UWilqisSwapDefinition* Def = GetDefinitionAs<UWilqisSwapDefinition>();
+	const int32 Target = Context.FindNearestRivalAhead(Def->Range);
+	return Target != INDEX_NONE && Context.GetAheadDistance(Target) >= Def->AIMinGain
+		&& IsTrackStraightFrom(Context, Context.Race->Racers[Target].TrackDistance);
 }

@@ -140,6 +140,10 @@
 #   Count the ZONE lines of RaceVehicle_1..7 per type with and without awareness (fewer GravityAbyss and DustVortex, more EnergyDock) and the
 #   touches= of the AI_LAP lines (must not rise). A vortex in the middle ("DustVortex@1200:0") cannot be passed: zone=boost steps.
 #   Two runs at the SAME -Fps write the same log file: run them one after the other, or at different frame rates.
+# Computer drivers and active abilities (second AI pass): a driver fires in a good moment (the ability says when), or anyway once its
+#   patience (per difficulty) has run out. ABILITY ... fired lines of computer drivers end with "(ai: good moment)" or "(ai: out of patience)".
+#   "ch.AI.AbilityRules 0" = the first pass (fire a little after it becomes possible), to compare the share of good moments:
+#   -Seconds 200 -LogInterval 60 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 1,ch.Race.AICharacterSeed 7,ch.AI.AbilityRules 1"
 # The Unreal editor must be closed.
 
 param(

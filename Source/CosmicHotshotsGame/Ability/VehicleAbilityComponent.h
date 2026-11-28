@@ -68,6 +68,9 @@ public:
 	 * ability and the press must be handled the old way (the physics spends a segment). Returns what the
 	 * car has to do in this step (pull from another car's ability, move to another place).
 	 */
+	/** Computer drivers: seconds this car's driver waits for a good moment before it fires the ability anyway. Game thread, before the race. */
+	void SetAIPatience(float Seconds) { AIPatience = FMath::Max(Seconds, 0.f); }
+
 	FVehicleZoneStep StepAbility(float DeltaTime, float SimTime, const FVector& Location, const FVector& Velocity, bool bAbilityPressed,
 		FHoverSimState& State, FVehicleModifierStack* Modifiers, int32 BoostSegments, bool& bOutLegacyPress);
 
@@ -95,8 +98,12 @@ private:
 	int32 RacerId = INDEX_NONE;
 	float ActiveRemaining = 0.f;
 	float CooldownRemaining = 0.f;
-	/** Computer driver: seconds the ability has been possible; it fires at the driver's delay. */
+	/** Computer driver: seconds the ability has been possible AND worth using; a good moment is taken quickly. */
 	float AIReadyTime = 0.f;
+	/** Computer driver: seconds the ability has been possible at all; past the driver's patience it fires anyway. */
+	float AIPossibleTime = 0.f;
+	/** Computer driver: how long (s) it waits for a good moment (set by the driver's difficulty before the race). */
+	float AIPatience = 15.f;
 	/** Test helper (ch.Test.UseAbilityEvery): race time of the next automatic press. */
 	double NextTestPress = 0.0;
 	TArray<FAbilityRemoteEffect> QueuedEffects;

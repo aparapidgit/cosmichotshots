@@ -26,6 +26,8 @@ AI_DIFFICULTIES = {
         "item_box_max_sidestep": 1100.0, "steering_speed": 4.0,
         # Zones: noticed late and only a small sidestep, so most of what lies on its line is driven through.
         "zone_look_ahead_time": 0.5, "zone_max_sidestep": 350.0,
+        # Ability: fired soon after it lights up, good moment or not.
+        "ability_patience": 3.0,
         "use_drift": False, "use_boost": False,
         "top_speed_spread": 0.04, "corner_courage_spread": 0.15, "personal_line_spread": 500.0,
         "defend_max_shift": 0.0,
@@ -40,6 +42,8 @@ AI_DIFFICULTIES = {
         "item_box_max_sidestep": 600.0, "steering_speed": 6.0,
         # Zones: goes around what is not too far off its line, reaches helpful ones nearby.
         "zone_look_ahead_time": 1.2, "zone_max_sidestep": 900.0,
+        # Ability: waits a while for a good moment.
+        "ability_patience": 15.0,
         "use_drift": False, "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00006,
         "top_speed_spread": 0.02, "corner_courage_spread": 0.15, "personal_line_spread": 400.0,
         "wall_hug_share": 0.7, "wall_hug_clearance_spread": 40.0, "boost_charge_spread": 0.15,
@@ -55,6 +59,8 @@ AI_DIFFICULTIES = {
         "item_box_max_sidestep": 250.0, "steering_speed": 8.0,
         # Zones: sees them early and crosses half the track for them.
         "zone_look_ahead_time": 2.0, "zone_max_sidestep": 1500.0,
+        # Ability: keeps it for a good moment for most of a lap.
+        "ability_patience": 45.0,
         "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 1.5, "drift_max_slip_angle": 18.0,
         "use_boost": True, "boost_min_charge": 0.45, "boost_max_curvature": 0.00012,
         "top_speed_spread": 0.0, "corner_courage_spread": 0.1, "personal_line_spread": 300.0,

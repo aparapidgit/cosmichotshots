@@ -19,6 +19,12 @@ namespace
 
 	/** Spread of the computer drivers' use delay over the drivers: driver id x this, wrapped into 0..1. */
 	constexpr float AbilityAIDelaySpread = 0.37f;
+	/** A good moment is taken after this share of the driver's use delay (its reaction time). */
+	constexpr float AbilityAIReactionShare = 0.25f;
+
+	TAutoConsoleVariable<int32> CVarAbilityRules(
+		TEXT("ch.AI.AbilityRules"), 1,
+		TEXT("0 = computer drivers fire their ability a little after it becomes possible, whatever the situation (the first AI pass; to compare)."), ECVF_Cheat);
 
 	const TCHAR* AbilityBlockText(EAbilityBlock Block)
 	{
@@ -166,6 +172,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	const bool bCanFire = bOffCooldown && bEnoughEnergy && bConditionMet;
 
 	bool bPress = bAbilityPressed;
+	bool bAIFiredInGoodMoment = false;
 	if (bInRace)
 	{
 		const bool bHuman = Race->Racers[RacerId].bHuman;
@@ -185,12 +192,20 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			}
 		}
 #endif
-		// Computer drivers (simple rule until the second AI pass): fire a little after it became possible.
+		// Computer drivers: take a good moment (the ability says when a segment buys something) after a short
+		// reaction time; a driver that has waited longer than its patience fires anyway.
 		if (!bHuman)
 		{
-			AIReadyTime = bCanFire ? AIReadyTime + DeltaTime : 0.f;
 			const float Delay = FMath::Lerp(Def->AIUseDelayMin, Def->AIUseDelayMax, FMath::Frac(RacerId * AbilityAIDelaySpread));
-			bPress = bCanFire && AIReadyTime >= Delay;
+			const bool bWorth = bCanFire && Ability->IsWorthUsing(Context);
+			AIPossibleTime = bCanFire ? AIPossibleTime + DeltaTime : 0.f;
+			AIReadyTime = bWorth ? AIReadyTime + DeltaTime : 0.f;
+			const bool bRules = CVarAbilityRules.GetValueOnAnyThread() != 0;
+			const bool bGoodMoment = bRules && bWorth && AIReadyTime >= Delay * AbilityAIReactionShare;
+			// Without the rules (ch.AI.AbilityRules 0): the first AI pass, fire a little after it became possible.
+			const bool bImpatient = bCanFire && AIPossibleTime >= Delay + (bRules ? AIPatience : 0.f);
+			bPress = bGoodMoment || bImpatient;
+			bAIFiredInGoodMoment = bWorth;
 		}
 	}
 
@@ -208,8 +223,11 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			ActiveRemaining = Def->ActiveTime;
 			CooldownRemaining = Def->Cooldown;
 			AIReadyTime = 0.f;
-			UE_LOG(LogCosmicRace, Log, TEXT("ABILITY %s t=%.4f %s fired, meter %.3f -> %.3f"),
-				*VehicleName, RaceTime, *Def->GetName(), Before, Boost.BoostCharge);
+			AIPossibleTime = 0.f;
+			const bool bComputerDriver = bInRace && !Race->Racers[RacerId].bHuman;
+			UE_LOG(LogCosmicRace, Log, TEXT("ABILITY %s t=%.4f %s fired, meter %.3f -> %.3f%s"),
+				*VehicleName, RaceTime, *Def->GetName(), Before, Boost.BoostCharge,
+				!bComputerDriver ? TEXT("") : bAIFiredInGoodMoment ? TEXT("  (ai: good moment)") : TEXT("  (ai: out of patience)"));
 		}
 		else
 		{
