@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TriggerDriftInput.h"
 #include "Race/RaceTypes.h"
 #include "Vehicle/VehicleImpactComponent.h"
 #include "RacePlayerController.generated.h"
@@ -91,4 +92,7 @@ private:
 	/** Loaded from project settings (Cosmic Hotshots > Input). */
 	UPROPERTY(Transient)
 	TObjectPtr<const UDrivingInputConfig> DrivingInput;
+
+	/** EXPERIMENT: one-trigger drift scheme, used only while ch.Input.TriggerDrift is 1. */
+	FTriggerDriftInput TriggerDrift;
 };

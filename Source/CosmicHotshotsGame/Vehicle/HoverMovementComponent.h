@@ -47,6 +47,13 @@ public:
 	/** Source of the stat multipliers applied on top of the base tuning. Optional. */
 	void SetStats(const UVehicleStatsComponent* InStats);
 
+	/**
+	 * EXPERIMENT (ch.Input.TriggerDrift): livelier drift for this car (bigger angle, start kick, more
+	 * stick control, boost pulls it out of the drift). Values come from the ch.Input.TriggerDrift.*
+	 * console variables. Set by whoever drives the car; computer drivers never set it.
+	 */
+	void SetExperimentalDriftFeel(bool bEnabled) { bExperimentalDriftFeel = bEnabled; }
+
 	/** The modifier stack to advance and the passive to run at the start of every physics step. Both optional. */
 	void SetModifierComponents(UVehicleModifierComponent* InModifiers, UVehiclePassiveComponent* InPassive);
 
@@ -205,6 +212,9 @@ private:
 	int32 UseItemPressCount = 0;
 	float UseItemPressSimTime = 0.f;
 	FHoverSimState SimState;
+
+	/** EXPERIMENT: see SetExperimentalDriftFeel. */
+	bool bExperimentalDriftFeel = false;
 
 	// Impacts (see VehicleContactSubsystem.h and VehicleImpactSim.h)
 	FVehicleImpactState ImpactState;

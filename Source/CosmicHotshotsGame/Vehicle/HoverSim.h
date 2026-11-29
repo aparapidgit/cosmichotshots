@@ -72,6 +72,32 @@ struct FHoverSimParams
 	float DriftRecoveryTime = 0.f;
 	float OverslideGripMultiplier = 1.f;
 	float OverslideSteerMultiplier = 1.f;
+	/** Turn rate (rad/s) added at once when a drift starts, so the nose snaps into the slide. 0 = none. */
+	float DriftStartYawKick = 0.f;
+	/**
+	 * Starting a boost while drifting ends the drift and turns this share (0..1) of the sideways
+	 * slide into the nose's direction, speed kept. 0 = a boost does not touch the drift.
+	 */
+	float DriftBoostExitAlign = 0.f;
+	/**
+	 * Sideways push (cm/s^2 at full stick) while drifting: the stick's direction slides the car that way
+	 * for the whole drift (its side is still picked once, at the start). 0 = the stick only widens or
+	 * tightens the drift.
+	 */
+	float DriftStickSlide = 0.f;
+	/**
+	 * Strong drift (input bDriftStrong): the drift turn rate and the sideways slide are multiplied by
+	 * these, and the start kick is given again when it begins. 1 = a strong drift is a normal drift.
+	 */
+	float DriftStrongYawScale = 1.f;
+	float DriftStrongSlideScale = 1.f;
+	/** A strong drift fills the boost meter this many times faster than a normal drift. */
+	float DriftStrongChargeScale = 1.f;
+	/**
+	 * Share (0..1) of the speed a drift's sideways grip takes away that is given back along the direction
+	 * of travel. 1 = a drift costs no speed against driving straight; 0 = the drift slows the car.
+	 */
+	float DriftKeepSpeed = 0.f;
 
 	// Close pass (distances in cm, speed in cm/s)
 	/** Half the body width: the sideways sweeps measure the gap from the body's side. */
@@ -156,6 +182,10 @@ struct FDriftBoostState
 	int32 BoostCount = 0;
 	/** Number of times the active ability button spent a segment. An ability system reacts to this. */
 	int32 AbilityUseCount = 0;
+	/** Number of times a boost pulled the car out of a drift (DriftBoostExitAlign). Lets the camera react. */
+	int32 DriftBoostExitCount = 0;
+	/** The running drift is a strong drift (see FHoverSimParams::DriftStrongYawScale). */
+	bool bDriftStrong = false;
 	/** Seconds left without close-pass charging after touching or hitting a wall or object. */
 	float ClosePassLockoutRemaining = 0.f;
 	/** True when the last step charged the meter from a close pass. */

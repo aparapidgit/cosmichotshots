@@ -34,6 +34,7 @@ namespace
 #include "Input/DrivingInputConfig.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "Vehicle/HoverMovementComponent.h"
 #include "Vehicle/RaceVehicle.h"
 
 void ARacePlayerController::SetupInputComponent()
@@ -352,6 +353,23 @@ void ARacePlayerController::PlayerTick(float DeltaTime)
 	Input.Steer = FMath::Clamp(GetAxisValue(DrivingInput->Steer), -1.f, 1.f);
 	Input.bDriftLeft = GetButtonValue(DrivingInput->DriftLeft);
 	Input.bDriftRight = GetButtonValue(DrivingInput->DriftRight);
+
+	// EXPERIMENT (ch.Input.TriggerDrift): brake trigger = slow down / full brake / drift, see TriggerDriftInput.h.
+	const bool bTriggerDrift = FTriggerDriftInput::IsEnabled();
+	if (bTriggerDrift)
+	{
+		TriggerDrift.Update(Input.Brake, Input.Throttle, Input.Steer, GetWorld()->GetRealTimeSeconds(), Input.Brake, Input.bDriftLeft, Input.bDriftRight);
+		Input.bDriftStrong = TriggerDrift.IsStrongDrift();
+	}
+	else
+	{
+		TriggerDrift.Reset();
+	}
+	// The livelier drift of the same experiment, for this (human) car only: computer drivers keep the normal drift.
+	if (UHoverMovementComponent* Movement = Vehicle->GetHoverMovement())
+	{
+		Movement->SetExperimentalDriftFeel(bTriggerDrift);
+	}
 	Input.bBoost = GetButtonValue(DrivingInput->Boost);
 	Input.bUseAbility = GetButtonValue(DrivingInput->Ability);
 	Input.bUseItem = GetButtonValue(DrivingInput->UseItem);

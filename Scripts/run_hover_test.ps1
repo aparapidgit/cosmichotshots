@@ -15,6 +15,11 @@
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 3,ch.Test.StartBoostCharge 1"
 # Close pass test (gap to the right wall shrinks, charging rises, then a touch locks it out):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 8.1 -LogInterval 0.25 -ExtraCmds "ch.Test.ScriptedInput 4,ch.Test.StartBoostCharge 0"
+# EXPERIMENT one-trigger drift (ch.Input.TriggerDrift, ON by default; add "ch.Input.TriggerDrift 0" to compare with older drift runs):
+#   Boost pulls the car out of a drift:  -Seconds 5.6 -LogInterval 0.1 -ExtraCmds "ch.Test.ScriptedInput 10,ch.Test.StartBoostCharge 1"
+#   Stick slides the car in a drift:     -Seconds 5.6 -LogInterval 0.1 -ExtraCmds "ch.Test.ScriptedInput 11"   (compare with ch.Input.TriggerDrift.DriftSlide 0)
+#   Drift, let go, strong drift:         -Seconds 5.0 -LogInterval 0.05 -ExtraCmds "ch.Test.ScriptedInput 12"  (compare with ch.Input.TriggerDrift.StrongYaw 1)
+#   The trigger logic itself: UnrealEditor-Cmd <project> -ExecCmds="Automation RunTests CosmicHotshots.Input.TriggerDrift;Quit" -unattended -nullrhi
 # Overtake test (straight past a dummy 30 m ahead, 5 m to the left: exactly one OVERTAKE line):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 5,ch.Test.SpawnDummyAhead 3000,ch.Test.DummyLateralOffset -500"
 # Lap test (test autopilot drives one lap: checkpoints, LAP, FINISH, RACE_FINISHED):

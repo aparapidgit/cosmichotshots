@@ -126,6 +126,73 @@ namespace
 		{
 			return GetScriptedDriftBoostInput(SimTime);
 		}
+		constexpr int32 DriftBoostExitMode = 10;
+		if (Mode == DriftBoostExitMode)
+		{
+			// Mode 10: accelerate, drift left with the stick into the drift, then boost while still
+			// drifting (the experimental drift feel pulls the car out of the drift; see SetExperimentalDriftFeel).
+			constexpr double ExitSettleEnd = 1.0;
+			constexpr double ExitDriftStart = 4.0;
+			constexpr double ExitBoostStart = 4.4;
+			constexpr double ExitDriftEnd = 5.2;
+			constexpr double ExitThrottleEnd = 6.5;
+			constexpr float ExitDriftSteer = -1.f;
+
+			FVehicleInputState ExitScripted;
+			ExitScripted.Throttle = (SimTime >= ExitSettleEnd && SimTime < ExitThrottleEnd) ? 1.f : 0.f;
+			ExitScripted.bDriftLeft = SimTime >= ExitDriftStart && SimTime < ExitDriftEnd;
+			ExitScripted.Steer = ExitScripted.bDriftLeft ? ExitDriftSteer : 0.f;
+			ExitScripted.bBoost = SimTime >= ExitBoostStart && SimTime < ExitThrottleEnd;
+			return ExitScripted;
+		}
+		constexpr int32 DriftStrongMode = 12;
+		if (Mode == DriftStrongMode)
+		{
+			// Mode 12: drift left with the stick fully into the drift, let go (the car drives normally again),
+			// then the strong drift that a quick new press of L2 brings back. Compare with "ch.Input.TriggerDrift.StrongYaw 1".
+			constexpr double StrongSettleEnd = 1.0;
+			constexpr double StrongFirstStart = 4.0;
+			constexpr double StrongFirstEnd = 4.4;
+			constexpr double StrongSecondStart = 4.6;
+			constexpr double StrongSecondEnd = 5.0;
+			constexpr double StrongThrottleEnd = 6.0;
+			constexpr float StrongDriftSteer = -1.f;
+
+			FVehicleInputState StrongScripted;
+			StrongScripted.Throttle = (SimTime >= StrongSettleEnd && SimTime < StrongThrottleEnd) ? 1.f : 0.f;
+			const bool bFirstDrift = SimTime >= StrongFirstStart && SimTime < StrongFirstEnd;
+			StrongScripted.bDriftStrong = SimTime >= StrongSecondStart && SimTime < StrongSecondEnd;
+			StrongScripted.bDriftLeft = bFirstDrift || StrongScripted.bDriftStrong;
+			StrongScripted.Steer = StrongScripted.bDriftLeft ? StrongDriftSteer : 0.f;
+			return StrongScripted;
+		}
+		constexpr int32 DriftSlideMode = 11;
+		if (Mode == DriftSlideMode)
+		{
+			// Mode 11: drift left (the stick picks the side and slides the car left), stick centred, then the
+			// stick to the right while still drifting: the experimental drift feel slides the car to the right.
+			constexpr double SlideSettleEnd = 1.0;
+			constexpr double SlideDriftStart = 4.0;
+			constexpr double SlideCentreStart = 4.15;
+			constexpr double SlidePushStart = 4.3;
+			constexpr double SlideDriftEnd = 4.9;
+			constexpr double SlideThrottleEnd = 6.0;
+			constexpr float SlidePickSteer = -0.6f;
+			constexpr float SlidePushSteer = 1.f;
+
+			FVehicleInputState SlideScripted;
+			SlideScripted.Throttle = (SimTime >= SlideSettleEnd && SimTime < SlideThrottleEnd) ? 1.f : 0.f;
+			SlideScripted.bDriftLeft = SimTime >= SlideDriftStart && SimTime < SlideDriftEnd;
+			if (SimTime >= SlideDriftStart && SimTime < SlideCentreStart)
+			{
+				SlideScripted.Steer = SlidePickSteer;
+			}
+			else if (SimTime >= SlidePushStart && SimTime < SlideDriftEnd)
+			{
+				SlideScripted.Steer = SlidePushSteer;
+			}
+			return SlideScripted;
+		}
 		if (Mode == WallHitMode)
 		{
 			// Mode 3: accelerate, steer right briefly, then hold the wheel straight into the right-hand wall.
@@ -481,6 +548,20 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 	Params.DriftRecoveryTime = Tuning->DriftRecoveryTime;
 	Params.OverslideGripMultiplier = Tuning->OverslideGripMultiplier;
 	Params.OverslideSteerMultiplier = Tuning->OverslideSteerMultiplier;
+
+	// EXPERIMENT (ch.Input.TriggerDrift): livelier drift for a human car that asked for it.
+	if (bExperimentalDriftFeel)
+	{
+		Params.DriftGrip = VehicleCVars::ExpDriftGrip.GetValueOnGameThread();
+		Params.DriftYawMultiplier = VehicleCVars::ExpDriftYawMultiplier.GetValueOnGameThread();
+		Params.DriftMinTurn = FMath::Clamp(VehicleCVars::ExpDriftMinTurn.GetValueOnGameThread(), 0.f, 1.f);
+		Params.DriftStartYawKick = FMath::DegreesToRadians(VehicleCVars::ExpDriftStartKick.GetValueOnGameThread());
+		Params.DriftBoostExitAlign = FMath::Clamp(VehicleCVars::ExpBoostExitAlign.GetValueOnGameThread(), 0.f, 1.f);
+		Params.DriftStickSlide = FMath::Max(VehicleCVars::ExpDriftStickSlide.GetValueOnGameThread(), 0.f);
+		Params.DriftStrongYawScale = FMath::Max(VehicleCVars::ExpDriftStrongYaw.GetValueOnGameThread(), 1.f);
+		Params.DriftStrongSlideScale = FMath::Max(VehicleCVars::ExpDriftStrongSlide.GetValueOnGameThread(), 1.f);
+		Params.DriftStrongChargeScale = FMath::Max(VehicleCVars::ExpDriftStrongCharge.GetValueOnGameThread(), 1.f);
+		Params.DriftKeepSpeed = FMath::Clamp(VehicleCVars::ExpDriftKeepSpeed.GetValueOnGameThread(), 0.f, 1.f);	}
 
 	Params.BodyHalfWidth = Tuning->BodySize.Y * 0.5f;
 	Params.ClosePassMinSpeed = Tuning->ClosePassMinSpeedKmh * KmhToCmPerSecond;

@@ -36,8 +36,9 @@ void FHoverSim::Step(
 {
 	const FVector Location = Body.X();
 	const FQuat Rotation = Body.R();
-	const FVector LinearVelocity = Body.V();
-	const FVector AngularVelocity = Body.W();
+	// Not const: the drift kick and the boost exit from a drift change them during the step.
+	FVector LinearVelocity = Body.V();
+	FVector AngularVelocity = Body.W();
 	const double Mass = Body.M();
 	const FVector CenterOfMass = Location + Rotation.RotateVector(Body.CenterOfMass());
 	const FVector Forward = Rotation.GetForwardVector();
@@ -130,8 +131,8 @@ void FHoverSim::Step(
 	Body.AddForce(FVector::DownVector * (Mass * Params.GravityAcceleration * GravityScale));
 
 	// ------------------------------------------------------------------ Drive
-	const double ForwardSpeed = FVector::DotProduct(LinearVelocity, Forward);
-	const double LateralSpeed = FVector::DotProduct(LinearVelocity, Right);
+	double ForwardSpeed = FVector::DotProduct(LinearVelocity, Forward);
+	double LateralSpeed = FVector::DotProduct(LinearVelocity, Right);
 
 	const double SlipAngle = LinearVelocity.SizeSquared() > FMath::Square(MinSpeedForSlipAngle)
 		? FMath::RadiansToDegrees(FMath::Atan2(LateralSpeed, FMath::Abs(ForwardSpeed)))
@@ -189,6 +190,18 @@ void FHoverSim::Step(
 		{
 			DriftBoost.bDrifting = true;
 			DriftBoost.DriftDirection = Input.bDriftRight ? 1.f : -1.f;
+
+			// A drift can start strong right away (strong drift, see below): its kick is stronger too.
+			const bool bStartsStrong = Input.bDriftStrong && (Params.DriftStrongYawScale > 1.f || Params.DriftStrongSlideScale > 1.f);
+			DriftBoost.bDriftStrong = bStartsStrong;
+
+			// Start kick: the nose snaps into the slide at once instead of easing into it.
+			if (Params.DriftStartYawKick > 0.f)
+			{
+				const double KickScale = bStartsStrong ? Params.DriftStrongYawScale : 1.0;
+				AngularVelocity += Up * (DriftBoost.DriftDirection * Params.DriftStartYawKick * KickScale);
+				Body.SetW(AngularVelocity);
+			}
 		}
 	}
 	else
@@ -202,11 +215,29 @@ void FHoverSim::Step(
 		}
 	}
 
+	// Strong drift: the drift turns faster and slides harder. A running drift that turns strong gets the
+	// start kick again so the step up is felt (one that STARTS strong got its kick above). Lasts until the drift ends.
+	const bool bStrongDriftAllowed = Params.DriftStrongYawScale > 1.f || Params.DriftStrongSlideScale > 1.f;
+	if (DriftBoost.bDrifting && Input.bDriftStrong && bStrongDriftAllowed && !DriftBoost.bDriftStrong)
+	{
+		DriftBoost.bDriftStrong = true;
+		if (Params.DriftStartYawKick > 0.f)
+		{
+			AngularVelocity += Up * (DriftBoost.DriftDirection * Params.DriftStartYawKick);
+			Body.SetW(AngularVelocity);
+		}
+	}
+	if (!DriftBoost.bDrifting)
+	{
+		DriftBoost.bDriftStrong = false;
+	}
+
 	// Drifting fills the boost meter; a bigger slide fills it faster. No charge in the air.
 	if (DriftBoost.bDrifting && bGrounded)
 	{
 		const double SlideAmount = FMath::Clamp(FMath::Abs(SlipAngle) / Params.DriftFullChargeSlipAngle, 0.0, 1.0);
-		DriftBoost.BoostCharge += static_cast<float>(Params.DriftChargeRate * SlideAmount * DeltaTime);
+		const double StrongScale = DriftBoost.bDriftStrong ? Params.DriftStrongChargeScale : 1.0;
+		DriftBoost.BoostCharge += static_cast<float>(Params.DriftChargeRate * StrongScale * SlideAmount * DeltaTime);
 	}
 
 	// ------------------------------------------------------------- Close pass
@@ -291,6 +322,28 @@ void FHoverSim::Step(
 
 			// The kick: an instant speed gain, delivered as one step of acceleration.
 			BoostKickAcceleration = DeltaTime > UE_SMALL_NUMBER ? Params.BoostImpulse / DeltaTime : 0.0;
+
+			// A boost started in a drift pulls the car out of it: the drift ends and most of the sideways
+			// slide is turned into the nose's direction, speed kept. A new drift needs a new press.
+			if (DriftBoost.bDrifting && Params.DriftBoostExitAlign > 0.f)
+			{
+				DriftBoost.bDrifting = false;
+				DriftBoost.DriftDirection = 0.f;
+				DriftBoost.bDriftNeedsNewPress = true;
+				++DriftBoost.DriftBoostExitCount;
+				DriftBoost.bDriftStrong = false;
+
+				const double UpSpeed = FVector::DotProduct(LinearVelocity, Up);
+				const FVector Planar = LinearVelocity - Up * UpSpeed;
+				const double PlanarSpeed = Planar.Size();
+				const FVector Aligned = Forward * (ForwardSpeed >= 0.0 ? PlanarSpeed : -PlanarSpeed);
+				const FVector NewPlanar = FMath::Lerp(Planar, Aligned, static_cast<double>(Params.DriftBoostExitAlign)).GetSafeNormal() * PlanarSpeed;
+
+				LinearVelocity = NewPlanar + Up * UpSpeed;
+				Body.SetV(LinearVelocity);
+				ForwardSpeed = FVector::DotProduct(LinearVelocity, Forward);
+				LateralSpeed = FVector::DotProduct(LinearVelocity, Right);
+			}
 		}
 	}
 	else if (!Input.bBoost || DriftBoost.BoostCharge <= 0.f)
@@ -361,6 +414,35 @@ void FHoverSim::Step(
 		Body.AddForce(Right * (-LateralSpeed * Grip * Mass));
 		// Track zones that pull or push (Magnetonium, Dust Vortex, Arrows Pad).
 		Body.AddForce(Params.ExternalAcceleration * Mass);
+
+		// Drift slide (DriftStickSlide): the drift's side is picked once, at its start; from then on the
+		// stick's direction pushes the car sideways that way, so the stick moves the car across the road.
+		double SlideAcceleration = 0.0;
+		if (DriftBoost.bDrifting && Params.DriftStickSlide > 0.f)
+		{
+			SlideAcceleration = SteerInput * Params.DriftStickSlide * (DriftBoost.bDriftStrong ? Params.DriftStrongSlideScale : 1.f);
+			Body.AddForce(Right * (SlideAcceleration * Mass));
+		}
+
+		// Drift keeps speed (DriftKeepSpeed): the sideways forces of a drift (the grip that bends its slide,
+		// and the stick's slide when it pushes against the slide) also brake the car. Give that share back
+		// along the direction of travel, so a drift costs no speed against driving straight. Never above
+		// the current top speed.
+		if (DriftBoost.bDrifting && Params.DriftKeepSpeed > 0.f)
+		{
+			const FVector Planar = LinearVelocity - Up * FVector::DotProduct(LinearVelocity, Up);
+			const double PlanarSpeed = Planar.Size();
+			if (PlanarSpeed > UE_DOUBLE_KINDA_SMALL_NUMBER && PlanarSpeed < MaxSpeed)
+			{
+				// Sideways acceleration projected on the direction of travel: negative = it slows the car.
+				const double SidewaysAcceleration = -LateralSpeed * Grip + SlideAcceleration;
+				const double SpeedChangeRate = SidewaysAcceleration * LateralSpeed / PlanarSpeed;
+				if (SpeedChangeRate < 0.0)
+				{
+					Body.AddForce(Planar / PlanarSpeed * (-SpeedChangeRate * Params.DriftKeepSpeed * Mass));
+				}
+			}
+		}
 	}
 
 	// --------------------------------------------------------------- Steering
@@ -375,7 +457,7 @@ void FHoverSim::Step(
 	{
 		const double IntoDrift = (SteerInput * DriftBoost.DriftDirection + 1.0) * 0.5; // 0 = against, 1 = fully into
 		EffectiveSteer = DriftBoost.DriftDirection * FMath::Lerp(static_cast<double>(Params.DriftMinTurn), 1.0, IntoDrift);
-		YawRateScale = Params.DriftYawMultiplier;
+		YawRateScale = Params.DriftYawMultiplier * (DriftBoost.bDriftStrong ? Params.DriftStrongYawScale : 1.f);
 	}
 
 	double TargetYawRate = EffectiveSteer * YawRateScale * ControlSteerScale * Params.MaxYawRate * Params.GetSteeringMultiplier(SpeedRatioForSteering);

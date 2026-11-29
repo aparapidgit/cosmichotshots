@@ -48,6 +48,55 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Vehicle.DriftGrip"), UseAssetValue,
 		TEXT("Override sideways grip while drifting in 1/s. Negative = use the tuning data asset."), ECVF_Cheat);
 
+	// EXPERIMENT (ch.Input.TriggerDrift): drift feel of human cars while the one-trigger drift is on.
+	TAutoConsoleVariable<float> ExpDriftGrip(
+		TEXT("ch.Input.TriggerDrift.DriftGrip"), 4.0f,
+		TEXT("EXPERIMENT: sideways grip while drifting (1/s) for human cars. Together with DriftYaw it sets the angle: a faster drift turn with enough grip holds a big angle; too little grip and the slide grows past the critical angle (loss of control)."));
+
+	TAutoConsoleVariable<float> ExpDriftYawMultiplier(
+		TEXT("ch.Input.TriggerDrift.DriftYaw"), 1.5f,
+		TEXT("EXPERIMENT: turn rate multiplier while drifting for human cars. Higher = the nose swings further."));
+
+	TAutoConsoleVariable<float> ExpDriftMinTurn(
+		TEXT("ch.Input.TriggerDrift.DriftMinTurn"), 0.35f,
+		TEXT("EXPERIMENT: share of the full drift turn with the stick fully against the drift (0..1). Lower = the stick controls the slide more."));
+
+	TAutoConsoleVariable<float> ExpDriftStartKick(
+		TEXT("ch.Input.TriggerDrift.DriftKick"), 50.f,
+		TEXT("EXPERIMENT: turn rate (degrees per second) added at once when a drift starts, so the nose snaps into the slide."));
+
+	TAutoConsoleVariable<float> ExpBoostExitAlign(
+		TEXT("ch.Input.TriggerDrift.BoostExitAlign"), 0.85f,
+		TEXT("EXPERIMENT: starting a boost while drifting ends the drift and turns this share (0..1) of the sideways slide into the nose's direction."));
+
+	TAutoConsoleVariable<float> ExpDriftStickSlide(
+		TEXT("ch.Input.TriggerDrift.DriftSlide"), 2200.f,
+		TEXT("EXPERIMENT: sideways push (cm/s2 at full stick) while drifting: the stick picks the drift's side once, at its start, then its direction slides the car that way. 0 = off."));
+
+	TAutoConsoleVariable<float> ExpDriftStrongYaw(
+		TEXT("ch.Input.TriggerDrift.StrongYaw"), 1.4f,
+		TEXT("EXPERIMENT: strong drift (let go of L2 in a drift and press again quickly): its turn rate is the drift's times this. Higher = bigger angle."));
+
+	TAutoConsoleVariable<float> ExpDriftStrongSlide(
+		TEXT("ch.Input.TriggerDrift.StrongSlide"), 1.5f,
+		TEXT("EXPERIMENT: strong drift: its sideways slide is the drift's times this."));
+
+	TAutoConsoleVariable<float> ExpDriftStrongCharge(
+		TEXT("ch.Input.TriggerDrift.StrongCharge"), 1.5f,
+		TEXT("EXPERIMENT: strong drift: it fills the boost meter this many times faster than a normal drift."));
+
+	TAutoConsoleVariable<float> ExpDriftKeepSpeed(
+		TEXT("ch.Input.TriggerDrift.DriftKeepSpeed"), 1.f,
+		TEXT("EXPERIMENT: share (0..1) of the speed a drift loses to its sideways grip that is given back along the direction of travel. 1 = a drift costs no speed, 0 = it slows the car."));
+
+	TAutoConsoleVariable<float> ExpCameraSnapTime(
+		TEXT("ch.Input.TriggerDrift.CameraSnapTime"), 0.6f,
+		TEXT("EXPERIMENT: seconds the camera follows faster after a boost pulled the car out of a drift."));
+
+	TAutoConsoleVariable<float> ExpCameraSnapLag(
+		TEXT("ch.Input.TriggerDrift.CameraSnapLag"), 2.5f,
+		TEXT("EXPERIMENT: how many times faster the camera catches up at the start of that snap; it eases back to normal over CameraSnapTime."));
+
 	TAutoConsoleVariable<float> DriftMinTurn(
 		TEXT("ch.Vehicle.DriftMinTurn"), UseAssetValue,
 		TEXT("Override the share of the full turn a drifting car makes with the steering fully against the drift (0..1). Negative = use the tuning data asset."), ECVF_Cheat);
@@ -114,5 +163,5 @@ namespace CosmicHotshots::VehicleCVars
 
 	TAutoConsoleVariable<int32> ScriptedInput(
 		TEXT("ch.Test.ScriptedInput"), 0,
-		TEXT("Test helper: ignore the driver and feed a fixed input sequence. 1 = drive test, 2 = drift and boost test, 3 = wall hit test, 4 = close pass along a wall, 5 = straight past a dummy (overtake), 6 = autopilot along the track line (laps), 7 = lean into a dummy beside (side contact), 8 = autopilot with two long drifts (drift chain), 9 = autopilot that presses the use-item button every 8 s."), ECVF_Cheat);
+		TEXT("Test helper: ignore the driver and feed a fixed input sequence. 1 = drive test, 2 = drift and boost test, 3 = wall hit test, 4 = close pass along a wall, 5 = straight past a dummy (overtake), 6 = autopilot along the track line (laps), 7 = lean into a dummy beside (side contact), 8 = autopilot with two long drifts (drift chain), 9 = autopilot that presses the use-item button every 8 s, 10 = drift then boost while drifting (experimental drift exit), 11 = drift, stick centred, then stick to the other side (experimental drift slide), 12 = drift that turns strong (experimental strong drift)."), ECVF_Cheat);
 }

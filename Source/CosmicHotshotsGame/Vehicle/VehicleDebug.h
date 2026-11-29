@@ -21,6 +21,23 @@ namespace CosmicHotshots::VehicleCVars
 	extern TAutoConsoleVariable<float> DriftMinTurn;
 	extern TAutoConsoleVariable<float> DriftCriticalAngle;
 
+	/**
+	 * EXPERIMENT (ch.Input.TriggerDrift): drift feel of human cars while the one-trigger drift is on.
+	 * Values used instead of the tuning asset; computer drivers keep the asset's drift.
+	 */
+	extern TAutoConsoleVariable<float> ExpDriftGrip;
+	extern TAutoConsoleVariable<float> ExpDriftYawMultiplier;
+	extern TAutoConsoleVariable<float> ExpDriftMinTurn;
+	extern TAutoConsoleVariable<float> ExpDriftStartKick;
+	extern TAutoConsoleVariable<float> ExpBoostExitAlign;
+	extern TAutoConsoleVariable<float> ExpDriftStickSlide;
+	extern TAutoConsoleVariable<float> ExpDriftStrongYaw;
+	extern TAutoConsoleVariable<float> ExpDriftStrongSlide;
+	extern TAutoConsoleVariable<float> ExpDriftStrongCharge;
+	extern TAutoConsoleVariable<float> ExpDriftKeepSpeed;
+	extern TAutoConsoleVariable<float> ExpCameraSnapTime;
+	extern TAutoConsoleVariable<float> ExpCameraSnapLag;
+
 	/** 1 = the boost meter is always full (tuning boosts without having to drift first). */
 	extern TAutoConsoleVariable<int32> InfiniteBoost;
 

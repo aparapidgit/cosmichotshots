@@ -98,6 +98,10 @@ private:
 	FRotator SmoothedLookRotation = FRotator::ZeroRotator;
 	float SmoothedFov = 0.f;
 	float BoostEffect = 0.f;
+
+	/** EXPERIMENT (ch.Input.TriggerDrift): fast catch-up after a boost pulled the car out of a drift. */
+	int32 LastDriftBoostExitCount = 0;
+	float DriftExitSnapRemaining = 0.f;
 	/** 0..1 fraction of the ideal camera arm that is free of obstacles. */
 	float ArmFraction = 1.f;
 

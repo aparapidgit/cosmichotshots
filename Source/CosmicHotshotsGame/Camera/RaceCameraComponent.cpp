@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Vehicle/HoverMovementComponent.h"
 #include "Vehicle/RaceVehicle.h"
+#include "Vehicle/VehicleDebug.h"
 #include "Vehicle/VehicleStatsComponent.h"
 
 namespace
@@ -239,6 +240,28 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	const UCameraTuningData& ActiveTuning = *GetActiveTuning();
 	const ARaceVehicle* Vehicle = Cast<ARaceVehicle>(Owner);
 
+	// EXPERIMENT (ch.Input.TriggerDrift): when a boost pulls the car out of a drift, the camera
+	// catches up much faster for a moment and settles behind and above the car again at once.
+	float LagSpeedScale = 1.f;
+	if (Vehicle)
+	{
+		const int32 ExitCount = Vehicle->GetHoverMovement()->GetSimState().DriftBoost.DriftBoostExitCount;
+		if (ExitCount != LastDriftBoostExitCount)
+		{
+			LastDriftBoostExitCount = ExitCount;
+			DriftExitSnapRemaining = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapTime.GetValueOnGameThread(), 0.f);
+		}
+		if (DriftExitSnapRemaining > 0.f)
+		{
+			// The speed-up fades out over the snap time, so the camera eases back to its normal lag.
+			const float SnapTime = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapTime.GetValueOnGameThread(), UE_KINDA_SMALL_NUMBER);
+			const float Fade = FMath::Clamp(DriftExitSnapRemaining / SnapTime, 0.f, 1.f);
+			const float MaxScale = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapLag.GetValueOnGameThread(), 1.f);
+			LagSpeedScale = FMath::Lerp(1.f, MaxScale, Fade);
+			DriftExitSnapRemaining = FMath::Max(DriftExitSnapRemaining - DeltaTime, 0.f);
+		}
+	}
+
 	// ----------------------------------------------------------------- Pivot
 	// The point above the car that the camera orbits. It trails the car a little (position lag).
 	const FVector PivotTarget = Owner->GetActorLocation() + FVector::UpVector * ActiveTuning.PivotHeight;
@@ -248,7 +271,7 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	}
 	else
 	{
-		SmoothedPivot = FMath::VInterpTo(SmoothedPivot, PivotTarget, DeltaTime, ActiveTuning.PositionLagSpeed);
+		SmoothedPivot = FMath::VInterpTo(SmoothedPivot, PivotTarget, DeltaTime, ActiveTuning.PositionLagSpeed * LagSpeedScale);
 		const FVector Lag = SmoothedPivot - PivotTarget;
 		if (Lag.SizeSquared() > FMath::Square(ActiveTuning.MaxPositionLag))
 		{
@@ -272,7 +295,7 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	{
 		const float YawLeft = FMath::Abs(FMath::FindDeltaAngleDegrees(SmoothedLookRotation.Yaw, DesiredLook.Yaw));
 		const bool bSwinging = bLookBack || YawLeft > LookBackSwingAngle;
-		const float TurnSpeed = bSwinging ? ActiveTuning.LookBackTurnSpeed : ActiveTuning.RotationLagSpeed;
+		const float TurnSpeed = bSwinging ? ActiveTuning.LookBackTurnSpeed : ActiveTuning.RotationLagSpeed * LagSpeedScale;
 		SmoothedLookRotation = FMath::RInterpTo(SmoothedLookRotation, DesiredLook, DeltaTime, TurnSpeed);
 		SmoothedLookRotation.Roll = 0.0;
 	}

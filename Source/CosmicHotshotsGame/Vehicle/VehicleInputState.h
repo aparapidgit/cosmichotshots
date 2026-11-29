@@ -34,6 +34,13 @@ struct FVehicleInputState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	bool bDriftRight = false;
 
+	/**
+	 * EXPERIMENT (ch.Input.TriggerDrift): the running drift is a strong drift (bigger angle, faster
+	 * slide). Only has an effect on a car with the experimental drift feel; computer drivers never set it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
+	bool bDriftStrong = false;
+
 	/** Hold to boost; the boost meter drains while it is held. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	bool bBoost = false;
