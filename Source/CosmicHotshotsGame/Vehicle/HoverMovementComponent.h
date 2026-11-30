@@ -216,6 +216,11 @@ private:
 	/** See SetTriggerDriftFeel. */
 	bool bTriggerDriftFeel = false;
 
+	/** The tuning asset's acceleration curve as samples (baked in BuildSimParams when the asset changes). */
+	mutable TStaticArray<float, FHoverSimParams::AccelerationSamples> BakedAccelerationBySpeed;
+	mutable TWeakObjectPtr<const UVehicleTuningData> BakedAccelerationTuning;
+	mutable bool bBakedAccelerationCurve = true;
+
 	// Impacts (see VehicleContactSubsystem.h and VehicleImpactSim.h)
 	FVehicleImpactState ImpactState;
 	/** Impacts applied by physics steps, waiting for the impact component's game tick. */

@@ -17,6 +17,13 @@ namespace
 	}
 }
 
+float FHoverSimParams::GetAccelerationShare(float SpeedRatio) const
+{
+	const float Position = FMath::Clamp(SpeedRatio, 0.f, 1.f) * (AccelerationSamples - 1);
+	const int32 Index = FMath::Min(FMath::FloorToInt32(Position), AccelerationSamples - 2);
+	return FMath::Lerp(AccelerationBySpeed[Index], AccelerationBySpeed[Index + 1], Position - Index);
+}
+
 float FHoverSimParams::GetSteeringMultiplier(float SpeedRatio) const
 {
 	const float Position = FMath::Clamp(SpeedRatio / SteeringSampleRange, 0.f, 1.f) * (SteeringSamples - 1);
@@ -369,7 +376,8 @@ void FHoverSim::Step(
 	if (Throttle > 0.0)
 	{
 		const double SpeedRatio = FMath::Clamp(ForwardSpeed / MaxSpeed, 0.0, 1.0);
-		DriveAcceleration += Acceleration * Throttle * (1.0 - FMath::Pow(SpeedRatio, static_cast<double>(Params.AccelFalloffExponent)));
+		// The acceleration curve (tuning asset) fades the pull towards top speed.
+		DriveAcceleration += Acceleration * Throttle * Params.GetAccelerationShare(static_cast<float>(SpeedRatio));
 	}
 
 	if (Brake > 0.0)

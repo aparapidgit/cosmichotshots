@@ -186,7 +186,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drive", meta = (ClampMin = "0.0"))
 	float Acceleration = 2200.f;
 
-	/** Shape of the acceleration fade: accel * (1 - (speed / max)^exponent). Higher = strong pull for longer. */
+	/**
+	 * Forward acceleration by speed: X = forward speed / top speed (0..1), Y = share of Acceleration (0..1).
+	 * The default pulls hard up to ~80% of top speed and then reaches the top slowly, so corner exits,
+	 * drifts and boosts matter on straights. Empty curve = the AccelFalloffExponent shape.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drive")
+	FRuntimeFloatCurve AccelerationBySpeed;
+
+	/** Shape of the acceleration fade: accel * (1 - (speed / max)^exponent). Used in reverse, and forward when AccelerationBySpeed is empty. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drive", meta = (ClampMin = "0.1"))
 	float AccelFalloffExponent = 2.f;
 

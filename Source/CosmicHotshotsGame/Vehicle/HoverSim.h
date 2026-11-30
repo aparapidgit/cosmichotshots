@@ -22,6 +22,8 @@ struct FHoverSimParams
 	static constexpr int32 SteeringSamples = 16;
 	/** Speed ratio (speed / top speed) covered by the baked steering samples. */
 	static constexpr float SteeringSampleRange = 1.5f;
+	/** Samples of the acceleration-by-speed curve over speed ratio 0..1 (one per 1% of top speed). */
+	static constexpr int32 AccelerationSamples = 101;
 
 	// Hover
 	TArray<FVector, TInlineAllocator<8>> HoverPoints;
@@ -51,6 +53,8 @@ struct FHoverSimParams
 	// Steering (radians per second)
 	float MaxYawRate = 0.f;
 	TStaticArray<float, SteeringSamples> SteeringBySpeed;
+	/** Share of Acceleration by forward speed / top speed (baked from the tuning asset's curve). */
+	TStaticArray<float, AccelerationSamples> AccelerationBySpeed;
 	float YawResponse = 0.f;
 	bool bInvertSteeringInReverse = true;
 	float AirSteeringMultiplier = 0.f;
@@ -138,6 +142,9 @@ struct FHoverSimParams
 
 	/** Steering multiplier for a speed ratio, linearly interpolated from the baked samples. */
 	float GetSteeringMultiplier(float SpeedRatio) const;
+
+	/** Share of the full forward acceleration at a speed ratio (0..1), linearly interpolated from the baked samples. */
+	float GetAccelerationShare(float SpeedRatio) const;
 };
 
 /** What one hover point saw and did in the last step (debug and HUD). */

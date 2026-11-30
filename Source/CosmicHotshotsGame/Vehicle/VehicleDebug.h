@@ -21,6 +21,9 @@ namespace CosmicHotshots::VehicleCVars
 	extern TAutoConsoleVariable<float> DriftMinTurn;
 	extern TAutoConsoleVariable<float> DriftCriticalAngle;
 
+	/** 1 = acceleration follows the AccelerationBySpeed curve, 0 = the older exponent shape (comparing). */
+	extern TAutoConsoleVariable<int32> AccelCurve;
+
 	/**
 	 * Brake trigger drift feel (human drivers): live overrides of the "Brake Trigger Drift" values of the
 	 * vehicle tuning (camera snap: of the camera tuning). Negative = use the asset.

@@ -535,6 +535,25 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 		Params.SteeringBySpeed[Index] = SteeringCurve->Eval(SpeedRatio, 1.f);
 	}
 
+	// Same for the acceleration curve, baked once per tuning asset (it has many samples); an empty curve
+	// falls back to the AccelFalloffExponent shape.
+	const bool bUseAccelCurve = VehicleCVars::AccelCurve.GetValueOnGameThread() != 0;
+	if (BakedAccelerationTuning != Tuning || bBakedAccelerationCurve != bUseAccelCurve)
+	{
+		BakedAccelerationTuning = Tuning;
+		bBakedAccelerationCurve = bUseAccelCurve;
+		const FRichCurve* AccelCurve = Tuning->AccelerationBySpeed.GetRichCurveConst();
+		const bool bHasAccelCurve = bUseAccelCurve && AccelCurve && AccelCurve->GetNumKeys() > 0;
+		for (int32 Index = 0; Index < FHoverSimParams::AccelerationSamples; ++Index)
+		{
+			const float SpeedRatio = static_cast<float>(Index) / (FHoverSimParams::AccelerationSamples - 1);
+			BakedAccelerationBySpeed[Index] = bHasAccelCurve
+				? FMath::Clamp(AccelCurve->Eval(SpeedRatio, 0.f), 0.f, 1.f)
+				: 1.f - FMath::Pow(SpeedRatio, Tuning->AccelFalloffExponent);
+		}
+	}
+	Params.AccelerationBySpeed = BakedAccelerationBySpeed;
+
 	Params.LateralGrip = VehicleCVars::Resolve(VehicleCVars::LateralGrip, Tuning->LateralGrip);
 
 	Params.DriftGrip = VehicleCVars::Resolve(VehicleCVars::DriftGrip, Tuning->DriftGrip);
