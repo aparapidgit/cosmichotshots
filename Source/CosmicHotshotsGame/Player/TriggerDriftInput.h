@@ -1,6 +1,4 @@
-// EXPERIMENT (off by default): drift on the brake trigger instead of the two shoulder buttons.
-//
-// Switch on with the console variable ch.Input.TriggerDrift 1. Then the brake input (L2 / S key):
+// Brake trigger drift (developer decision): a human driver drifts with the brake input (L2 / S key).
 //   - throttle held, one press                 = drift to the side the stick points while the press is
 //                                                held (stick centred: the drift waits for the stick,
 //                                                without braking),
@@ -9,22 +7,23 @@
 //   - letting go ends a drift at once; pressing again (with throttle) within StrongWindow (0.5 s) of
 //     that brings the drift back as a STRONG drift (bigger angle, faster slide, faster boost charge),
 //     to the same side, or to the other side if the stick points there.
-// Human cars also get a livelier drift while it is on (see UHoverMovementComponent::SetExperimentalDriftFeel).
-// It only turns the brake axis and the stick into the existing brake and drift-left / drift-right
-// inputs, so the vehicle physics, the computer drivers and the normal two-button layout stay as they
-// are. While it is on, the drift shoulder buttons are ignored. Switch off with ch.Input.TriggerDrift 0.
-// The numbers are console variables too (ch.Input.TriggerDrift.*) so they can be tried live.
+// It turns the brake axis, throttle and stick into the vehicle's brake and drift-left / drift-right
+// inputs; the car with it also gets the brake-trigger drift feel (UHoverMovementComponent::SetTriggerDriftFeel).
+// The numbers live in DA_DrivingInput (UDrivingInputConfig, "Brake Trigger Drift"); the console variables
+// ch.Input.TriggerDrift.* override them live (negative = the asset).
 
 #pragma once
 
 #include "CoreMinimal.h"
 
-/** Per-player state of the experimental one-trigger drift scheme. */
+class UDrivingInputConfig;
+
+/** Per-player state of the brake trigger drift. */
 class FTriggerDriftInput
 {
 public:
-	/** True when the experiment is switched on (ch.Input.TriggerDrift). */
-	static bool IsEnabled();
+	/** Where the numbers come from. Null = the class defaults of UDrivingInputConfig. */
+	void SetConfig(const UDrivingInputConfig* InConfig);
 
 	/**
 	 * Feeds this frame's brake axis (0..1), throttle (0..1) and stick (-1..1) and returns what the car gets.
@@ -42,8 +41,21 @@ public:
 	bool IsStrongDrift() const { return Mode == EMode::Drift && bStrongDrift; }
 
 private:
+	/** The numbers in use: the config asset's values with the console overrides applied. */
+	struct FSettings
+	{
+		float DoubleTapTime = 0.f;
+		float SlowBrakeShare = 0.f;
+		float ThrottleThreshold = 0.f;
+		float SteerThreshold = 0.f;
+		float StrongWindow = 0.f;
+	};
+	FSettings GetSettings() const;
+
 	/** Diagnostic line on screen and in the log (ch.Input.TriggerDrift.Debug). */
 	static void Report(const FString& Text);
+
+	const UDrivingInputConfig* Config = nullptr;
 
 	enum class EMode : uint8
 	{

@@ -302,6 +302,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float OverslideSteerMultiplier = 0.3f;
 
+	// --------------------------------------------------- Brake trigger drift
+	// The drift of a car driven with the brake trigger drift (human drivers; developer decision). It
+	// replaces the Drift values above for that car. Computer drivers still use the values above.
+
+	/** Sideways grip while drifting (1/s). With the turn rate below it sets the angle the drift holds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0"))
+	float TriggerDriftGrip = 4.f;
+
+	/** Turn rate multiplier while drifting. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0"))
+	float TriggerDriftYawMultiplier = 1.5f;
+
+	/** Share of the full drift turn with the stick fully against the drift (0..1). Higher = the stick turns the nose less. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TriggerDriftMinTurn = 0.35f;
+
+	/** Turn rate (degrees per second) added at once when a drift starts, so the nose snaps into the slide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0"))
+	float DriftStartKick = 50.f;
+
+	/** Sideways push (cm/s^2 at full stick) in a drift: the stick slides the whole car that way. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0"))
+	float DriftStickSlide = 2200.f;
+
+	/** Share (0..1) of the speed a drift loses to its sideways forces given back along the direction of travel. 1 = no speed lost. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DriftKeepSpeed = 1.f;
+
+	/** A boost started in a drift ends it and turns this share (0..1) of the sideways slide into the nose's direction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DriftBoostExitAlign = 0.85f;
+
+	/** Strong drift (a new press soon after letting go of a drift): its turn rate is the drift's times this. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "1.0"))
+	float StrongDriftYawScale = 1.4f;
+
+	/** Strong drift: its sideways slide is the drift's times this. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "1.0"))
+	float StrongDriftSlideScale = 1.5f;
+
+	/** Strong drift: it fills the boost meter this many times faster than a normal drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "1.0"))
+	float StrongDriftChargeScale = 1.5f;
+
 	// ---------------------------------------------------------- Close pass
 	// Driving fast right next to a wall or obstacle (without touching it) fills the boost meter.
 	// Closer = faster. Touching or hitting the wall stops it for a moment, so scraping pays nothing.

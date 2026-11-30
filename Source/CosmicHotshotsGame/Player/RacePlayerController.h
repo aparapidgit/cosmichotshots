@@ -93,6 +93,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UDrivingInputConfig> DrivingInput;
 
-	/** EXPERIMENT: one-trigger drift scheme, used only while ch.Input.TriggerDrift is 1. */
+	/** Brake trigger drift: what the brake input does (slow down, brake, drift). */
 	FTriggerDriftInput TriggerDrift;
 };

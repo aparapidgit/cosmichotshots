@@ -35,8 +35,8 @@ struct FVehicleInputState
 	bool bDriftRight = false;
 
 	/**
-	 * EXPERIMENT (ch.Input.TriggerDrift): the running drift is a strong drift (bigger angle, faster
-	 * slide). Only has an effect on a car with the experimental drift feel; computer drivers never set it.
+	 * Brake trigger drift: the running drift is a strong drift (bigger angle, faster
+	 * slide). Only has an effect on a car with the brake trigger drift feel; computer drivers never set it.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	bool bDriftStrong = false;

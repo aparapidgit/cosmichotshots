@@ -9,13 +9,13 @@
 #
 # Drive test (fixed input sequence: accelerate, steer right, steer left, coast):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 1"
-# Drift/boost test (two-button drift, ability segment, hold-to-boost; needs a full segment at start):
+# Drift/boost test (scripted drift-left/right inputs, ability segment, hold-to-boost; needs a full segment at start):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 2,ch.Test.StartBoostCharge 0.4"
 # Wall hit test (impact reaction and boost loss):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 3,ch.Test.StartBoostCharge 1"
 # Close pass test (gap to the right wall shrinks, charging rises, then a touch locks it out):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 8.1 -LogInterval 0.25 -ExtraCmds "ch.Test.ScriptedInput 4,ch.Test.StartBoostCharge 0"
-# EXPERIMENT one-trigger drift (ch.Input.TriggerDrift, ON by default; add "ch.Input.TriggerDrift 0" to compare with older drift runs):
+# Brake trigger drift (the player's car drives with its drift feel; scripted modes feed the drift inputs directly):
 #   Boost pulls the car out of a drift:  -Seconds 5.6 -LogInterval 0.1 -ExtraCmds "ch.Test.ScriptedInput 10,ch.Test.StartBoostCharge 1"
 #   Stick slides the car in a drift:     -Seconds 5.6 -LogInterval 0.1 -ExtraCmds "ch.Test.ScriptedInput 11"   (compare with ch.Input.TriggerDrift.DriftSlide 0)
 #   Drift, let go, strong drift:         -Seconds 5.0 -LogInterval 0.05 -ExtraCmds "ch.Test.ScriptedInput 12"  (compare with ch.Input.TriggerDrift.StrongYaw 1)

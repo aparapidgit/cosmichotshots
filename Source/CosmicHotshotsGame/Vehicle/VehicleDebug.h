@@ -22,8 +22,8 @@ namespace CosmicHotshots::VehicleCVars
 	extern TAutoConsoleVariable<float> DriftCriticalAngle;
 
 	/**
-	 * EXPERIMENT (ch.Input.TriggerDrift): drift feel of human cars while the one-trigger drift is on.
-	 * Values used instead of the tuning asset; computer drivers keep the asset's drift.
+	 * Brake trigger drift feel (human drivers): live overrides of the "Brake Trigger Drift" values of the
+	 * vehicle tuning (camera snap: of the camera tuning). Negative = use the asset.
 	 */
 	extern TAutoConsoleVariable<float> ExpDriftGrip;
 	extern TAutoConsoleVariable<float> ExpDriftYawMultiplier;

@@ -3,40 +3,43 @@
 #include "CosmicHotshotsGame.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
+#include "Input/DrivingInputConfig.h"
 #include "Misc/AutomationTest.h"
 
 namespace
 {
-	TAutoConsoleVariable<int32> CVarTriggerDrift(
-		// TEMPORARILY ON for the developer's test; set back to 0 to return to the two-button drift.
-		TEXT("ch.Input.TriggerDrift"), 1,
-		TEXT("EXPERIMENT: 1 = drift on the brake trigger (throttle held: one press = drift to the stick's side; ")
-		TEXT("throttle released: one press = slow down, two quick presses = full brake) and a livelier drift for human cars. ")
-		TEXT("0 = normal two-button drift."));
+	// Live overrides of the DA_DrivingInput values. Negative = use the asset.
+	constexpr float UseAssetValue = -1.f;
 
 	TAutoConsoleVariable<float> CVarDoubleTapTime(
-		TEXT("ch.Input.TriggerDrift.DoubleTapTime"), 0.3f,
-		TEXT("EXPERIMENT: seconds between the start of the first and the second press that still count as a double press."));
+		TEXT("ch.Input.TriggerDrift.DoubleTapTime"), UseAssetValue,
+		TEXT("Override: seconds between two brake presses (no throttle) that count as a double press = full brake. Negative = DA_DrivingInput."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarSlowBrake(
-		TEXT("ch.Input.TriggerDrift.SlowBrake"), 0.35f,
-		TEXT("EXPERIMENT: share of the full brake (0..1) a single press gives (gentle slowing down)."));
+		TEXT("ch.Input.TriggerDrift.SlowBrake"), UseAssetValue,
+		TEXT("Override: share of the full brake (0..1) one press without throttle gives. Negative = DA_DrivingInput."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarSteerThreshold(
-		TEXT("ch.Input.TriggerDrift.SteerThreshold"), 0.35f,
-		TEXT("EXPERIMENT: how far (0..1) the stick must point to one side to pick the drift's direction."));
+		TEXT("ch.Input.TriggerDrift.SteerThreshold"), UseAssetValue,
+		TEXT("Override: how far (0..1) the stick must point to one side to pick a drift's side. Negative = DA_DrivingInput."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarThrottleThreshold(
-		TEXT("ch.Input.TriggerDrift.ThrottleThreshold"), 0.5f,
-		TEXT("EXPERIMENT: throttle (0..1) held when the brake trigger is pressed that makes the press a drift instead of slowing down or braking."));
+		TEXT("ch.Input.TriggerDrift.ThrottleThreshold"), UseAssetValue,
+		TEXT("Override: throttle (0..1) held on a brake press that makes it a drift. Negative = DA_DrivingInput."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarStrongWindow(
-		TEXT("ch.Input.TriggerDrift.StrongWindow"), 0.5f,
-		TEXT("EXPERIMENT: seconds after letting go of L2 in a drift in which a new press (with throttle) brings the drift back as a strong drift."));
+		TEXT("ch.Input.TriggerDrift.StrongWindow"), UseAssetValue,
+		TEXT("Override: seconds after letting go of a drift in which a new press brings it back as a strong drift. Negative = DA_DrivingInput."), ECVF_Cheat);
 
 	TAutoConsoleVariable<int32> CVarTriggerDriftDebug(
-		TEXT("ch.Input.TriggerDrift.Debug"), 1,
-		TEXT("EXPERIMENT: 1 = print on screen and to the log what each brake-trigger press did and why (TRIGGERDRIFT lines)."));
+		TEXT("ch.Input.TriggerDrift.Debug"), 0,
+		TEXT("1 = print on screen and to the log what each brake-trigger press did and why (TRIGGERDRIFT lines)."), ECVF_Cheat);
+
+	float ResolveValue(const TAutoConsoleVariable<float>& CVar, float AssetValue)
+	{
+		const float Override = CVar.GetValueOnGameThread();
+		return Override >= 0.f ? Override : AssetValue;
+	}
 
 	// How long each diagnostic line stays on screen.
 	constexpr float DebugMessageSeconds = 4.f;
@@ -49,9 +52,21 @@ namespace
 	constexpr float DipReturnThreshold = 0.8f;
 }
 
-bool FTriggerDriftInput::IsEnabled()
+void FTriggerDriftInput::SetConfig(const UDrivingInputConfig* InConfig)
 {
-	return CVarTriggerDrift.GetValueOnGameThread() != 0;
+	Config = InConfig;
+}
+
+FTriggerDriftInput::FSettings FTriggerDriftInput::GetSettings() const
+{
+	const UDrivingInputConfig* Source = Config ? Config : GetDefault<UDrivingInputConfig>();
+	FSettings Settings;
+	Settings.DoubleTapTime = ResolveValue(CVarDoubleTapTime, Source->DoubleTapTime);
+	Settings.SlowBrakeShare = FMath::Clamp(ResolveValue(CVarSlowBrake, Source->SlowBrakeShare), 0.f, 1.f);
+	Settings.ThrottleThreshold = ResolveValue(CVarThrottleThreshold, Source->DriftThrottleThreshold);
+	Settings.SteerThreshold = ResolveValue(CVarSteerThreshold, Source->DriftSteerThreshold);
+	Settings.StrongWindow = ResolveValue(CVarStrongWindow, Source->StrongDriftWindow);
+	return Settings;
 }
 
 void FTriggerDriftInput::Report(const FString& Text)
@@ -87,12 +102,12 @@ void FTriggerDriftInput::Reset()
 void FTriggerDriftInput::Update(float BrakeAxis, float Throttle, float Steer, double Now, float& OutBrake, bool& bOutDriftLeft, bool& bOutDriftRight)
 {
 	const float Axis = FMath::Clamp(BrakeAxis, 0.f, 1.f);
-	const float SteerThreshold = CVarSteerThreshold.GetValueOnGameThread();
-
-	const float DoubleTapTime = CVarDoubleTapTime.GetValueOnGameThread();
-	const float ThrottleThreshold = CVarThrottleThreshold.GetValueOnGameThread();
+	const FSettings Settings = GetSettings();
+	const float SteerThreshold = Settings.SteerThreshold;
+	const float DoubleTapTime = Settings.DoubleTapTime;
+	const float ThrottleThreshold = Settings.ThrottleThreshold;
 	const double SinceDriftEnded = Now - LastDriftEndTime;
-	const bool bStrongWindowOpen = SinceDriftEnded <= CVarStrongWindow.GetValueOnGameThread();
+	const bool bStrongWindowOpen = SinceDriftEnded <= Settings.StrongWindow;
 
 	if (!bPressed && Axis >= PressThreshold && Throttle >= ThrottleThreshold && bStrongWindowOpen)
 	{
@@ -190,7 +205,7 @@ void FTriggerDriftInput::Update(float BrakeAxis, float Throttle, float Steer, do
 	switch (Mode)
 	{
 	case EMode::Slow:
-		OutBrake = Axis * FMath::Clamp(CVarSlowBrake.GetValueOnGameThread(), 0.f, 1.f);
+		OutBrake = Axis * Settings.SlowBrakeShare;
 		break;
 	case EMode::FullBrake:
 		OutBrake = Axis;
@@ -213,9 +228,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerDriftInputTest, "CosmicHotshots.Input.T
 
 bool FTriggerDriftInputTest::RunTest(const FString& Parameters)
 {
-	const float SlowBrake = CVarSlowBrake.GetValueOnGameThread();
-	const float TapTime = CVarDoubleTapTime.GetValueOnGameThread();
-	const float StrongWindow = CVarStrongWindow.GetValueOnGameThread();
+	const UDrivingInputConfig* Defaults = GetDefault<UDrivingInputConfig>();
+	const float SlowBrake = Defaults->SlowBrakeShare;
+	const float TapTime = Defaults->DoubleTapTime;
+	const float StrongWindow = Defaults->StrongDriftWindow;
 	float Brake = 0.f;
 	bool bLeft = false;
 	bool bRight = false;

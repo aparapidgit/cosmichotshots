@@ -2,8 +2,8 @@
 create_phase1_assets.py  -  Creates the Phase 1 data assets (Cosmic Hotshots, UE 5.7)
 
 Creates what is missing and never replaces what exists:
-  /Game/Input/Actions/IA_Throttle, IA_Brake, IA_Steer, IA_DriftLeft, IA_DriftRight, IA_Boost,
-                      IA_Ability, IA_UseItem, IA_LookBack   (IA_Drift from the old one-button layout is no longer used)
+  /Game/Input/Actions/IA_Throttle, IA_Brake, IA_Steer, IA_Boost, IA_Ability, IA_UseItem, IA_LookBack
+                      (drift is on the brake trigger; IA_Drift, IA_DriftLeft and IA_DriftRight from older layouts are no longer used)
   /Game/Input/IMC_Driving              default gamepad + keyboard bindings
   /Game/Input/DA_DrivingInput          UDrivingInputConfig pointing at the assets above
   /Game/Data/Vehicles/DA_VehicleTuning_Default   UVehicleTuningData with the class defaults
@@ -49,8 +49,6 @@ ACTIONS = {
     "IA_Throttle": unreal.InputActionValueType.AXIS1D,
     "IA_Brake": unreal.InputActionValueType.AXIS1D,
     "IA_Steer": unreal.InputActionValueType.AXIS1D,
-    "IA_DriftLeft": unreal.InputActionValueType.BOOLEAN,
-    "IA_DriftRight": unreal.InputActionValueType.BOOLEAN,
     "IA_Boost": unreal.InputActionValueType.BOOLEAN,
     "IA_Ability": unreal.InputActionValueType.BOOLEAN,
     "IA_UseItem": unreal.InputActionValueType.BOOLEAN,
@@ -70,10 +68,6 @@ BINDINGS = [
     ("IA_Steer", "Right", []),
     ("IA_Steer", "A", ["negate"]),
     ("IA_Steer", "Left", ["negate"]),
-    ("IA_DriftLeft", "Gamepad_LeftShoulder", []),
-    ("IA_DriftLeft", "Q", []),
-    ("IA_DriftRight", "Gamepad_RightShoulder", []),
-    ("IA_DriftRight", "E", []),
     ("IA_Boost", "Gamepad_FaceButton_Bottom", []),
     ("IA_Boost", "LeftShift", []),
     ("IA_Ability", "Gamepad_FaceButton_Right", []),
@@ -87,11 +81,17 @@ BINDINGS = [
 # Layout changes for an IMC_Driving made by an older version of this script.
 # Drift moved from one button (IA_Drift) to two (IA_DriftLeft / IA_DriftRight), which freed
 # the old drift bindings and took the E key, so "use item" moved to F.
+# Later the drift moved to the brake trigger (developer decision: brake trigger drift, see
+# Player/TriggerDriftInput.h), so the two drift buttons were dropped.
 # (action, key) pairs removed from an existing IMC_Driving:
 RETIRED_BINDINGS = [
     ("IA_Drift", "Gamepad_RightShoulder"),
     ("IA_Drift", "SpaceBar"),
     ("IA_UseItem", "E"),
+    ("IA_DriftLeft", "Gamepad_LeftShoulder"),
+    ("IA_DriftLeft", "Q"),
+    ("IA_DriftRight", "Gamepad_RightShoulder"),
+    ("IA_DriftRight", "E"),
 ]
 # (action, key) pairs from BINDINGS added to an existing IMC_Driving even though the action is not new:
 MOVED_BINDINGS = [
@@ -103,8 +103,6 @@ CONFIG_ACTIONS = {
     "throttle": "IA_Throttle",
     "brake": "IA_Brake",
     "steer": "IA_Steer",
-    "drift_left": "IA_DriftLeft",
-    "drift_right": "IA_DriftRight",
     "boost": "IA_Boost",
     "ability": "IA_Ability",
     "use_item": "IA_UseItem",

@@ -240,23 +240,24 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	const UCameraTuningData& ActiveTuning = *GetActiveTuning();
 	const ARaceVehicle* Vehicle = Cast<ARaceVehicle>(Owner);
 
-	// EXPERIMENT (ch.Input.TriggerDrift): when a boost pulls the car out of a drift, the camera
-	// catches up much faster for a moment and settles behind and above the car again at once.
+	// Brake trigger drift: when a boost pulls the car out of a drift, the camera catches up faster for a
+	// moment and eases back to its normal lag, so it settles behind and above the car again quickly.
 	float LagSpeedScale = 1.f;
 	if (Vehicle)
 	{
+		using CosmicHotshots::VehicleCVars::Resolve;
+		const float SnapTime = FMath::Max(Resolve(CosmicHotshots::VehicleCVars::ExpCameraSnapTime, ActiveTuning.DriftExitSnapTime), 0.f);
 		const int32 ExitCount = Vehicle->GetHoverMovement()->GetSimState().DriftBoost.DriftBoostExitCount;
 		if (ExitCount != LastDriftBoostExitCount)
 		{
 			LastDriftBoostExitCount = ExitCount;
-			DriftExitSnapRemaining = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapTime.GetValueOnGameThread(), 0.f);
+			DriftExitSnapRemaining = SnapTime;
 		}
 		if (DriftExitSnapRemaining > 0.f)
 		{
 			// The speed-up fades out over the snap time, so the camera eases back to its normal lag.
-			const float SnapTime = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapTime.GetValueOnGameThread(), UE_KINDA_SMALL_NUMBER);
-			const float Fade = FMath::Clamp(DriftExitSnapRemaining / SnapTime, 0.f, 1.f);
-			const float MaxScale = FMath::Max(CosmicHotshots::VehicleCVars::ExpCameraSnapLag.GetValueOnGameThread(), 1.f);
+			const float Fade = FMath::Clamp(DriftExitSnapRemaining / FMath::Max(SnapTime, UE_KINDA_SMALL_NUMBER), 0.f, 1.f);
+			const float MaxScale = FMath::Max(Resolve(CosmicHotshots::VehicleCVars::ExpCameraSnapLag, ActiveTuning.DriftExitSnapLagScale), 1.f);
 			LagSpeedScale = FMath::Lerp(1.f, MaxScale, Fade);
 			DriftExitSnapRemaining = FMath::Max(DriftExitSnapRemaining - DeltaTime, 0.f);
 		}

@@ -70,7 +70,7 @@ void ARacePlayerController::SetupInputComponent()
 	// Values are polled every frame in PlayerTick, so plain value bindings are enough.
 	const UInputAction* const Actions[] = {
 		DrivingInput->Throttle, DrivingInput->Brake, DrivingInput->Steer,
-		DrivingInput->DriftLeft, DrivingInput->DriftRight, DrivingInput->Boost, DrivingInput->Ability, DrivingInput->UseItem, DrivingInput->LookBack,
+		DrivingInput->Boost, DrivingInput->Ability, DrivingInput->UseItem, DrivingInput->LookBack,
 	};
 	for (const UInputAction* Action : Actions)
 	{
@@ -351,24 +351,16 @@ void ARacePlayerController::PlayerTick(float DeltaTime)
 	Input.Throttle = FMath::Clamp(GetAxisValue(DrivingInput->Throttle), 0.f, 1.f);
 	Input.Brake = FMath::Clamp(GetAxisValue(DrivingInput->Brake), 0.f, 1.f);
 	Input.Steer = FMath::Clamp(GetAxisValue(DrivingInput->Steer), -1.f, 1.f);
-	Input.bDriftLeft = GetButtonValue(DrivingInput->DriftLeft);
-	Input.bDriftRight = GetButtonValue(DrivingInput->DriftRight);
 
-	// EXPERIMENT (ch.Input.TriggerDrift): brake trigger = slow down / full brake / drift, see TriggerDriftInput.h.
-	const bool bTriggerDrift = FTriggerDriftInput::IsEnabled();
-	if (bTriggerDrift)
-	{
-		TriggerDrift.Update(Input.Brake, Input.Throttle, Input.Steer, GetWorld()->GetRealTimeSeconds(), Input.Brake, Input.bDriftLeft, Input.bDriftRight);
-		Input.bDriftStrong = TriggerDrift.IsStrongDrift();
-	}
-	else
-	{
-		TriggerDrift.Reset();
-	}
-	// The livelier drift of the same experiment, for this (human) car only: computer drivers keep the normal drift.
+	// Brake trigger drift: the brake input slows down, brakes or drifts (see TriggerDriftInput.h).
+	TriggerDrift.SetConfig(DrivingInput);
+	TriggerDrift.Update(Input.Brake, Input.Throttle, Input.Steer, GetWorld()->GetRealTimeSeconds(), Input.Brake, Input.bDriftLeft, Input.bDriftRight);
+	Input.bDriftStrong = TriggerDrift.IsStrongDrift();
+
+	// Its drift feel, for this (human) car. Computer drivers keep the classic drift until their own pass.
 	if (UHoverMovementComponent* Movement = Vehicle->GetHoverMovement())
 	{
-		Movement->SetExperimentalDriftFeel(bTriggerDrift);
+		Movement->SetTriggerDriftFeel(true);
 	}
 	Input.bBoost = GetButtonValue(DrivingInput->Boost);
 	Input.bUseAbility = GetButtonValue(DrivingInput->Ability);

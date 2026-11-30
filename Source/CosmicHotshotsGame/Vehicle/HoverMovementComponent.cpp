@@ -130,7 +130,7 @@ namespace
 		if (Mode == DriftBoostExitMode)
 		{
 			// Mode 10: accelerate, drift left with the stick into the drift, then boost while still
-			// drifting (the experimental drift feel pulls the car out of the drift; see SetExperimentalDriftFeel).
+			// drifting (the brake trigger drift feel pulls the car out of the drift; see SetTriggerDriftFeel).
 			constexpr double ExitSettleEnd = 1.0;
 			constexpr double ExitDriftStart = 4.0;
 			constexpr double ExitBoostStart = 4.4;
@@ -170,7 +170,7 @@ namespace
 		if (Mode == DriftSlideMode)
 		{
 			// Mode 11: drift left (the stick picks the side and slides the car left), stick centred, then the
-			// stick to the right while still drifting: the experimental drift feel slides the car to the right.
+			// stick to the right while still drifting: the brake trigger drift feel slides the car to the right.
 			constexpr double SlideSettleEnd = 1.0;
 			constexpr double SlideDriftStart = 4.0;
 			constexpr double SlideCentreStart = 4.15;
@@ -549,19 +549,21 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 	Params.OverslideGripMultiplier = Tuning->OverslideGripMultiplier;
 	Params.OverslideSteerMultiplier = Tuning->OverslideSteerMultiplier;
 
-	// EXPERIMENT (ch.Input.TriggerDrift): livelier drift for a human car that asked for it.
-	if (bExperimentalDriftFeel)
+	// Brake trigger drift feel (human drivers): its own drift values replace the classic ones above.
+	if (bTriggerDriftFeel)
 	{
-		Params.DriftGrip = VehicleCVars::ExpDriftGrip.GetValueOnGameThread();
-		Params.DriftYawMultiplier = VehicleCVars::ExpDriftYawMultiplier.GetValueOnGameThread();
-		Params.DriftMinTurn = FMath::Clamp(VehicleCVars::ExpDriftMinTurn.GetValueOnGameThread(), 0.f, 1.f);
-		Params.DriftStartYawKick = FMath::DegreesToRadians(VehicleCVars::ExpDriftStartKick.GetValueOnGameThread());
-		Params.DriftBoostExitAlign = FMath::Clamp(VehicleCVars::ExpBoostExitAlign.GetValueOnGameThread(), 0.f, 1.f);
-		Params.DriftStickSlide = FMath::Max(VehicleCVars::ExpDriftStickSlide.GetValueOnGameThread(), 0.f);
-		Params.DriftStrongYawScale = FMath::Max(VehicleCVars::ExpDriftStrongYaw.GetValueOnGameThread(), 1.f);
-		Params.DriftStrongSlideScale = FMath::Max(VehicleCVars::ExpDriftStrongSlide.GetValueOnGameThread(), 1.f);
-		Params.DriftStrongChargeScale = FMath::Max(VehicleCVars::ExpDriftStrongCharge.GetValueOnGameThread(), 1.f);
-		Params.DriftKeepSpeed = FMath::Clamp(VehicleCVars::ExpDriftKeepSpeed.GetValueOnGameThread(), 0.f, 1.f);	}
+		using VehicleCVars::Resolve;
+		Params.DriftGrip = Resolve(VehicleCVars::ExpDriftGrip, Tuning->TriggerDriftGrip);
+		Params.DriftYawMultiplier = Resolve(VehicleCVars::ExpDriftYawMultiplier, Tuning->TriggerDriftYawMultiplier);
+		Params.DriftMinTurn = FMath::Clamp(Resolve(VehicleCVars::ExpDriftMinTurn, Tuning->TriggerDriftMinTurn), 0.f, 1.f);
+		Params.DriftStartYawKick = FMath::DegreesToRadians(Resolve(VehicleCVars::ExpDriftStartKick, Tuning->DriftStartKick));
+		Params.DriftBoostExitAlign = FMath::Clamp(Resolve(VehicleCVars::ExpBoostExitAlign, Tuning->DriftBoostExitAlign), 0.f, 1.f);
+		Params.DriftStickSlide = FMath::Max(Resolve(VehicleCVars::ExpDriftStickSlide, Tuning->DriftStickSlide), 0.f);
+		Params.DriftStrongYawScale = FMath::Max(Resolve(VehicleCVars::ExpDriftStrongYaw, Tuning->StrongDriftYawScale), 1.f);
+		Params.DriftStrongSlideScale = FMath::Max(Resolve(VehicleCVars::ExpDriftStrongSlide, Tuning->StrongDriftSlideScale), 1.f);
+		Params.DriftStrongChargeScale = FMath::Max(Resolve(VehicleCVars::ExpDriftStrongCharge, Tuning->StrongDriftChargeScale), 1.f);
+		Params.DriftKeepSpeed = FMath::Clamp(Resolve(VehicleCVars::ExpDriftKeepSpeed, Tuning->DriftKeepSpeed), 0.f, 1.f);
+	}
 
 	Params.BodyHalfWidth = Tuning->BodySize.Y * 0.5f;
 	Params.ClosePassMinSpeed = Tuning->ClosePassMinSpeedKmh * KmhToCmPerSecond;

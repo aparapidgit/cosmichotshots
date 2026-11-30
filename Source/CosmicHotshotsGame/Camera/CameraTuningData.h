@@ -141,6 +141,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Speed FOV", meta = (ClampMin = "0.1"))
 	float BoostEffectInterpSpeed = 6.f;
 
+	/** Seconds the camera follows faster after a boost pulled the car out of a drift (brake trigger drift). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lag", meta = (ClampMin = "0.0"))
+	float DriftExitSnapTime = 0.6f;
+
+	/** How many times faster the camera catches up at the start of that snap; it eases back over DriftExitSnapTime. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lag", meta = (ClampMin = "1.0"))
+	float DriftExitSnapLagScale = 2.5f;
+
 	// --------------------------------------------------------- Speed lines
 
 	/**

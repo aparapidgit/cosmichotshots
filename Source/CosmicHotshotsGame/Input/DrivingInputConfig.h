@@ -35,14 +35,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
 	TObjectPtr<UInputAction> Steer;
 
-	/** Hold to drift left. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
-	TObjectPtr<UInputAction> DriftLeft;
-
-	/** Hold to drift right. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
-	TObjectPtr<UInputAction> DriftRight;
-
 	/** Hold to boost. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
 	TObjectPtr<UInputAction> Boost;
@@ -65,4 +57,28 @@ public:
 	/** Hold to look behind the car. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
 	TObjectPtr<UInputAction> LookBack;
+
+	// ------------------------------------------------- Brake trigger drift
+	// The brake trigger (L2 / S) also drifts (see Player/TriggerDriftInput.h): with the throttle held a
+	// press drifts to the stick's side; without throttle one press slows down, two quick presses brake.
+
+	/** Seconds between the start of two brake presses (without throttle) that still count as a double press = full brake. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.05"))
+	float DoubleTapTime = 0.3f;
+
+	/** Share of the full brake (0..1) that one press without throttle gives (gentle slowing down). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SlowBrakeShare = 0.35f;
+
+	/** Throttle (0..1) held when the brake trigger is pressed that makes the press a drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DriftThrottleThreshold = 0.5f;
+
+	/** How far (0..1) the stick must point to one side to pick a drift's side. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DriftSteerThreshold = 0.35f;
+
+	/** Seconds after letting go of a drift in which a new press (with throttle) brings it back as a strong drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "0.0"))
+	float StrongDriftWindow = 0.5f;
 };
