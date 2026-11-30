@@ -50,4 +50,11 @@ public:
 	/** Active ability of this character (fired with the ability button for one Energy Core segment). Empty = none designed yet. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Active ability")
 	TObjectPtr<const UActiveAbilityDefinition> ActiveAbility;
+
+	/**
+	 * Boost a tight overtake gives this character, as a multiple of the shared amount (TightOvertakeBoost of
+	 * the vehicle tuning). Meant for characters whose ability is about overtaking; 1 for everybody for now.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race Bonuses", meta = (ClampMin = "0.0"))
+	float TightOvertakeBoostMultiplier = 1.f;
 };

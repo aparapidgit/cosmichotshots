@@ -3,6 +3,7 @@
 #include "CosmicHotshotsGame.h"
 #include "Chaos/Framework/PhysicsProxyBase.h"
 #include "Chaos/ParticleHandle.h"
+#include "Character/CharacterDefinition.h"
 #include "Components/PrimitiveComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -392,6 +393,48 @@ void UHoverMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	RegisteredParticle = nullptr;
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void UHoverMovementComponent::StepRaceRewards(float SimTime)
+{
+	URaceTrackerComponent* Tracker = RaceTracker.Get();
+	if (!Tracker || !Tuning)
+	{
+		return;
+	}
+	if (RaceRacerId == INDEX_NONE)
+	{
+		RaceRacerId = Tracker->FindRacerId(Cast<ARaceVehicle>(GetOwner()));
+		if (RaceRacerId == INDEX_NONE)
+		{
+			return;
+		}
+	}
+
+	// Tight overtake: this car passed another one side by side. Every overtake event is seen exactly once
+	// (GetViewForStep), and the race already applies its per-pair cooldown and confirm time.
+	const FRaceStepView& Race = Tracker->GetViewForStep(SimTime);
+	for (const FRaceEvent& Event : Race.Events)
+	{
+		if (Event.Type != ERaceEventType::Overtake || Event.Racer != RaceRacerId
+			|| Event.Closeness.LateralDistance > Tuning->TightOvertakeMaxLateral)
+		{
+			continue;
+		}
+
+		const float Multiplier = Character ? Character->TightOvertakeBoostMultiplier : 1.f;
+		const float Gain = Tuning->TightOvertakeBoost * Multiplier;
+		FDriftBoostState& DriftBoost = SimState.DriftBoost;
+		const float Before = DriftBoost.BoostCharge;
+		DriftBoost.BoostCharge = FMath::Min(DriftBoost.BoostCharge + Gain, FDriftBoostState::MaxBoostCharge);
+		++DriftBoost.TightOvertakeCount;
+
+#if !UE_BUILD_SHIPPING
+		UE_LOG(LogCosmicVehicle, Log, TEXT("TIGHT_OVERTAKE %s passed %s t=%.4f lateral=%.1f boost %.3f -> %.3f (x%.2f)"),
+			*GetNameSafe(GetOwner()), *GetNameSafe(Tracker->GetRacerVehicle(Event.Other)), Race.RaceTime,
+			Event.Closeness.LateralDistance, Before, DriftBoost.BoostCharge, Multiplier);
+#endif
+	}
 }
 
 FVehicleImpactParams UHoverMovementComponent::BuildImpactParams() const
@@ -828,6 +871,12 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 	if (Passive)
 	{
 		Passive->StepPassive(DeltaTime, SimTime, SimState, ImpactCounter);
+	}
+
+	// Rewards from the race (previous step): a tight overtake fills the boost meter.
+	if (!bRaceLocked)
+	{
+		StepRaceRewards(SimTime);
 	}
 
 	// Hits from the previous step first, so the hover step below already drives the bounced car.

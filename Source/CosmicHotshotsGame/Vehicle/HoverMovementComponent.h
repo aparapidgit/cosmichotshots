@@ -54,6 +54,9 @@ public:
 	 */
 	void SetTriggerDriftFeel(bool bEnabled) { bTriggerDriftFeel = bEnabled; }
 
+	/** The driver's character, for its race bonuses (tight overtake boost). Optional. */
+	void SetCharacter(const class UCharacterDefinition* InCharacter) { Character = InCharacter; }
+
 	/** The modifier stack to advance and the passive to run at the start of every physics step. Both optional. */
 	void SetModifierComponents(UVehicleModifierComponent* InModifiers, UVehiclePassiveComponent* InPassive);
 
@@ -201,6 +204,18 @@ private:
 	/** The race tracker, for the start lock. Null in levels without a race. */
 	TWeakObjectPtr<class URaceTrackerComponent> RaceTracker;
 	bool bRaceTrackerSearched = false;
+
+	/**
+	 * Race rewards for this car from the previous physics step's race events (tight overtake boost).
+	 * Called from the physics step, so every frame rate gets the same rewards.
+	 */
+	void StepRaceRewards(float SimTime);
+
+	/** This car's driver id in the race tracker (found on the first race step). */
+	int32 RaceRacerId = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const class UCharacterDefinition> Character;
 	/** This physics step is before the start of the race: no input is used. */
 	bool bRaceLocked = false;
 

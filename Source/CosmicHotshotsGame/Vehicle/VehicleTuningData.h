@@ -354,6 +354,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Brake Trigger Drift", meta = (ClampMin = "1.0"))
 	float StrongDriftChargeScale = 1.5f;
 
+	// ------------------------------------------------------- Tight overtake
+	// A tight overtake (side by side, confirmed by the race) fills the boost meter by a medium amount:
+	// more than a close pass, less than a shortcut (risky driving, see CLAUDE.md).
+
+	/** Boost meter gained by a tight overtake (the meter goes from 0 to 1). Times the character's TightOvertakeBoostMultiplier. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tight Overtake", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TightOvertakeBoost = 0.12f;
+
+	/** An overtake counts as tight when the two cars were at most this far apart sideways (cm) as they drew level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tight Overtake", meta = (ClampMin = "0.0"))
+	float TightOvertakeMaxLateral = 400.f;
+
 	// ---------------------------------------------------------- Close pass
 	// Driving fast right next to a wall or obstacle (without touching it) fills the boost meter.
 	// Closer = faster. Touching or hitting the wall stops it for a moment, so scraping pays nothing.

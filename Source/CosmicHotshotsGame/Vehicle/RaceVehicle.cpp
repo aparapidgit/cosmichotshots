@@ -139,6 +139,7 @@ void ARaceVehicle::ApplyCharacter()
 	HoverMovement->SetModifierComponents(Modifiers, Passive);
 	HoverMovement->SetZoneComponent(Zones);
 	HoverMovement->SetAbilityComponent(Ability);
+	HoverMovement->SetCharacter(ActiveCharacter);
 	Ability->SetDefinition(ActiveCharacter ? ActiveCharacter->ActiveAbility.Get() : nullptr);
 	Passive->SetDefinition(ActiveCharacter ? ActiveCharacter->PassiveDefinition.Get() : nullptr);
 	Impact->Initialize(HoverMovement);

@@ -53,6 +53,8 @@ Sulgwen's bonus for consecutive overtakes is a separate passive: it triggers aut
 
 Tight overtakes and shortcuts need race events (overtake detection, track sections) and are not part of the first prototype.
 
+**Tight overtake (built, developer decision):** every driver (human or computer) who overtakes another car side by side (at most `TightOvertakeMaxLateral`, 4 m apart sideways as they drew level) gets `TightOvertakeBoost` (0.12 of the meter, a medium amount). It is applied in the car's own physics step from the race events of the previous step (`UHoverMovementComponent::StepRaceRewards`), so it is the same at every frame rate; the race's confirm time and per-pair cooldown stop jitter from paying twice. `UCharacterDefinition::TightOvertakeBoostMultiplier` can give characters built around overtaking more; it is 1 for every character for now (developer decision: no bonus for Freya or Sulgwen yet). Log line: `TIGHT_OVERTAKE`. Shortcuts are still to come.
+
 ### Energy Core: boost and active abilities (developer decisions)
 All characters use the same reservoir of boost fluid (the Energy Core, shown as the boost meter) for both the boost and the active ability. The reservoir is divided into segments (currently three equal segments).
 
