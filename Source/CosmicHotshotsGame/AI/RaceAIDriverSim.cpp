@@ -141,8 +141,9 @@ namespace
 	constexpr float DriftTightnessMargin = 1.4f;
 	/** This close (degrees) to the car's critical angle the drift button is let go. */
 	constexpr float DriftCriticalMargin = 3.f;
-	/** Share of the stick slide's outward push the driver counts on to drift gentler corners (brake trigger drift). */
-	constexpr float DriftSlideReliefShare = 0.5f;
+	/** Share of the stick slide's outward push the driver counts on to drift gentler corners (brake trigger drift).
+	 * 0: at 0.5 Hard crashed in the corners of Track_Corners (the push also throws the car at the outside wall). */
+	constexpr float DriftSlideReliefShare = 0.f;
 
 	// Mistakes: one roll per stretch of track of this length (cm), keyed by driver seed, lap and stretch.
 	constexpr float MistakeStretchLength = 20000.f;

@@ -51,6 +51,7 @@
 # Slot7 drift chain (one counted drift, then a wall hit resets it; -Seconds 45 -LogInterval 1):
 #   "ch.Test.ScriptedInput 8,ch.Test.PlayerCharacter 8"
 # Computer drivers (ARaceAIController; difficulty 0 Easy, 1 Normal, 2 Hard; ch.AI.RubberBanding 0 switches rubber banding off):
+#   Hard on the corner track (the AI drifts there; check every AI drift change here): -Map "/Game/Maps/Track_Corners" -Seconds 230 -LogInterval 60 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.AI.RubberBanding 0"
 #   Full grid, 3 laps:   -Seconds 200 -LogInterval 20 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 1"
 #   Compare difficulties: -Seconds 80 -LogInterval 10 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 1,ch.Race.AIDifficulty 2,ch.AI.RubberBanding 0"
 #   Log lines of the computer drivers: AI_DRIVER (each driver's personality, drawn from its seed), AI_LAP (per driver and lap:
