@@ -193,6 +193,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0", ClampMax = "1.0"))
 	float OvertakeBoostCharge = 0.2f;
 
+	// Recovery: a stuck driver is put back on the track (behind where it got stuck, so it gains nothing)
+
+	/** Seconds without RecoveryProgressDistance of progress along the track that count as stuck. 0 = never put back for that. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "0.0"))
+	float RecoveryNoProgressTime = 6.f;
+
+	/** Progress along the track (cm) that counts as still going on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "100.0"))
+	float RecoveryProgressDistance = 1000.f;
+
+	/** Seconds off the track (past its edge or fallen below it) or upside down before the car is put back. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "0.1"))
+	float RecoveryOffTrackTime = 2.f;
+
+	/** The car comes back this far (cm) behind the last place where it was making progress. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "0.0"))
+	float RecoveryBackDistance = 500.f;
+
+	/** Speed the car comes back with, in km/h. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "0.0"))
+	float RecoverySpeedKmh = 40.f;
+
 	// Mistakes (small, seeded per driver, lap and stretch of track: the same race always has the same ones)
 
 	/** Chance of a small mistake on each stretch of track (about 200 m). 0 = never. */

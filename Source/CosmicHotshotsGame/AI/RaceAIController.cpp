@@ -30,6 +30,13 @@ namespace
 	/** A computer driver that gets the start right presses the throttle this far into the start boost window (share of it before GO). */
 	constexpr float AIStartPressShare = 0.5f;
 
+	/** Test helper ch.Test.StrandAIAt: how far past the track edge (cm) the driver is thrown. */
+	constexpr float StrandSideDistance = 3000.f;
+
+	TAutoConsoleVariable<float> CVarStrandAt(
+		TEXT("ch.Test.StrandAIAt"), 0.f,
+		TEXT("Test helper: at this simulation time (s) the computer driver with racer id 1 is thrown far off the track once (it must be put back). 0 = off."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarRubberBanding(
 		TEXT("ch.AI.RubberBanding"), 1,
 		TEXT("0 = switch off AI rubber banding (the catch-up bonus and the slow-down for computer drivers)."), ECVF_Cheat);
@@ -123,6 +130,13 @@ void ARaceAIController::Configure(const UAIDifficultyData* InDifficulty, int32 I
 	Personality.MistakeSeed = static_cast<int32>(Stream.GetUnsignedInt());
 	Personality.Aggression = Stream.FRand();
 	Personality.StartDraw = Stream.FRand();
+}
+
+TOptional<FVehicleRespawn> ARaceAIController::TakeRespawn()
+{
+	TOptional<FVehicleRespawn> Out = PendingRespawn;
+	PendingRespawn.Reset();
+	return Out;
 }
 
 TOptional<bool> ARaceAIController::GetStartThrottle(float TimeToStart, float StartBoostWindow)
@@ -512,6 +526,44 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 
 	const FVehicleInputState Out = FRaceAIDriverSim::Step(*Track, BuildParams(Context), Input, DriverState);
 
+	// Stuck and backing off did not help (or off the track): put the car back on the track.
+	const UAIDifficultyData* Data = GetDifficulty();
+	FRaceAIRecoveryParams RecoveryParams;
+	RecoveryParams.NoProgressTime = Data->RecoveryNoProgressTime > 0.f ? Data->RecoveryNoProgressTime : TNumericLimits<float>::Max();
+	RecoveryParams.ProgressDistance = Data->RecoveryProgressDistance;
+	RecoveryParams.OffTrackTime = Data->RecoveryOffTrackTime;
+	RecoveryParams.BackDistance = Data->RecoveryBackDistance;
+	RecoveryParams.Speed = Data->RecoverySpeedKmh * AIKmhToCmPerSecond;
+	PendingRespawn = Recovery.Step(*Track, RecoveryParams, Context.Location, Context.Rotation, DriverState.TrackDistance, DriverState.LateralOffset,
+		Track->GetHalfWidth(), OtherCars, Context.DeltaTime);
+#if !UE_BUILD_SHIPPING
+	// Test helper: throw the driver with racer id 1 far off the track once, to check that it is put back.
+	const float StrandAt = CVarStrandAt.GetValueOnAnyThread();
+	if (!PendingRespawn.IsSet() && StrandAt > 0.f && !bStranded && RacerId == 1 && Context.ElapsedSimTime >= StrandAt)
+	{
+		bStranded = true;
+		const FTrackFrame Frame = Track->GetFrameAtDistance(DriverState.TrackDistance);
+		FVehicleRespawn Strand;
+		Strand.Location = Context.Location + Frame.Right * (Track->GetHalfWidth() + StrandSideDistance);
+		Strand.Rotation = Context.Rotation;
+		TOptional<FVehicleRespawn> StrandMove(Strand);
+		PendingRespawn = StrandMove;
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_STRAND %s t=%.3f dist=%.0f"), *VehicleName, Context.ElapsedSimTime, DriverState.TrackDistance);
+		return Out;
+	}
+#endif
+	if (PendingRespawn.IsSet())
+	{
+		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown") };
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_RESPAWN %s t=%.3f reason=%s from=%.0f to=%.0f lateral=%.0f"),
+			*VehicleName, Context.ElapsedSimTime, ReasonNames[static_cast<int32>(Recovery.LastReason)], DriverState.TrackDistance,
+			Recovery.LastRespawnDistance, Track->Project(PendingRespawn->Location).LateralOffset);
+		DriverState.TrackDistance = Recovery.LastRespawnDistance;
+		DriverState.StuckTime = 0.f;
+		DriverState.ReverseTimeRemaining = 0.f;
+		++LapStats.Respawns;
+	}
+
 #if !UE_BUILD_SHIPPING
 	const float LogInterval = CVarAILog.GetValueOnAnyThread();
 	if (LogInterval > 0.f && Context.ElapsedSimTime >= NextStepLogTime)
@@ -602,9 +654,9 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	const int32 Lap = Race.Racers[RacerId].LapsCompleted;
 	if (StatsLap != INDEX_NONE && Lap != StatsLap)
 	{
-		UE_LOG(LogCosmicRace, Log, TEXT("AI_LAP %s t=%.4f lap=%d boost=%.2fs boosts=%d drift=%.2fs closePass=%.2fs touches=%d mistakes=%d overslides=%d lineError=%.0f max=%.0f"),
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_LAP %s t=%.4f lap=%d boost=%.2fs boosts=%d drift=%.2fs closePass=%.2fs touches=%d mistakes=%d overslides=%d respawns=%d lineError=%.0f max=%.0f"),
 			*VehicleName, Race.RaceTime, Lap, LapStats.BoostSeconds, LapStats.Boosts, LapStats.DriftSeconds, LapStats.ClosePassSeconds, LapStats.Touches, LapStats.Mistakes,
-			LapStats.Overslides, LapStats.LineErrorSum / FMath::Max(LapStats.Seconds, UE_SMALL_NUMBER), LapStats.MaxLineError);
+			LapStats.Overslides, LapStats.Respawns, LapStats.LineErrorSum / FMath::Max(LapStats.Seconds, UE_SMALL_NUMBER), LapStats.MaxLineError);
 		LapStats = FLapStats();
 	}
 

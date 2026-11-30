@@ -30,6 +30,14 @@ struct FVehicleStepInputContext
 	FVehicleModifierStack* Modifiers = nullptr;
 };
 
+/** A new place for the car, asked for by its step driver (a stuck computer driver put back on the track). */
+struct FVehicleRespawn
+{
+	FVector Location = FVector::ZeroVector;
+	FQuat Rotation = FQuat::Identity;
+	FVector Velocity = FVector::ZeroVector;
+};
+
 class IVehicleStepInputSource
 {
 public:
@@ -50,4 +58,7 @@ public:
 	 * Unset = this driver does not drive the start (the human's input is used).
 	 */
 	virtual TOptional<bool> GetStartThrottle(float TimeToStart, float StartBoostWindow) { return {}; }
+
+	/** Asked right after GetStepInput: a new place for the car in this step (the vehicle moves it there), once. */
+	virtual TOptional<FVehicleRespawn> TakeRespawn() { return {}; }
 };

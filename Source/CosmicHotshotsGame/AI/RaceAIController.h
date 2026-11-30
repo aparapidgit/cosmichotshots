@@ -13,6 +13,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/RaceAIDriverSim.h"
+#include "AI/RaceAIRecovery.h"
 #include "GameFramework/Controller.h"
 #include "Vehicle/VehicleStepInput.h"
 #include "RaceAIController.generated.h"
@@ -48,6 +49,7 @@ public:
 	virtual bool WantsControl(const FVehicleStepInputContext& Context) override;
 	virtual FVehicleInputState GetStepInput(const FVehicleStepInputContext& Context) override;
 	virtual TOptional<bool> GetStartThrottle(float TimeToStart, float StartBoostWindow) override;
+	virtual TOptional<FVehicleRespawn> TakeRespawn() override;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PostInitializeComponents() override;
@@ -93,6 +95,11 @@ private:
 
 	/** Owned by the physics step. */
 	FRaceAIDriverState DriverState;
+	/** Puts the car back on the track when it is stuck; the new place waits here until the vehicle takes it. */
+	FRaceAIRecovery Recovery;
+	TOptional<FVehicleRespawn> PendingRespawn;
+	/** Test helper ch.Test.StrandAIAt already threw this driver off the track. */
+	bool bStranded = false;
 	TArray<FRaceAIOtherCar> OtherCars;
 	/** Item boxes along the track, found once when the driver takes the car. */
 	TArray<FRaceAIBoxSpot> BoxSpots;
@@ -123,6 +130,8 @@ private:
 		int32 Mistakes = 0;
 		/** Drifts that went past the critical slide angle (loss of control). */
 		int32 Overslides = 0;
+		/** Times the car was put back on the track (stuck). */
+		int32 Respawns = 0;
 		/** Largest distance (cm) between the car and the line it was steering for. */
 		float MaxLineError = 0.f;
 		float LineErrorSum = 0.f;

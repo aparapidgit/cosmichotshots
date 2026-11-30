@@ -965,6 +965,16 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 		if (bStepDriver)
 		{
 			StepInput = StepInputSource->GetStepInput(InputContext);
+			// A stuck computer driver asks to be put back on the track (same move as a Warp Gate).
+			if (const TOptional<FVehicleRespawn> Respawn = StepInputSource->TakeRespawn())
+			{
+				Body->SetX(Respawn->Location);
+				Body->SetR(Respawn->Rotation);
+				Body->SetV(Respawn->Velocity);
+				Body->SetW(FVector::ZeroVector);
+				SimState.DriftBoost.bDrifting = false;
+				SimState.DriftBoost.DriftDirection = 0.f;
+			}
 		}
 	}
 	if (bStepDriver)

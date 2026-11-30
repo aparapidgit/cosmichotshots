@@ -76,6 +76,8 @@
 #   "ch.Race.ItemBoxes 0" removes the boxes. Loot table check: -ExecOnly "ch.Item.PrintLoot 8"
 # Race flow (countdown, race end timer, character select -> race -> results):
 #   Countdown:        -Countdown 3 -Seconds 8 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.AIOpponents 3"   (nobody moves before t=3)
+#   Stuck computer driver put back (racer id 1 thrown off the track at 20 s: AI_STRAND, then AI_RESPAWN reason=offTrack about 2 s later):
+#                     -Seconds 80 -LogInterval 10 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StrandAIAt 20"
 #   Start boost (START_BOOST lines: player perfect at 0.2, early at 0.6, late at -1; computer drivers by chance):
 #                     -Countdown 3 -Seconds 6 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StartThrottleBefore 0.2"
 #   Whole flow:     -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Test.AutoSelectCharacter 4"

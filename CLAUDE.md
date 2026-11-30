@@ -335,8 +335,9 @@ Singleplayer only.
 1. `ARaceVehicle` does not know if a human or an AI drives it. Control comes through a small input struct (throttle, brake, steer, drift, boost, use item). PlayerController and AIController write into it.
 2. Replication-ready: use GameMode / GameState / PlayerState properly; race state (laps, checkpoints, positions) lives in GameState/PlayerState. Do NOT implement networking now.
 3. Race logic: spline checkpoints, lap counting, live ranking, results.
-4. AI: follows a track spline racing line with lateral offsets, rubber banding, simple avoidance; difficulty is data-driven. Uses the same vehicle physics and character stats as players.
-5. Performance target: 60 FPS on mid-range PC. Avoid heavy Tick work; support reduced rendering in split-screen.
+4. AI recovery (built): a computer driver with no progress along the track for `RecoveryNoProgressTime` (6 s, backing off did not free it), or off the track / upside down for `RecoveryOffTrackTime` (2 s), is put back on the track `RecoveryBackDistance` (5 m) behind the last place where it was making progress (never further on), in a lane without another car (else it waits), aligned with the track at `RecoverySpeedKmh` (40). Values in `UAIDifficultyData` "Recovery"; code `AI/RaceAIRecovery.*`, the move happens in the car's physics step (`IVehicleStepInputSource::TakeRespawn`). Log `AI_RESPAWN`, `respawns=` in `AI_LAP`; test helper `ch.Test.StrandAIAt`. No ghosting yet: a car put back can still be hit. Human drivers have no reset yet.
+5. AI: follows a track spline racing line with lateral offsets, rubber banding, simple avoidance; difficulty is data-driven. Uses the same vehicle physics and character stats as players.
+6. Performance target: 60 FPS on mid-range PC. Avoid heavy Tick work; support reduced rendering in split-screen.
 
 ## Code conventions
 - Unreal coding standard (A/U/F/E prefixes, PascalCase, `b` for bools).
