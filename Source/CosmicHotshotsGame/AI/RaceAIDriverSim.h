@@ -110,6 +110,8 @@ struct FRaceAIDriverParams
 	float DriftMinSpeed = 2200.f;
 	float DriftMinCornerTime = 1.2f;
 	float DriftMaxSlipAngle = 22.f;
+	/** A drift starts only where the corner needs this much more turn than a drift's minimum turn rate. */
+	float DriftTightnessMargin = 1.4f;
 	/** The car's own limit (degrees): a drift past it becomes an uncontrolled slide. */
 	float DriftCriticalSlipAngle = 30.f;
 	bool bUseBoost = true;

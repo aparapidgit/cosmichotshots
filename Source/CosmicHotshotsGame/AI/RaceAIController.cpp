@@ -35,13 +35,17 @@ namespace
 		TEXT("ch.AI.ZoneAwareness"), 1,
 		TEXT("0 = computer drivers drive as if track zones did not exist (to compare; the zones still affect them)."), ECVF_Cheat);
 
-	TAutoConsoleVariable<int32> CVarSlipstreamSeek(
-		TEXT("ch.AI.SlipstreamSeek"), 1,
-		TEXT("0 = computer drivers never tuck in behind a car for its slipstream (to compare; the slipstream still works)."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarSlipstreamSeek(
+		TEXT("ch.AI.SlipstreamSeek"), -1.f,
+		TEXT("Override every computer driver's SlipstreamSeek (0..1, 0 = never tucks in behind a car). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<int32> CVarClassicDrift(
 		TEXT("ch.AI.ClassicDrift"), 0,
 		TEXT("Test helper: 1 = computer drivers keep the classic drift instead of the brake trigger drift feel of human drivers (to compare). Read when a driver takes a car."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftTightness(
+		TEXT("ch.AI.DriftTightness"), -1.f,
+		TEXT("Override every computer driver's DriftTightnessMargin (>= 1). Below 1 = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarDriftMinCurvature(
 		TEXT("ch.AI.DriftMinCurvature"), -1.f,
@@ -308,9 +312,10 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 		Params.DriftMinCurvature = CVarDriftMinCurvature.GetValueOnAnyThread();
 	}
 #endif
+	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= 1.f ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
 	Params.bUseStrongDrift = Data->bUseStrongDrift;
 	Params.StrongDriftMinCornerTime = Data->StrongDriftMinCornerTime;
-	Params.SlipstreamSeek = CVarSlipstreamSeek.GetValueOnAnyThread() != 0 ? Data->SlipstreamSeek : 0.f;
+	Params.SlipstreamSeek = CVarSlipstreamSeek.GetValueOnAnyThread() >= 0.f ? FMath::Min(CVarSlipstreamSeek.GetValueOnAnyThread(), 1.f) : Data->SlipstreamSeek;
 	Params.SlipstreamSeekRange = Data->SlipstreamSeekRange;
 	Params.DriftMaxSlipAngle = Data->DriftMaxSlipAngle;
 	Params.DriftMinCornerTime = Data->DriftMinCornerTime;

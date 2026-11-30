@@ -113,6 +113,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "5.0", ClampMax = "90.0"))
 	float DriftMaxSlipAngle = 22.f;
 
+	/**
+	 * A drift starts only where the corner needs this much more turn than the drift's own minimum turn
+	 * (a drifting car always turns at least that fast; in a gentler corner it would spiral into the
+	 * inside wall). Lower = drifts more corners, with less margin.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "1.0"))
+	float DriftTightnessMargin = 1.4f;
+
 	/** Uses the strong drift (turns faster, slides harder, fills the meter faster) in long corners. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))
 	bool bUseStrongDrift = false;

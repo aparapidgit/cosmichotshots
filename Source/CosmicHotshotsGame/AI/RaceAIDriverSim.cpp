@@ -137,8 +137,6 @@ namespace
 	constexpr float DriftKeepCurvatureShare = 0.75f;
 	/** Degrees of slide past the driver's limit that push the steering fully against the drift. */
 	constexpr float DriftSlipCorrectionBand = 5.f;
-	/** A drift starts only where the corner needs this much more turn than a drift's minimum turn rate. */
-	constexpr float DriftTightnessMargin = 1.4f;
 	/** This close (degrees) to the car's critical angle the drift button is let go. */
 	constexpr float DriftCriticalMargin = 3.f;
 	/** Share of the stick slide's outward push the driver counts on to drift gentler corners (brake trigger drift).
@@ -453,7 +451,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	State.Mode = Speed > HazardSpeed ? ERaceAIDriverMode::Braking : ERaceAIDriverMode::Driving;
 
 	// --- Slipstream: on a gentle stretch, tuck in behind the nearest car ahead to ride its wake. Off in every
-	// difficulty for now: without a plan to pull out and pass, it only made the cars queue up behind each other.
+	// difficulty: tucking in (even with a pull-out-and-pass once the wake was built) made the drivers queue up and
+	// overtake far less. Using a wake well needs a rework of overtaking and defending first.
 	State.bSeekingSlipstream = false;
 	if (Params.SlipstreamSeek > 0.f && Params.SlipstreamSeekRange > 0.f)
 	{
@@ -715,14 +714,16 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// Only part of it: the driver keeps the rest as a margin, steering fully against a drift is no way to drive it.
 		const float SlideYawRelief = DriftSlideReliefShare * Params.DriftStickSlide / FMath::Max(Speed, MinCourseSpeed);
 		const float DriftMinYawRate = FMath::Max(Params.DriftMinTurn * Params.DriftYawMultiplier * Params.GetYawRateAtSpeed(ForwardSpeed) - SlideYawRelief, 0.f);
-		const bool bTightEnough = Speed * FMath::Abs(DriftCurvature) >= DriftMinYawRate * DriftTightnessMargin;
+		const bool bTightEnough = Speed * FMath::Abs(DriftCurvature) >= DriftMinYawRate * Params.DriftTightnessMargin;
 		// A drift settles at a slide angle of about (turn rate / drift grip). Where that is more than the driver
 		// dares, the corner is too fast for a drift: the car would slide into the outside wall.
 		const float SettledSlip = FMath::RadiansToDegrees(Speed * FMath::Abs(DriftCurvature) / FMath::Max(Params.DriftGrip, UE_KINDA_SMALL_NUMBER));
 		const bool bSlowEnough = SettledSlip <= Params.DriftMaxSlipAngle;
 		// With the stick slide, steering against a drift that slides too far also pushes the car towards the
 		// outside wall: let go of the drift instead.
-		const bool bSlideTooFarForSlide = Params.DriftStickSlide > 0.f && FMath::Abs(SlipAngle) > Params.DriftMaxSlipAngle;
+		// The start kick makes a drift overshoot its settled angle for a moment: up to one correction band past the
+		// driver's limit it steers against the slide (below), only beyond that it lets go.
+		const bool bSlideTooFarForSlide = Params.DriftStickSlide > 0.f && FMath::Abs(SlipAngle) > Params.DriftMaxSlipAngle + DriftSlipCorrectionBand;
 		if (State.DriftHeld == 0.f)
 		{
 			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide)
