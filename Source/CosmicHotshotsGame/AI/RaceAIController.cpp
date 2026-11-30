@@ -35,6 +35,18 @@ namespace
 		TEXT("ch.AI.ZoneAwareness"), 1,
 		TEXT("0 = computer drivers drive as if track zones did not exist (to compare; the zones still affect them)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarSlipstreamSeek(
+		TEXT("ch.AI.SlipstreamSeek"), 1,
+		TEXT("0 = computer drivers never tuck in behind a car for its slipstream (to compare; the slipstream still works)."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarClassicDrift(
+		TEXT("ch.AI.ClassicDrift"), 0,
+		TEXT("Test helper: 1 = computer drivers keep the classic drift instead of the brake trigger drift feel of human drivers (to compare). Read when a driver takes a car."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftMinCurvature(
+		TEXT("ch.AI.DriftMinCurvature"), -1.f,
+		TEXT("Test helper: >= 0 makes every computer driver drift corners at least this curved (1/cm), whatever its difficulty. Negative = the difficulty's own value."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarDebugAI(
 		TEXT("ch.Debug.AI"), 0,
 		TEXT("1 = draw every computer driver's aim point, target speed, state and rubber-band factor."), ECVF_Cheat);
@@ -178,6 +190,8 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 			}
 		}
 		Vehicle->GetHoverMovement()->SetStepInputSource(this);
+		// The same drift as human drivers (brake trigger drift feel): computer drivers use the same physics.
+		Vehicle->GetHoverMovement()->SetTriggerDriftFeel(CVarClassicDrift.GetValueOnGameThread() == 0);
 	}
 }
 
@@ -253,10 +267,13 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 			Params.BoostTopSpeed = Tuning->BoostMaxSpeedKmh * AIKmhToCmPerSecond;
 			Params.DriftCriticalSlipAngle = Tuning->DriftCriticalSlipAngle;
 			Params.BodyHalfWidth = Tuning->BodySize.Y * 0.5f;
-			// Through the same dev overrides as the car's physics, so the driver plans with what the car really does.
-			Params.DriftMinTurn = CosmicHotshots::VehicleCVars::Resolve(CosmicHotshots::VehicleCVars::DriftMinTurn, Tuning->DriftMinTurn);
-			Params.DriftYawMultiplier = Tuning->DriftYawMultiplier;
-			Params.DriftGrip = CosmicHotshots::VehicleCVars::Resolve(CosmicHotshots::VehicleCVars::DriftGrip, Tuning->DriftGrip) * Vehicle->GetStats()->GetModifiers().Grip;
+			// The drift values the car's physics really uses (dev overrides included), so the driver plans with them.
+			const UHoverMovementComponent::FDriftModel Drift = Vehicle->GetHoverMovement()->GetDriftModel();
+			Params.DriftMinTurn = Drift.MinTurn;
+			Params.DriftYawMultiplier = Drift.YawMultiplier;
+			Params.DriftGrip = Drift.Grip * Vehicle->GetStats()->GetModifiers().Grip;
+			Params.StrongDriftYawScale = Drift.StrongYawScale;
+			Params.DriftStickSlide = Drift.StickSlide;
 
 			// Steering: the sim looks up the full-lock turn rate at any speed, like the car's own physics.
 			Params.FullYawRate = FMath::DegreesToRadians(Tuning->MaxYawRate) * Vehicle->GetStats()->GetModifiers().Steering;
@@ -283,6 +300,18 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.SteeringSpeed = Data->SteeringSpeed;
 	Params.bUseDrift = Data->bUseDrift;
 	Params.DriftMinCurvature = Data->DriftMinCurvature;
+#if !UE_BUILD_SHIPPING
+	// Test helper: drift corners gentler than the difficulty allows (the test track has no tight ones).
+	if (CVarDriftMinCurvature.GetValueOnAnyThread() >= 0.f)
+	{
+		Params.bUseDrift = true;
+		Params.DriftMinCurvature = CVarDriftMinCurvature.GetValueOnAnyThread();
+	}
+#endif
+	Params.bUseStrongDrift = Data->bUseStrongDrift;
+	Params.StrongDriftMinCornerTime = Data->StrongDriftMinCornerTime;
+	Params.SlipstreamSeek = CVarSlipstreamSeek.GetValueOnAnyThread() != 0 ? Data->SlipstreamSeek : 0.f;
+	Params.SlipstreamSeekRange = Data->SlipstreamSeekRange;
 	Params.DriftMaxSlipAngle = Data->DriftMaxSlipAngle;
 	Params.DriftMinCornerTime = Data->DriftMinCornerTime;
 	Params.BoostMaxCurvature = Data->BoostMaxCurvature;

@@ -113,6 +113,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "5.0", ClampMax = "90.0"))
 	float DriftMaxSlipAngle = 22.f;
 
+	/** Uses the strong drift (turns faster, slides harder, fills the meter faster) in long corners. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))
+	bool bUseStrongDrift = false;
+
+	/** A drift turns strong only where the corner lasts at least this long (seconds of travel). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseStrongDrift", ClampMin = "0.0"))
+	float StrongDriftMinCornerTime = 2.f;
+
+	/**
+	 * Slipstream: 0..1, how far the driver moves onto the line of a car ahead on a gentle stretch to use its
+	 * wake (0 = never looks for it; the slipstream still works when a driver happens to be behind a car).
+	 * 0 in every difficulty for now: tested at 0.5 / 0.9, it made the computer drivers queue up behind each
+	 * other and overtake far less, because they have no plan yet to pull out of a wake and pass.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SlipstreamSeek = 0.f;
+
+	/** How far ahead (cm) the driver looks for a car to tuck in behind. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamSeekRange = 4000.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost")
 	bool bUseBoost = true;
 

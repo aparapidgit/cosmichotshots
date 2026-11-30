@@ -141,6 +141,8 @@ namespace
 	constexpr float DriftTightnessMargin = 1.4f;
 	/** This close (degrees) to the car's critical angle the drift button is let go. */
 	constexpr float DriftCriticalMargin = 3.f;
+	/** Share of the stick slide's outward push the driver counts on to drift gentler corners (brake trigger drift). */
+	constexpr float DriftSlideReliefShare = 0.5f;
 
 	// Mistakes: one roll per stretch of track of this length (cm), keyed by driver seed, lap and stretch.
 	constexpr float MistakeStretchLength = 20000.f;
@@ -449,6 +451,32 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	State.Mode = Speed > HazardSpeed ? ERaceAIDriverMode::Braking : ERaceAIDriverMode::Driving;
 
+	// --- Slipstream: on a gentle stretch, tuck in behind the nearest car ahead to ride its wake. Off in every
+	// difficulty for now: without a plan to pull out and pass, it only made the cars queue up behind each other.
+	State.bSeekingSlipstream = false;
+	if (Params.SlipstreamSeek > 0.f && Params.SlipstreamSeekRange > 0.f)
+	{
+		const bool bGentle = FMath::Abs(Track.GetCurvatureAtDistance(Distance)) <= Params.BoostMaxCurvature
+			&& FMath::Abs(Track.GetCurvatureAtDistance(Distance + Params.SlipstreamSeekRange)) <= Params.BoostMaxCurvature;
+		const FRaceAIOtherCar* Leader = nullptr;
+		float LeaderAhead = Params.SlipstreamSeekRange;
+		for (const FRaceAIOtherCar& Other : Input.Others)
+		{
+			const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+			if (Ahead > 0.f && Ahead < LeaderAhead)
+			{
+				Leader = &Other;
+				LeaderAhead = Ahead;
+			}
+		}
+		if (bGentle && Leader)
+		{
+			DesiredLateral = FMath::Lerp(DesiredLateral, Leader->LateralOffset, Params.SlipstreamSeek);
+			bHug = false;
+			State.bSeekingSlipstream = true;
+		}
+	}
+
 	// --- Other cars: the nearest slower car ahead that sits on this line.
 	const float AvoidRange = AvoidAheadBase + Speed * AvoidAheadTime;
 	const FRaceAIOtherCar* Blocker = nullptr;
@@ -680,13 +708,20 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		const float LaterCurvature = Track.GetCurvatureAtDistance(Distance + Speed * Params.DriftMinCornerTime);
 		const bool bCornerLasts = LaterCurvature * DriftSide >= Params.DriftMinCurvature * DriftKeepCurvatureShare;
 		// A drifting car turns by itself, at least at the drift's minimum rate: in a corner gentler than that
-		// it would spiral into the inside wall. Drift only where the corner needs more turn than that.
-		const float DriftMinYawRate = Params.DriftMinTurn * Params.DriftYawMultiplier * Params.GetYawRateAtSpeed(ForwardSpeed);
+		// it would spiral into the inside wall. Drift only where the corner needs more turn than that. With the
+		// stick slide (brake trigger drift) the stick held against the drift pushes the car outwards, which bends
+		// its path less by (push / speed): that much gentler corners can be drifted too.
+		// Only part of it: the driver keeps the rest as a margin, steering fully against a drift is no way to drive it.
+		const float SlideYawRelief = DriftSlideReliefShare * Params.DriftStickSlide / FMath::Max(Speed, MinCourseSpeed);
+		const float DriftMinYawRate = FMath::Max(Params.DriftMinTurn * Params.DriftYawMultiplier * Params.GetYawRateAtSpeed(ForwardSpeed) - SlideYawRelief, 0.f);
 		const bool bTightEnough = Speed * FMath::Abs(DriftCurvature) >= DriftMinYawRate * DriftTightnessMargin;
 		// A drift settles at a slide angle of about (turn rate / drift grip). Where that is more than the driver
 		// dares, the corner is too fast for a drift: the car would slide into the outside wall.
 		const float SettledSlip = FMath::RadiansToDegrees(Speed * FMath::Abs(DriftCurvature) / FMath::Max(Params.DriftGrip, UE_KINDA_SMALL_NUMBER));
 		const bool bSlowEnough = SettledSlip <= Params.DriftMaxSlipAngle;
+		// With the stick slide, steering against a drift that slides too far also pushes the car towards the
+		// outside wall: let go of the drift instead.
+		const bool bSlideTooFarForSlide = Params.DriftStickSlide > 0.f && FMath::Abs(SlipAngle) > Params.DriftMaxSlipAngle;
 		if (State.DriftHeld == 0.f)
 		{
 			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide)
@@ -695,7 +730,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			}
 		}
 		else if (DriftSide != State.DriftHeld || FMath::Abs(DriftCurvature) < Params.DriftMinCurvature * DriftKeepCurvatureShare || bTooMuchSlide
-			|| Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate)
+			|| bSlideTooFarForSlide || Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate)
 		{
 			State.DriftHeld = 0.f;
 		}
@@ -707,6 +742,19 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	Out.bDriftRight = State.DriftHeld > 0.f;
 	Out.bDriftLeft = State.DriftHeld < 0.f;
 
+	// --- Strong drift: in a corner that lasts long enough, a driver allowed to makes the drift strong (it turns
+	// faster, slides harder and fills the meter faster). Decided once per drift, kept until the drift ends.
+	if (State.DriftHeld == 0.f || !Params.bUseStrongDrift || Params.StrongDriftYawScale <= 1.f)
+	{
+		State.bStrongDrift = false;
+	}
+	else if (!State.bStrongDrift)
+	{
+		const float StrongLaterCurvature = Track.GetCurvatureAtDistance(Distance + Speed * Params.StrongDriftMinCornerTime);
+		State.bStrongDrift = StrongLaterCurvature * State.DriftHeld >= Params.DriftMinCurvature * DriftKeepCurvatureShare;
+	}
+	Out.bDriftStrong = State.bStrongDrift;
+
 	// --- Steering: the lock that gives the wanted turn rate with this car at this speed, moved at a limited rate.
 	const float YawAuthority = FMath::Max(Params.GetYawRateAtSpeed(ForwardSpeed), UE_KINDA_SMALL_NUMBER);
 	float WantedSteer = FMath::Clamp(WantedYawRate / YawAuthority, -1.f, 1.f);
@@ -714,8 +762,10 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	if (bDrifting)
 	{
 		// A drifting car turns the drift's way by itself; the steering only sets how tightly, between the
-		// drift's minimum turn (steering fully against it) and its full turn (fully into it).
-		const float DriftTurn = FMath::Max(WantedYawRate * State.DriftHeld, 0.f) / (YawAuthority * FMath::Max(Params.DriftYawMultiplier, UE_KINDA_SMALL_NUMBER));
+		// drift's minimum turn (steering fully against it) and its full turn (fully into it). A strong drift
+		// turns faster.
+		const float DriftYaw = Params.DriftYawMultiplier * (State.bStrongDrift ? Params.StrongDriftYawScale : 1.f);
+		const float DriftTurn = FMath::Max(WantedYawRate * State.DriftHeld, 0.f) / (YawAuthority * FMath::Max(DriftYaw, UE_KINDA_SMALL_NUMBER));
 		const float IntoDrift = (DriftTurn - Params.DriftMinTurn) / FMath::Max(1.f - Params.DriftMinTurn, UE_KINDA_SMALL_NUMBER);
 		// Sliding more than the driver dares: steer against the drift to straighten up.
 		const float SlideExcess = FMath::Max(FMath::Abs(SlipAngle) - Params.DriftMaxSlipAngle, 0.f) / DriftSlipCorrectionBand;

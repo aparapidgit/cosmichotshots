@@ -74,6 +74,15 @@ struct FRaceAIDriverParams
 	float DriftYawMultiplier = 1.3f;
 	/** Sideways grip of the car while it drifts (1/s). */
 	float DriftGrip = 2.f;
+	/** The car's strong drift turn multiplier (1 = it has none) and its stick slide in a drift (cm/s^2 at full stick). */
+	float StrongDriftYawScale = 1.f;
+	float DriftStickSlide = 0.f;
+	/** Strong drift: does this driver use it, and how long (seconds of travel) a corner must last for it. */
+	bool bUseStrongDrift = false;
+	float StrongDriftMinCornerTime = 2.f;
+	/** Slipstream: 0..1, how far the driver moves onto the line of a car ahead on a gentle stretch (0 = never), and how far ahead (cm) it looks. */
+	float SlipstreamSeek = 0.f;
+	float SlipstreamSeekRange = 0.f;
 	/** The driver leaves its line by at most this much (cm) to collect an item box. */
 	float ItemBoxMaxSidestep = 1100.f;
 	/** Track zones: how far ahead the driver notices one (seconds of travel; 0 = not at all) and how far it leaves its line for one (cm). */
@@ -248,6 +257,10 @@ struct FRaceAIDriverState
 	int32 MistakeCount = 0;
 	/** Drift button the driver holds: +1 right, -1 left, 0 none. */
 	float DriftHeld = 0.f;
+	/** The held drift is a strong drift. */
+	bool bStrongDrift = false;
+	/** Tucked in behind a car ahead for its slipstream. */
+	bool bSeekingSlipstream = false;
 	ERaceAIDriverMode Mode = ERaceAIDriverMode::Waiting;
 	FVector AimPoint = FVector::ZeroVector;
 };

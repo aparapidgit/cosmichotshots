@@ -608,6 +608,33 @@ void UHoverMovementComponent::ApplyImpacts(Chaos::FRigidBodyHandle_Internal& Bod
 	ImpactCounter += PendingImpacts.Num() - ImpactsBefore;
 }
 
+UHoverMovementComponent::FDriftModel UHoverMovementComponent::GetDriftModel() const
+{
+	using namespace CosmicHotshots;
+	using VehicleCVars::Resolve;
+
+	FDriftModel Model;
+	if (!Tuning)
+	{
+		return Model;
+	}
+	if (bTriggerDriftFeel)
+	{
+		Model.Grip = Resolve(VehicleCVars::ExpDriftGrip, Tuning->TriggerDriftGrip);
+		Model.YawMultiplier = Resolve(VehicleCVars::ExpDriftYawMultiplier, Tuning->TriggerDriftYawMultiplier);
+		Model.MinTurn = FMath::Clamp(Resolve(VehicleCVars::ExpDriftMinTurn, Tuning->TriggerDriftMinTurn), 0.f, 1.f);
+		Model.StrongYawScale = FMath::Max(Resolve(VehicleCVars::ExpDriftStrongYaw, Tuning->StrongDriftYawScale), 1.f);
+		Model.StickSlide = FMath::Max(Resolve(VehicleCVars::ExpDriftStickSlide, Tuning->DriftStickSlide), 0.f);
+	}
+	else
+	{
+		Model.Grip = Resolve(VehicleCVars::DriftGrip, Tuning->DriftGrip);
+		Model.YawMultiplier = Tuning->DriftYawMultiplier;
+		Model.MinTurn = Resolve(VehicleCVars::DriftMinTurn, Tuning->DriftMinTurn);
+	}
+	return Model;
+}
+
 FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 {
 	using namespace CosmicHotshots;
@@ -670,9 +697,10 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 
 	Params.LateralGrip = VehicleCVars::Resolve(VehicleCVars::LateralGrip, Tuning->LateralGrip);
 
-	Params.DriftGrip = VehicleCVars::Resolve(VehicleCVars::DriftGrip, Tuning->DriftGrip);
-	Params.DriftYawMultiplier = Tuning->DriftYawMultiplier;
-	Params.DriftMinTurn = VehicleCVars::Resolve(VehicleCVars::DriftMinTurn, Tuning->DriftMinTurn);
+	const FDriftModel DriftModel = GetDriftModel();
+	Params.DriftGrip = DriftModel.Grip;
+	Params.DriftYawMultiplier = DriftModel.YawMultiplier;
+	Params.DriftMinTurn = DriftModel.MinTurn;
 	Params.DriftMinSpeed = Tuning->DriftMinSpeedKmh * KmhToCmPerSecond;
 	Params.DriftEndSpeed = Tuning->DriftEndSpeedKmh * KmhToCmPerSecond;
 	Params.DriftChargeRate = Tuning->DriftChargeRate;
@@ -682,13 +710,10 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 	Params.OverslideGripMultiplier = Tuning->OverslideGripMultiplier;
 	Params.OverslideSteerMultiplier = Tuning->OverslideSteerMultiplier;
 
-	// Brake trigger drift feel (human drivers): its own drift values replace the classic ones above.
+	// Brake trigger drift feel: the rest of its values (grip, turn and stick share come from GetDriftModel).
 	if (bTriggerDriftFeel)
 	{
 		using VehicleCVars::Resolve;
-		Params.DriftGrip = Resolve(VehicleCVars::ExpDriftGrip, Tuning->TriggerDriftGrip);
-		Params.DriftYawMultiplier = Resolve(VehicleCVars::ExpDriftYawMultiplier, Tuning->TriggerDriftYawMultiplier);
-		Params.DriftMinTurn = FMath::Clamp(Resolve(VehicleCVars::ExpDriftMinTurn, Tuning->TriggerDriftMinTurn), 0.f, 1.f);
 		Params.DriftStartYawKick = FMath::DegreesToRadians(Resolve(VehicleCVars::ExpDriftStartKick, Tuning->DriftStartKick));
 		Params.DriftBoostExitAlign = FMath::Clamp(Resolve(VehicleCVars::ExpBoostExitAlign, Tuning->DriftBoostExitAlign), 0.f, 1.f);
 		Params.DriftStickSlide = FMath::Max(Resolve(VehicleCVars::ExpDriftStickSlide, Tuning->DriftStickSlide), 0.f);

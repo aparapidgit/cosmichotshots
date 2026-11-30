@@ -54,6 +54,19 @@ public:
 	 */
 	void SetTriggerDriftFeel(bool bEnabled) { bTriggerDriftFeel = bEnabled; }
 
+	/** The drift values this car's physics uses right now (classic or brake trigger drift), before stat modifiers. */
+	struct FDriftModel
+	{
+		float Grip = 2.f;
+		float YawMultiplier = 1.f;
+		float MinTurn = 0.f;
+		/** Strong drift turn multiplier (1 = no strong drift). */
+		float StrongYawScale = 1.f;
+		/** Sideways push of the stick in a drift (cm/s^2 at full stick; 0 = none). */
+		float StickSlide = 0.f;
+	};
+	FDriftModel GetDriftModel() const;
+
 	/** The driver's character, for its race bonuses (tight overtake boost). Optional. */
 	void SetCharacter(const class UCharacterDefinition* InCharacter) { Character = InCharacter; }
 

@@ -29,6 +29,8 @@ AI_DIFFICULTIES = {
         # Ability: fired soon after it lights up, good moment or not.
         "ability_patience": 3.0,
         "use_drift": False, "use_boost": False,
+        # Slipstream: never looks for it.
+        "use_strong_drift": False, "slipstream_seek": 0.0,
         "top_speed_spread": 0.04, "corner_courage_spread": 0.15, "personal_line_spread": 500.0,
         "defend_max_shift": 0.0,
         "mistake_chance": 0.1, "mistake_lift_time": 0.9, "mistake_wide_offset": 500.0,
@@ -45,6 +47,8 @@ AI_DIFFICULTIES = {
         # Ability: waits a while for a good moment.
         "ability_patience": 15.0,
         "use_drift": False, "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00006,
+        # Slipstream seeking off (it made the drivers queue up; see UAIDifficultyData::SlipstreamSeek).
+        "use_strong_drift": False, "slipstream_seek": 0.0,
         "top_speed_spread": 0.02, "corner_courage_spread": 0.15, "personal_line_spread": 400.0,
         "wall_hug_share": 0.7, "wall_hug_clearance_spread": 40.0, "boost_charge_spread": 0.15,
         "defend_max_shift": 200.0, "overtake_boost_charge": 0.3,
@@ -62,6 +66,8 @@ AI_DIFFICULTIES = {
         # Ability: keeps it for a good moment for most of a lap.
         "ability_patience": 45.0,
         "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 1.5, "drift_max_slip_angle": 18.0,
+        # Strong drift in corners lasting 2 s or more; slipstream seeking off (see UAIDifficultyData::SlipstreamSeek).
+        "use_strong_drift": True, "strong_drift_min_corner_time": 2.0, "slipstream_seek": 0.0,
         "use_boost": True, "boost_min_charge": 0.45, "boost_max_curvature": 0.00012,
         "top_speed_spread": 0.0, "corner_courage_spread": 0.1, "personal_line_spread": 300.0,
         "wall_hug_share": 0.8, "wall_hug_clearance_spread": 40.0, "boost_charge_spread": 0.2,
