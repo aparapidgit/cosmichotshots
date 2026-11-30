@@ -195,6 +195,10 @@ struct FDriftBoostState
 	bool bDriftStrong = false;
 	/** Number of tight overtakes that filled the meter. Lets the HUD and audio notice a new one. */
 	int32 TightOvertakeCount = 0;
+	/** 0..1: how much slipstream this car has built up (behind another car). Drives the slipstream bonus. */
+	float SlipstreamLevel = 0.f;
+	/** In another car's wake in the last step. */
+	bool bInSlipstream = false;
 	/** Seconds left without close-pass charging after touching or hitting a wall or object. */
 	float ClosePassLockoutRemaining = 0.f;
 	/** True when the last step charged the meter from a close pass. */

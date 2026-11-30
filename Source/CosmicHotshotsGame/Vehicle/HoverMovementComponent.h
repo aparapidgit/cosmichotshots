@@ -206,10 +206,13 @@ private:
 	bool bRaceTrackerSearched = false;
 
 	/**
-	 * Race rewards for this car from the previous physics step's race events (tight overtake boost).
-	 * Called from the physics step, so every frame rate gets the same rewards.
+	 * Race rewards for this car from the previous physics step's race state (tight overtake boost,
+	 * slipstream). Called from the physics step, so every frame rate gets the same rewards.
 	 */
-	void StepRaceRewards(float SimTime);
+	void StepRaceRewards(float SimTime, float DeltaTime);
+
+	/** Slipstream: builds while this car is in another car's wake and drives a top speed / acceleration bonus. */
+	void StepSlipstream(const struct FRaceStepView& Race, float DeltaTime);
 
 	/** This car's driver id in the race tracker (found on the first race step). */
 	int32 RaceRacerId = INDEX_NONE;

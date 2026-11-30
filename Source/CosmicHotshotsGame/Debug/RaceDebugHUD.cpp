@@ -109,11 +109,13 @@ void ARaceDebugHUD::DrawHUD()
 	const TCHAR* DriftLabel = !DriftBoost.bDrifting ? TEXT("") : (DriftBoost.DriftDirection > 0.f ? TEXT("   DRIFT >") : TEXT("   < DRIFT"));
 	const TCHAR* BoostLabel = DriftBoost.IsBoosting() ? TEXT("   BOOSTING") : TEXT("");
 	const TCHAR* ClosePassLabel = DriftBoost.bClosePassCharging ? TEXT("   CLOSE PASS") : TEXT("");
+	const FString SlipstreamLabel = DriftBoost.SlipstreamLevel > 0.f
+		? FString::Printf(TEXT("   SLIPSTREAM %d%%"), FMath::RoundToInt(DriftBoost.SlipstreamLevel * 100.f)) : FString();
 	// Speed and the input the car really got: the first thing to look at when the car feels slow.
 	const FHoverSimState& SimState = Vehicle->GetHoverMovement()->GetSimState();
 	const FVehicleInputState& StepInput = Vehicle->GetHoverMovement()->GetLastStepInput();
-	const FString Label = FString::Printf(TEXT("BOOST %d%%  (%d/%d)%s%s%s      %.0f / %.0f km/h   throttle %.2f  brake %.2f  steer %+.2f"),
-		FMath::RoundToInt(Charge * 100.f), FullSegments, Segments, BoostLabel, DriftLabel, ClosePassLabel,
+	const FString Label = FString::Printf(TEXT("BOOST %d%%  (%d/%d)%s%s%s%s      %.0f / %.0f km/h   throttle %.2f  brake %.2f  steer %+.2f"),
+		FMath::RoundToInt(Charge * 100.f), FullSegments, Segments, BoostLabel, DriftLabel, ClosePassLabel, *SlipstreamLabel,
 		SimState.ForwardSpeed * HudCmPerSecondToKmh, Vehicle->GetStats()->GetMaxSpeedKmh(), StepInput.Throttle, StepInput.Brake, StepInput.Steer);
 	DrawText(Label, FLinearColor::White, Left, Top + Height + LabelGap);
 #endif

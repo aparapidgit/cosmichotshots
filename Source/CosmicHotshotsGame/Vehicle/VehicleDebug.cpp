@@ -98,6 +98,10 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Input.TriggerDrift.CameraSnapLag"), UseAssetValue,
 		TEXT("Override DriftExitSnapLagScale of the camera tuning (how many times faster it catches up at the start of that snap). Negative = use the asset."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> Slipstream(
+		TEXT("ch.Vehicle.Slipstream"), 1,
+		TEXT("1 = a car close behind another one builds a slipstream bonus (top speed, acceleration). 0 = off (for comparing)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AccelCurve(
 		TEXT("ch.Vehicle.AccelCurve"), 1,
 		TEXT("1 = forward acceleration follows the tuning asset's AccelerationBySpeed curve. 0 = the older AccelFalloffExponent shape (for comparing)."), ECVF_Cheat);

@@ -22,6 +22,8 @@
 #   The trigger logic itself: UnrealEditor-Cmd <project> -ExecCmds="Automation RunTests CosmicHotshots.Input.TriggerDrift;Quit" -unattended -nullrhi
 # Overtake test (straight past a dummy 30 m ahead, 5 m to the left: exactly one OVERTAKE line):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 5,ch.Test.SpawnDummyAhead 3000,ch.Test.DummyLateralOffset -500"
+#   Slipstream (one lap behind / ahead of one computer driver; SLIPSTREAM in/out lines; compare with ch.Vehicle.Slipstream 0):
+#         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 80 -LogInterval 10 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 1,ch.Race.AIDifficulty 1,ch.AI.RubberBanding 0,ch.Test.PlayerGridSlot 1"
 #   Tight overtake (3 m to the left: one TIGHT_OVERTAKE line, boost 0.000 -> 0.120; at 5 m there is none):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 5,ch.Test.SpawnDummyAhead 3000,ch.Test.DummyLateralOffset -300"
 # Lap test (test autopilot drives one lap: checkpoints, LAP, FINISH, RACE_FINISHED):

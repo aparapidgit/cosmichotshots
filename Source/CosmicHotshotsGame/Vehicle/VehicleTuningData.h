@@ -366,6 +366,39 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tight Overtake", meta = (ClampMin = "0.0"))
 	float TightOvertakeMaxLateral = 400.f;
 
+	// ----------------------------------------------------------- Slipstream
+	// Driving close behind another car (in its wake) builds a bonus to top speed and acceleration, so the
+	// car behind can pull alongside on a straight. Every driver gets it; characters can get more
+	// (UCharacterDefinition::SlipstreamMultiplier).
+
+	/** A car ahead along the track within this distance (cm) gives slipstream. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamMaxDistance = 2500.f;
+
+	/** ... and at most this far to the side of this car's line (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamMaxLateral = 300.f;
+
+	/** Both cars must be faster than this along the track (km/h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamMinSpeedKmh = 100.f;
+
+	/** Seconds in the wake to build the full bonus. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.01"))
+	float SlipstreamBuildTime = 1.f;
+
+	/** Seconds for the full bonus to fade out after leaving the wake. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.01"))
+	float SlipstreamFadeTime = 0.8f;
+
+	/** Top speed bonus at full slipstream (0.04 = +4 %). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamMaxSpeedBonus = 0.04f;
+
+	/** Acceleration bonus at full slipstream (0.10 = +10 %). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
+	float SlipstreamAccelerationBonus = 0.10f;
+
 	// ---------------------------------------------------------- Close pass
 	// Driving fast right next to a wall or obstacle (without touching it) fills the boost meter.
 	// Closer = faster. Touching or hitting the wall stops it for a moment, so scraping pays nothing.

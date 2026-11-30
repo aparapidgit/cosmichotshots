@@ -57,4 +57,11 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race Bonuses", meta = (ClampMin = "0.0"))
 	float TightOvertakeBoostMultiplier = 1.f;
+
+	/**
+	 * Slipstream bonus of this character, as a multiple of the shared bonus (Slipstream values of the
+	 * vehicle tuning). Meant for a character whose ability is slipstream; 1 for everybody for now.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race Bonuses", meta = (ClampMin = "0.0"))
+	float SlipstreamMultiplier = 1.f;
 };

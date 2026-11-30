@@ -395,7 +395,7 @@ void UHoverMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UHoverMovementComponent::StepRaceRewards(float SimTime)
+void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 {
 	URaceTrackerComponent* Tracker = RaceTracker.Get();
 	if (!Tracker || !Tuning)
@@ -435,6 +435,77 @@ void UHoverMovementComponent::StepRaceRewards(float SimTime)
 			Event.Closeness.LateralDistance, Before, DriftBoost.BoostCharge, Multiplier);
 #endif
 	}
+
+	StepSlipstream(Race, DeltaTime);
+}
+
+void UHoverMovementComponent::StepSlipstream(const FRaceStepView& Race, float DeltaTime)
+{
+	using namespace CosmicHotshots;
+
+	FDriftBoostState& DriftBoost = SimState.DriftBoost;
+	const bool bWasInSlipstream = DriftBoost.bInSlipstream;
+	DriftBoost.bInSlipstream = false;
+
+	// In a wake: another car ahead along the track, close enough and nearly on the same line, both fast.
+	// Gaps are measured along the track line, never in a straight line.
+	if (VehicleCVars::Slipstream.GetValueOnGameThread() != 0 && Race.Racers.IsValidIndex(RaceRacerId))
+	{
+		const FRaceStepRacer& Self = Race.Racers[RaceRacerId];
+		const float MinSpeed = Tuning->SlipstreamMinSpeedKmh * KmhToCmPerSecond;
+		if (Self.bInRace && !Self.bFinished && Self.ProgressSpeed >= MinSpeed)
+		{
+			for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
+			{
+				const FRaceStepRacer& Other = Race.Racers[Id];
+				if (Id == RaceRacerId || !Other.bInRace || Other.ProgressSpeed < MinSpeed)
+				{
+					continue;
+				}
+				const double Ahead = Other.Progress - Self.Progress;
+				if (Ahead > 0.0 && Ahead <= Tuning->SlipstreamMaxDistance
+					&& FMath::Abs(Other.LateralOffset - Self.LateralOffset) <= Tuning->SlipstreamMaxLateral)
+				{
+					DriftBoost.bInSlipstream = true;
+					break;
+				}
+			}
+		}
+	}
+
+	// Builds up while in the wake, fades out after it.
+	const float Rate = DriftBoost.bInSlipstream ? 1.f / Tuning->SlipstreamBuildTime : -1.f / Tuning->SlipstreamFadeTime;
+	DriftBoost.SlipstreamLevel = FMath::Clamp(DriftBoost.SlipstreamLevel + Rate * DeltaTime, 0.f, 1.f);
+
+	if (FVehicleModifierStack* Stack = Modifiers ? &Modifiers->GetStack() : nullptr)
+	{
+		static const FName SlipstreamSource(TEXT("Slipstream"));
+		if (DriftBoost.SlipstreamLevel > 0.f)
+		{
+			const float Strength = DriftBoost.SlipstreamLevel * (Character ? Character->SlipstreamMultiplier : 1.f);
+			FVehicleModifierSpec Spec;
+			Spec.SourceId = SlipstreamSource;
+			Spec.Op = EVehicleModifierOp::Multiply;
+			Spec.Stat = EVehicleStat::MaxSpeed;
+			Spec.Value = 1.f + Tuning->SlipstreamMaxSpeedBonus * Strength;
+			Stack->AddOrRefresh(Spec);
+			Spec.Stat = EVehicleStat::Acceleration;
+			Spec.Value = 1.f + Tuning->SlipstreamAccelerationBonus * Strength;
+			Stack->AddOrRefresh(Spec);
+		}
+		else if (Stack->HasSource(SlipstreamSource))
+		{
+			Stack->Remove(SlipstreamSource, 0.f);
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (DriftBoost.bInSlipstream != bWasInSlipstream)
+	{
+		UE_LOG(LogCosmicVehicle, Log, TEXT("SLIPSTREAM %s %s t=%.4f level=%.3f"),
+			*GetNameSafe(GetOwner()), DriftBoost.bInSlipstream ? TEXT("in") : TEXT("out"), Race.RaceTime, DriftBoost.SlipstreamLevel);
+	}
+#endif
 }
 
 FVehicleImpactParams UHoverMovementComponent::BuildImpactParams() const
@@ -876,7 +947,7 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 	// Rewards from the race (previous step): a tight overtake fills the boost meter.
 	if (!bRaceLocked)
 	{
-		StepRaceRewards(SimTime);
+		StepRaceRewards(SimTime, DeltaTime);
 	}
 
 	// Hits from the previous step first, so the hover step below already drives the bounced car.

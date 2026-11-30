@@ -24,6 +24,9 @@ namespace CosmicHotshots::VehicleCVars
 	/** 1 = acceleration follows the AccelerationBySpeed curve, 0 = the older exponent shape (comparing). */
 	extern TAutoConsoleVariable<int32> AccelCurve;
 
+	/** 1 = slipstream bonus behind other cars, 0 = off (comparing). */
+	extern TAutoConsoleVariable<int32> Slipstream;
+
 	/**
 	 * Brake trigger drift feel (human drivers): live overrides of the "Brake Trigger Drift" values of the
 	 * vehicle tuning (camera snap: of the camera tuning). Negative = use the asset.
