@@ -142,6 +142,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
 	float SlipstreamSeekRange = 4000.f;
 
+	/** Share of races in which this driver times its throttle at the start well enough for the start boost (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Start", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StartBoostChance = 0.5f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost")
 	bool bUseBoost = true;
 

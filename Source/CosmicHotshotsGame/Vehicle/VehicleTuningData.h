@@ -464,6 +464,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boost", meta = (ClampMin = "0.0"))
 	float BoostAccelMultiplier = 1.8f;
 
+	// ----------------------------------------------------------- Start Boost
+
+	/**
+	 * Start boost: a throttle press that begins this many seconds or less before GO and is held until GO
+	 * gives an instant kick at the start. Pressing earlier or later gives nothing. 0 = no start boost.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Start Boost", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float StartBoostWindow = 0.3f;
+
+	/** Instant forward speed a perfect start adds at GO (cm/s). Does not use the boost meter. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Start Boost", meta = (ClampMin = "0.0"))
+	float StartBoostImpulse = 900.f;
+
+	/** Throttle at or above this counts as pressed for the start boost. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Start Boost", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float StartBoostThrottleThreshold = 0.5f;
+
 	// ----------------------------------------------------------------- Air
 
 	/** How strongly the car levels itself (pitch and roll) while airborne (1/s^2). */

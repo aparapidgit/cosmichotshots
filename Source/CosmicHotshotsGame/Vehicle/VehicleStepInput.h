@@ -43,4 +43,11 @@ public:
 
 	/** The driver's input for this physics step. */
 	virtual FVehicleInputState GetStepInput(const FVehicleStepInputContext& Context) = 0;
+
+	/**
+	 * Before the start (the car may not move yet): does the driver hold the throttle, TimeToStart seconds
+	 * before GO? A press that begins within StartBoostWindow of GO and is held gives a start boost.
+	 * Unset = this driver does not drive the start (the human's input is used).
+	 */
+	virtual TOptional<bool> GetStartThrottle(float TimeToStart, float StartBoostWindow) { return {}; }
 };

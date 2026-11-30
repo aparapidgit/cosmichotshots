@@ -395,6 +395,55 @@ void UHoverMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void UHoverMovementComponent::StepStartBoost(Chaos::FRigidBodyHandle_Internal& Body, float SimTime)
+{
+	URaceTrackerComponent* Tracker = RaceTracker.Get();
+	if (!Tracker || !Tuning)
+	{
+		return;
+	}
+	StartBoost.Window = CosmicHotshots::VehicleCVars::Resolve(CosmicHotshots::VehicleCVars::StartBoostWindow, Tuning->StartBoostWindow);
+	StartBoost.ThrottleThreshold = Tuning->StartBoostThrottleThreshold;
+
+	if (bRaceLocked)
+	{
+		// The car may not move yet, but the driver's throttle is read: a human's raw input, a step driver's
+		// (the AI) start decision, or a scripted test's press at a set time before GO.
+		const float TimeToStart = Tracker->GetTimeToStartAt(SimTime);
+		float Throttle = Input.Throttle;
+		const TOptional<bool> DriverThrottle = StepInputSource ? StepInputSource->GetStartThrottle(TimeToStart, StartBoost.Window) : TOptional<bool>();
+		if (DriverThrottle.IsSet())
+		{
+			Throttle = DriverThrottle.GetValue() ? 1.f : 0.f;
+		}
+#if !UE_BUILD_SHIPPING
+		else if (CosmicHotshots::VehicleCVars::ScriptedInput.GetValueOnAnyThread() != 0)
+		{
+			const float PressBefore = CosmicHotshots::VehicleCVars::StartThrottleBefore.GetValueOnAnyThread();
+			Throttle = (bTestBot || !IsOwnerPlayerControlled() || PressBefore < 0.f || TimeToStart < 0.f || TimeToStart > PressBefore) ? 0.f : 1.f;
+		}
+#endif
+		StartBoost.StepLocked(Throttle, TimeToStart);
+		return;
+	}
+
+	const EStartBoostResult Result = StartBoost.TakeStart();
+	if (Result == EStartBoostResult::None)
+	{
+		return;
+	}
+	const float Impulse = Result == EStartBoostResult::Perfect ? CosmicHotshots::VehicleCVars::Resolve(CosmicHotshots::VehicleCVars::StartBoostImpulse, Tuning->StartBoostImpulse) : 0.f;
+	if (Impulse > 0.f && StartBoost.Window > 0.f)
+	{
+		const FVector Forward = FQuat(Body.R()).GetForwardVector();
+		Body.SetV(Body.V() + Forward * Impulse);
+		++SimState.DriftBoost.StartBoostCount;
+	}
+	static const TCHAR* ResultNames[] = { TEXT("none"), TEXT("perfect"), TEXT("early"), TEXT("late") };
+	UE_LOG(LogCosmicVehicle, Log, TEXT("START_BOOST %s result=%s pressBefore=%.3f kick=%.0f"),
+		*GetNameSafe(GetOwner()), ResultNames[static_cast<int32>(Result)], StartBoost.GetPressLead(), Impulse);
+}
+
 void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 {
 	URaceTrackerComponent* Tracker = RaceTracker.Get();
@@ -842,6 +891,7 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 		RaceTracker = RaceState ? RaceState->GetTracker() : nullptr;
 	}
 	bRaceLocked = RaceTracker.IsValid() && !RaceTracker->IsRaceStartedAt(SimTime);
+	StepStartBoost(*Body, SimTime);
 
 	FVehicleInputState StepInput = Input;
 	bool bBoostPressed = bBoostPressedLatch;

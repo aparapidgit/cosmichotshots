@@ -27,6 +27,13 @@ namespace CosmicHotshots::VehicleCVars
 	/** 1 = slipstream bonus behind other cars, 0 = off (comparing). */
 	extern TAutoConsoleVariable<int32> Slipstream;
 
+	/** Start boost overrides (window in s, kick in cm/s). Negative = use the asset. */
+	extern TAutoConsoleVariable<float> StartBoostWindow;
+	extern TAutoConsoleVariable<float> StartBoostImpulse;
+
+	/** Test helper: a scripted player's car presses the throttle this many seconds before GO. Negative = at GO. */
+	extern TAutoConsoleVariable<float> StartThrottleBefore;
+
 	/**
 	 * Brake trigger drift feel (human drivers): live overrides of the "Brake Trigger Drift" values of the
 	 * vehicle tuning (camera snap: of the camera tuning). Negative = use the asset.

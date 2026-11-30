@@ -47,6 +47,7 @@ public:
 	// IVehicleStepInputSource
 	virtual bool WantsControl(const FVehicleStepInputContext& Context) override;
 	virtual FVehicleInputState GetStepInput(const FVehicleStepInputContext& Context) override;
+	virtual TOptional<bool> GetStartThrottle(float TimeToStart, float StartBoostWindow) override;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PostInitializeComponents() override;

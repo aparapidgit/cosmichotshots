@@ -76,7 +76,9 @@
 #   "ch.Race.ItemBoxes 0" removes the boxes. Loot table check: -ExecOnly "ch.Item.PrintLoot 8"
 # Race flow (countdown, race end timer, character select -> race -> results):
 #   Countdown:        -Countdown 3 -Seconds 8 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.AIOpponents 3"   (nobody moves before t=3)
-#   Whole flow:       -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Test.AutoSelectCharacter 4"
+#   Start boost (START_BOOST lines: player perfect at 0.2, early at 0.6, late at -1; computer drivers by chance):
+#                     -Countdown 3 -Seconds 6 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StartThrottleBefore 0.2"
+#   Whole flow:     -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Test.AutoSelectCharacter 4"
 #                     (FLOW lines; the picked character races 7 computer drivers; RESULT lines for all 8)
 #   From the main menu: -Map "/Game/Maps/MainMenu" -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 500 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Test.AutoMenu SingleRace,ch.Test.AutoSelectCharacter 4"
 #                     (FLOW main menu lines, then the race on the track's map; -Seconds counts from the start of the race map)

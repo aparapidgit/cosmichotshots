@@ -23,6 +23,7 @@
 #include "Passive/PassiveBase.h"
 #include "Race/RaceGameState.h"
 #include "Race/RaceTrackerComponent.h"
+#include "Vehicle/HoverMovementComponent.h"
 #include "Vehicle/RaceVehicle.h"
 
 #define LOCTEXT_NAMESPACE "RaceScreens"
@@ -759,7 +760,10 @@ void URaceOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	else if (Countdown == 0.f && bCountdownSeen && GoTime < GoDisplayTime)
 	{
 		GoTime = FMath::Max(GoTime, 0.f) + InDeltaTime;
-		Text = LOCTEXT("Go", "GO!");
+		const ARaceVehicle* Vehicle = Cast<ARaceVehicle>(GetOwningPlayerPawn());
+		const UHoverMovementComponent* Movement = Vehicle ? Vehicle->GetHoverMovement() : nullptr;
+		const bool bPerfectStart = Movement && Movement->GetSimState().DriftBoost.StartBoostCount > 0;
+		Text = bPerfectStart ? LOCTEXT("GoPerfect", "GO!\nPERFECT START!") : LOCTEXT("Go", "GO!");
 	}
 	else if (RaceState->GetRacePhase() == ERacePhase::Racing)
 	{

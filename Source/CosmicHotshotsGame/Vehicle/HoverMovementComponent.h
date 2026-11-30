@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Vehicle/HoverSim.h"
+#include "Vehicle/StartBoost.h"
 #include "Vehicle/VehicleImpactSim.h"
 #include "Vehicle/VehicleInputState.h"
 #include "Vehicle/VehicleStepInput.h"
@@ -234,6 +235,10 @@ private:
 	TObjectPtr<const class UCharacterDefinition> Character;
 	/** This physics step is before the start of the race: no input is used. */
 	bool bRaceLocked = false;
+
+	/** Start boost: throttle timing before GO, the kick on the first race step. */
+	void StepStartBoost(Chaos::FRigidBodyHandle_Internal& Body, float SimTime);
+	FStartBoostTiming StartBoost;
 
 	/** Set when the human's use-item button goes down; cleared by the physics step that counts it. */
 	bool bUseItemPressedLatch = false;

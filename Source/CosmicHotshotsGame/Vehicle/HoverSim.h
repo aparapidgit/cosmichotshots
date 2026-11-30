@@ -195,6 +195,8 @@ struct FDriftBoostState
 	bool bDriftStrong = false;
 	/** Number of tight overtakes that filled the meter. Lets the HUD and audio notice a new one. */
 	int32 TightOvertakeCount = 0;
+	/** Number of perfect starts (start boost). Lets the HUD notice one. */
+	int32 StartBoostCount = 0;
 	/** 0..1: how much slipstream this car has built up (behind another car). Drives the slipstream bonus. */
 	float SlipstreamLevel = 0.f;
 	/** In another car's wake in the last step. */

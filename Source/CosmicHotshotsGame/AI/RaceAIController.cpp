@@ -27,6 +27,9 @@
 
 namespace
 {
+	/** A computer driver that gets the start right presses the throttle this far into the start boost window (share of it before GO). */
+	constexpr float AIStartPressShare = 0.5f;
+
 	TAutoConsoleVariable<int32> CVarRubberBanding(
 		TEXT("ch.AI.RubberBanding"), 1,
 		TEXT("0 = switch off AI rubber banding (the catch-up bonus and the slow-down for computer drivers)."), ECVF_Cheat);
@@ -119,6 +122,19 @@ void ARaceAIController::Configure(const UAIDifficultyData* InDifficulty, int32 I
 	Personality.BoostPatience = Stream.FRandRange(-1.f, 1.f);
 	Personality.MistakeSeed = static_cast<int32>(Stream.GetUnsignedInt());
 	Personality.Aggression = Stream.FRand();
+	Personality.StartDraw = Stream.FRand();
+}
+
+TOptional<bool> ARaceAIController::GetStartThrottle(float TimeToStart, float StartBoostWindow)
+{
+	// Standing by on a human's car: the human drives the start.
+	if (bOnlyAfterFinish && !bTookOver)
+	{
+		return {};
+	}
+	// A driver who gets the start right presses halfway into the window; the others press only at GO.
+	const bool bPerfect = Personality.StartDraw < GetDifficulty()->StartBoostChance;
+	return bPerfect && TimeToStart >= 0.f && TimeToStart <= StartBoostWindow * AIStartPressShare;
 }
 
 const UAIDifficultyData* ARaceAIController::GetDifficulty() const

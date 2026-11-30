@@ -102,6 +102,18 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Vehicle.Slipstream"), 1,
 		TEXT("1 = a car close behind another one builds a slipstream bonus (top speed, acceleration). 0 = off (for comparing)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> StartBoostWindow(
+		TEXT("ch.Vehicle.StartBoost.Window"), UseAssetValue,
+		TEXT("Override the start boost window: seconds before GO in which the throttle press must begin. Negative = use the tuning data asset."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> StartBoostImpulse(
+		TEXT("ch.Vehicle.StartBoost.Impulse"), UseAssetValue,
+		TEXT("Override the start boost kick in cm/s. Negative = use the tuning data asset."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> StartThrottleBefore(
+		TEXT("ch.Test.StartThrottleBefore"), -1.f,
+		TEXT("Test helper: a scripted player's car presses the throttle this many seconds before GO (start boost). Negative = only at GO."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AccelCurve(
 		TEXT("ch.Vehicle.AccelCurve"), 1,
 		TEXT("1 = forward acceleration follows the tuning asset's AccelerationBySpeed curve. 0 = the older AccelFalloffExponent shape (for comparing)."), ECVF_Cheat);

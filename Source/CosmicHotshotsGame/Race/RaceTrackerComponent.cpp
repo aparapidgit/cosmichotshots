@@ -431,6 +431,15 @@ bool URaceTrackerComponent::IsRaceStartedAt(float SimTime) const
 	return !bHasCountdown || SimTime >= RaceStartSimTime - 0.5f * StepLength;
 }
 
+float URaceTrackerComponent::GetTimeToStartAt(float SimTime) const
+{
+	if (!Track.IsValid() || !bStartDecided || bWaitingForSetup)
+	{
+		return -1.f;
+	}
+	return bHasCountdown ? FMath::Max(RaceStartSimTime - SimTime, 0.f) : 0.f;
+}
+
 float URaceTrackerComponent::GetCountdownRemaining() const
 {
 	FScopeLock ScopeLock(&Lock);

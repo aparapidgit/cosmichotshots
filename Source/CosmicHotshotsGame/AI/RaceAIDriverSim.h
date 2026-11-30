@@ -49,6 +49,8 @@ struct FRaceAIPersonality
 	float Aggression = 0.f;
 	/** Seed of this driver's mistakes. */
 	int32 MistakeSeed = 0;
+	/** 0..1: compared with the difficulty's start boost chance (below it = a perfect start). */
+	float StartDraw = 1.f;
 };
 
 /** Difficulty and car values the driver works with (built every step; see UAIDifficultyData). */

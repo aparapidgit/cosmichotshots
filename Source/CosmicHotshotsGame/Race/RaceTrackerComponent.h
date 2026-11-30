@@ -118,6 +118,9 @@ public:
 	 */
 	bool IsRaceStartedAt(float SimTime) const;
 
+	/** Seconds from the physics step with this SimTime until GO (0 = no countdown), negative while the start time is unknown. */
+	float GetTimeToStartAt(float SimTime) const;
+
 	/** Seconds of countdown left (0 = racing), negative while the race waits for its setup. Game thread. */
 	float GetCountdownRemaining() const;
 
