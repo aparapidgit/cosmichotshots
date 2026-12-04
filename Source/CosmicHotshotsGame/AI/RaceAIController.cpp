@@ -583,14 +583,27 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 
 	// Stuck and backing off did not help (or off the track): put the car back on the track.
 	const UAIDifficultyData* Data = GetDifficulty();
-	FRaceAIRecoveryParams RecoveryParams;
+	FTrackRecoveryParams RecoveryParams;
 	RecoveryParams.NoProgressTime = Data->RecoveryNoProgressTime > 0.f ? Data->RecoveryNoProgressTime : TNumericLimits<float>::Max();
 	RecoveryParams.ProgressDistance = Data->RecoveryProgressDistance;
 	RecoveryParams.OffTrackTime = Data->RecoveryOffTrackTime;
 	RecoveryParams.BackDistance = Data->RecoveryBackDistance;
 	RecoveryParams.Speed = Data->RecoverySpeedKmh * AIKmhToCmPerSecond;
 	PendingRespawn = Recovery.Step(*Track, RecoveryParams, Context.Location, Context.Rotation, DriverState.TrackDistance, DriverState.LateralOffset,
-		Track->GetHalfWidth(), OtherCars, Context.DeltaTime);
+		Track->GetHalfWidth(),
+		[this, &RecoveryParams](float SpotDistance, float Lateral)
+		{
+			for (const FRaceAIOtherCar& Other : OtherCars)
+			{
+				if (FMath::Abs(Track->WrappedDelta(SpotDistance, Other.TrackDistance)) < RecoveryParams.ClearAlong
+					&& FMath::Abs(Other.LateralOffset - Lateral) < RecoveryParams.ClearSide)
+				{
+					return true;
+				}
+			}
+			return false;
+		},
+		Context.DeltaTime);
 #if !UE_BUILD_SHIPPING
 	// Test helper: throw the driver with racer id 1 far off the track once, to check that it is put back.
 	const float StrandAt = CVarStrandAt.GetValueOnAnyThread();
@@ -609,7 +622,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 #endif
 	if (PendingRespawn.IsSet())
 	{
-		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown") };
+		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown"), TEXT("requested") };
 		UE_LOG(LogCosmicRace, Log, TEXT("AI_RESPAWN %s t=%.3f reason=%s from=%.0f to=%.0f lateral=%.0f"),
 			*VehicleName, Context.ElapsedSimTime, ReasonNames[static_cast<int32>(Recovery.LastReason)], DriverState.TrackDistance,
 			Recovery.LastRespawnDistance, Track->Project(PendingRespawn->Location).LateralOffset);

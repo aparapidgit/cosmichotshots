@@ -13,7 +13,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/RaceAIDriverSim.h"
-#include "AI/RaceAIRecovery.h"
+#include "Race/TrackRecovery.h"
 #include "GameFramework/Controller.h"
 #include "Vehicle/VehicleStepInput.h"
 #include "RaceAIController.generated.h"
@@ -99,7 +99,7 @@ private:
 	/** Owned by the physics step. */
 	FRaceAIDriverState DriverState;
 	/** Puts the car back on the track when it is stuck; the new place waits here until the vehicle takes it. */
-	FRaceAIRecovery Recovery;
+	FTrackRecovery Recovery;
 	TOptional<FVehicleRespawn> PendingRespawn;
 	/** Test helper ch.Test.StrandAIAt already threw this driver off the track. */
 	bool bStranded = false;

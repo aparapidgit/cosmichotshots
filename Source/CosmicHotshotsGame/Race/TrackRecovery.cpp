@@ -1,6 +1,5 @@
-#include "AI/RaceAIRecovery.h"
+#include "Race/TrackRecovery.h"
 
-#include "AI/RaceAIDriverSim.h"
 #include "Race/TrackSplineTable.h"
 
 namespace
@@ -11,8 +10,9 @@ namespace
 	constexpr float UpsideDownUpZ = 0.3f;
 }
 
-TOptional<FVehicleRespawn> FRaceAIRecovery::Step(const FTrackSplineTable& Track, const FRaceAIRecoveryParams& Params, const FVector& Location,
-	const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, const TArray<FRaceAIOtherCar>& Others, float DeltaTime)
+TOptional<FVehicleRespawn> FTrackRecovery::Step(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
+	const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, TFunctionRef<bool(float, float)> IsSpotTaken,
+	float DeltaTime, bool bRequested)
 {
 	if (!Track.IsValid() || TrackDistance < 0.f)
 	{
@@ -41,7 +41,11 @@ TOptional<FVehicleRespawn> FRaceAIRecovery::Step(const FTrackSplineTable& Track,
 	UpsideDownSeconds = bUpsideDown ? UpsideDownSeconds + DeltaTime : 0.f;
 
 	EReason Reason = EReason::None;
-	if (OffTrackSeconds >= Params.OffTrackTime)
+	if (bRequested)
+	{
+		Reason = EReason::Requested;
+	}
+	else if (OffTrackSeconds >= Params.OffTrackTime)
 	{
 		Reason = EReason::OffTrack;
 	}
@@ -63,17 +67,7 @@ TOptional<FVehicleRespawn> FRaceAIRecovery::Step(const FTrackSplineTable& Track,
 	for (const float Share : RespawnLaneShares)
 	{
 		const float Lateral = Share * HalfWidth;
-		bool bFree = true;
-		for (const FRaceAIOtherCar& Other : Others)
-		{
-			if (FMath::Abs(Track.WrappedDelta(SpotDistance, Other.TrackDistance)) < Params.ClearAlong
-				&& FMath::Abs(Other.LateralOffset - Lateral) < Params.ClearSide)
-			{
-				bFree = false;
-				break;
-			}
-		}
-		if (!bFree)
+		if (IsSpotTaken(SpotDistance, Lateral))
 		{
 			continue;
 		}

@@ -1,4 +1,5 @@
-// Recovery of a stuck computer driver: puts the car back on the track when it can no longer go on.
+// Recovery of a stuck car: puts it back on the track when it can no longer go on. The same rule for
+// computer drivers (ARaceAIController) and human drivers (UHoverMovementComponent), who may also ask for it.
 //
 // Stuck = no progress along the track for a while (backing off from a wall did not free it), or off the
 // track (fallen below it, far past its edge) or upside down for a moment. The car comes back on the track
@@ -12,10 +13,9 @@
 #include "Vehicle/VehicleStepInput.h"
 
 class FTrackSplineTable;
-struct FRaceAIOtherCar;
 
-/** Tunables (from UAIDifficultyData "Recovery"). */
-struct FRaceAIRecoveryParams
+/** Tunables (computer drivers: UAIDifficultyData "Recovery"; human drivers: URaceTuningData "Player recovery"). */
+struct FTrackRecoveryParams
 {
 	/** Progress along the track (cm) that counts as still going on, and the time (s) without it that means stuck. */
 	float ProgressDistance = 1000.f;
@@ -34,16 +34,22 @@ struct FRaceAIRecoveryParams
 	float ClearSide = 350.f;
 };
 
-struct FRaceAIRecovery
+struct FTrackRecovery
 {
-	enum class EReason : uint8 { None, NoProgress, OffTrack, UpsideDown };
+	enum class EReason : uint8 { None, NoProgress, OffTrack, UpsideDown, Requested };
 
 	/**
 	 * One physics step. TrackDistance / LateralOffset = where the car is on the track this step.
-	 * Returns where to put the car when it is stuck and a free spot exists (else waits for one).
+	 * IsSpotTaken(distance along the track, sideways offset) says whether another car is too near that spot.
+	 * bRequested = the driver asks to be put back now. Returns where to put the car when it is stuck (or
+	 * asked) and a free spot exists (else waits for one).
 	 */
-	TOptional<FVehicleRespawn> Step(const FTrackSplineTable& Track, const FRaceAIRecoveryParams& Params, const FVector& Location,
-		const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, const TArray<FRaceAIOtherCar>& Others, float DeltaTime);
+	TOptional<FVehicleRespawn> Step(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
+		const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, TFunctionRef<bool(float, float)> IsSpotTaken,
+		float DeltaTime, bool bRequested = false);
+
+	/** Seconds the car has been off the track or upside down (the longer of the two); 0 when it is neither. */
+	float GetOffTrackSeconds() const { return FMath::Max(OffTrackSeconds, UpsideDownSeconds); }
 
 	/** Why the last respawn happened and where (along the track) the car came back. */
 	EReason LastReason = EReason::None;
