@@ -68,6 +68,10 @@ namespace
 		TEXT("ch.AI.ClassicDrift"), 0,
 		TEXT("Test helper: 1 = computer drivers keep the classic drift instead of the brake trigger drift feel of human drivers (to compare). Read when a driver takes a car."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarTestSeed(
+		TEXT("ch.AI.TestSeed"), 0,
+		TEXT("Test helper: mixed into every computer driver's seed, so the same grid gets other drivers (personality, mistakes, start boost). 0 = the drivers' own seeds. Read when a driver is set up."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> CVarOvertakePatience(
 		TEXT("ch.AI.OvertakePatience"), -1.f,
 		TEXT("Override every computer driver's OvertakePatience (s stuck behind a car before passing it at the same speed; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
@@ -155,7 +159,10 @@ void ARaceAIController::Configure(const UAIDifficultyData* InDifficulty, int32 I
 	// The same seed always gives the same driver: nothing random happens while driving (mistakes are
 	// rolled from MistakeSeed, the lap and the place on the track). The order of the draws is fixed.
 	// The seed is scrambled first: neighbouring seeds (grid slots 1, 2, 3 ...) would otherwise give neighbouring drivers.
-	FRandomStream Stream(static_cast<int32>(MurmurFinalize32(static_cast<uint32>(InSeed))));
+	// ch.AI.TestSeed gives the same grid other drivers, so a measurement can be repeated over several races.
+	const int32 TestSeed = CVarTestSeed.GetValueOnGameThread();
+	const uint32 DriverSeed = TestSeed != 0 ? HashCombineFast(static_cast<uint32>(InSeed), static_cast<uint32>(TestSeed)) : static_cast<uint32>(InSeed);
+	FRandomStream Stream(static_cast<int32>(MurmurFinalize32(DriverSeed)));
 	Personality.LineBias = Stream.FRandRange(-1.f, 1.f);
 	Personality.Courage = Stream.FRandRange(-1.f, 1.f);
 	Personality.Pace = Stream.FRand();
