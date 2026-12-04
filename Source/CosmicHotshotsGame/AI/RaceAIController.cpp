@@ -34,7 +34,7 @@ namespace
 	constexpr float StrandSideDistance = 3000.f;
 
 	/** Lap statistics: a car this close ahead (cm along the track) and in the same lane (cm sideways) means driving in a queue behind it. */
-	constexpr float QueueAheadDistance = 2000.f;
+	constexpr float StatsQueueAheadDistance = 2000.f;
 	constexpr float QueueLaneWidth = 330.f;
 
 	/** FORCE_PASS log: a forced pass is followed this long (s); it counts as passed once the other car is this far behind (cm). */
@@ -758,7 +758,7 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 		for (const FRaceAIOtherCar& Other : OtherCars)
 		{
 			const float Ahead = Track->WrappedDelta(DriverState.TrackDistance, Other.TrackDistance);
-			if (Ahead > 0.f && Ahead < QueueAheadDistance && FMath::Abs(Other.LateralOffset - DriverState.LateralOffset) < QueueLaneWidth)
+			if (Ahead > 0.f && Ahead < StatsQueueAheadDistance && FMath::Abs(Other.LateralOffset - DriverState.LateralOffset) < QueueLaneWidth)
 			{
 				LapStats.QueueSeconds += Context.DeltaTime;
 				break;
@@ -797,7 +797,7 @@ void ARaceAIController::UpdateForcePassLog(const FVehicleStepInputContext& Conte
 	{
 		// The car it was queued behind: the nearest one ahead in its lane.
 		int32 NewTargetId = INDEX_NONE;
-		float BestAhead = QueueAheadDistance;
+		float BestAhead = StatsQueueAheadDistance;
 		for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
 		{
 			const FRaceStepRacer& Racer = Race.Racers[Id];

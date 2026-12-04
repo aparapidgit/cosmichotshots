@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Race/TrackRecovery.h"
 #include "Vehicle/HoverSim.h"
 #include "Vehicle/StartBoost.h"
 #include "Vehicle/VehicleImpactSim.h"
@@ -230,6 +231,29 @@ private:
 
 	/** This car's driver id in the race tracker (found on the first race step). */
 	int32 RaceRacerId = INDEX_NONE;
+
+	/**
+	 * A human driver's car is put back on the track: when the reset button was held long enough, or by itself
+	 * when the car is off the track or upside down (the rule computer drivers have, FTrackRecovery; values in
+	 * URaceTuningData "Player recovery"). Decided here, in the physics step, so it is the same at every frame
+	 * rate. Not for a car a step driver (the AI) drives: that driver has its own recovery.
+	 */
+	void StepPlayerRecovery(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleInputState& StepInput, float SimTime, float DeltaTime);
+
+	/** Moves the car to a new place in this step (put back on the track). */
+	void ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn);
+
+	FTrackRecovery PlayerRecovery;
+	FTrackRecoveryParams PlayerRecoveryParams;
+	/** The track line the car is put back on. Null in levels without a track. */
+	TSharedPtr<const class FTrackSplineTable> RecoveryTrack;
+	float PlayerResetHoldTime = 1.f;
+	float PlayerResetCooldown = 3.f;
+	/** Seconds the reset button has been held; a put-back needs a new press. */
+	float ResetHeldSeconds = 0.f;
+	bool bResetNeedsRelease = false;
+	float ResetCooldownRemaining = 0.f;
+	bool bTestStranded = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const class UCharacterDefinition> Character;

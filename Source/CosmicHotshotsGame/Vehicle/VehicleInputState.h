@@ -51,4 +51,8 @@ struct FVehicleInputState
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	bool bUseItem = false;
+
+	/** Hold to be put back on the track (a stuck human driver); computer drivers are put back by their own rule. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
+	bool bReset = false;
 };

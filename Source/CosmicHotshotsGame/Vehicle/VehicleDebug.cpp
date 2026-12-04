@@ -110,6 +110,18 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Vehicle.StartBoost.Impulse"), UseAssetValue,
 		TEXT("Override the start boost kick in cm/s. Negative = use the tuning data asset."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> StrandPlayerAt(
+		TEXT("ch.Test.StrandPlayerAt"), 0.f,
+		TEXT("Test helper: at this simulation time (s) the player's car is thrown far off the track once (it must be put back). 0 = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> HoldResetAt(
+		TEXT("ch.Test.HoldResetAt"), 0.f,
+		TEXT("Test helper: from this simulation time (s) the scripted player holds the reset button for ch.Test.HoldResetFor seconds. 0 = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> HoldResetFor(
+		TEXT("ch.Test.HoldResetFor"), 1.5f,
+		TEXT("Test helper: seconds the scripted player holds the reset button (see ch.Test.HoldResetAt)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> StartThrottleBefore(
 		TEXT("ch.Test.StartThrottleBefore"), -1.f,
 		TEXT("Test helper: a scripted player's car presses the throttle this many seconds before GO (start boost). Negative = only at GO."), ECVF_Cheat);

@@ -14,6 +14,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "Race/RaceGameState.h"
 #include "Race/RaceTrackerComponent.h"
+#include "Race/RaceTuningData.h"
 #include "Race/TrackSplineActor.h"
 #include "Race/TrackSplineTable.h"
 #include "UnrealClient.h"
@@ -32,6 +33,9 @@ namespace
 
 	constexpr float KmhToCmPerSecond = 100000.f / 3600.f;
 	constexpr float CmPerSecondToKmh = 1.f / KmhToCmPerSecond;
+
+	/** Test helper ch.Test.StrandPlayerAt: how far past the track edge (cm) the player's car is thrown. */
+	constexpr float PlayerStrandSideDistance = 3000.f;
 
 	// Debug display only.
 	constexpr float DebugPointSize = 8.f;
@@ -321,6 +325,21 @@ void UHoverMovementComponent::BeginPlay()
 	AutopilotTrack = ATrackSplineActor::FindTable(GetWorld());
 #endif
 
+	// Player recovery: the track line and the race's values, fetched here on the game thread.
+	RecoveryTrack = ATrackSplineActor::FindTable(GetWorld());
+	const URaceTuningData* RaceTuning = GetDefault<UCosmicHotshotsSettings>()->RaceTuning.LoadSynchronous();
+	if (!RaceTuning)
+	{
+		RaceTuning = GetDefault<URaceTuningData>();
+	}
+	PlayerResetHoldTime = RaceTuning->PlayerResetHoldTime;
+	PlayerResetCooldown = RaceTuning->PlayerResetCooldown;
+	// A human standing still is not stuck (it may be waiting on purpose): only the button puts it back then.
+	PlayerRecoveryParams.NoProgressTime = TNumericLimits<float>::Max();
+	PlayerRecoveryParams.OffTrackTime = RaceTuning->PlayerOffTrackTime > 0.f ? RaceTuning->PlayerOffTrackTime : TNumericLimits<float>::Max();
+	PlayerRecoveryParams.BackDistance = RaceTuning->PlayerRecoveryBackDistance;
+	PlayerRecoveryParams.Speed = RaceTuning->PlayerRecoverySpeedKmh * KmhToCmPerSecond;
+
 	// Enabled here, not in the constructor, so the physics step never sees a component that is not active yet.
 	SetAsyncPhysicsTickEnabled(true);
 }
@@ -442,6 +461,109 @@ void UHoverMovementComponent::StepStartBoost(Chaos::FRigidBodyHandle_Internal& B
 	static const TCHAR* ResultNames[] = { TEXT("none"), TEXT("perfect"), TEXT("early"), TEXT("late") };
 	UE_LOG(LogCosmicVehicle, Log, TEXT("START_BOOST %s result=%s pressBefore=%.3f kick=%.0f"),
 		*GetNameSafe(GetOwner()), ResultNames[static_cast<int32>(Result)], StartBoost.GetPressLead(), Impulse);
+}
+
+void UHoverMovementComponent::ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn)
+{
+	Body.SetX(Respawn.Location);
+	Body.SetR(Respawn.Rotation);
+	Body.SetV(Respawn.Velocity);
+	Body.SetW(FVector::ZeroVector);
+	SimState.DriftBoost.bDrifting = false;
+	SimState.DriftBoost.DriftDirection = 0.f;
+}
+
+void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleInputState& StepInput, float SimTime, float DeltaTime)
+{
+	SimState.ResetHoldProgress = 0.f;
+	URaceTrackerComponent* Tracker = RaceTracker.Get();
+	if (!Tracker || !RecoveryTrack.IsValid())
+	{
+		return;
+	}
+	if (RaceRacerId == INDEX_NONE)
+	{
+		RaceRacerId = Tracker->FindRacerId(Cast<ARaceVehicle>(GetOwner()));
+	}
+	// Where the cars were after the previous step (the same for every car, whichever steps first).
+	const FRaceStepView& Race = Tracker->GetViewForStep(SimTime);
+	if (!Race.Racers.IsValidIndex(RaceRacerId))
+	{
+		return;
+	}
+	const FRaceStepRacer& Self = Race.Racers[RaceRacerId];
+	if (!Self.bHuman || !Self.bInRace || !Self.bStarted || Self.bFinished)
+	{
+		return;
+	}
+
+	bool bResetHeld = StepInput.bReset;
+#if !UE_BUILD_SHIPPING
+	const float HoldResetAt = CosmicHotshots::VehicleCVars::HoldResetAt.GetValueOnAnyThread();
+	bResetHeld = bResetHeld || (HoldResetAt > 0.f && ElapsedSimTime >= HoldResetAt
+		&& ElapsedSimTime < HoldResetAt + CosmicHotshots::VehicleCVars::HoldResetFor.GetValueOnAnyThread());
+	const float StrandAt = CosmicHotshots::VehicleCVars::StrandPlayerAt.GetValueOnAnyThread();
+	if (StrandAt > 0.f && !bTestStranded && ElapsedSimTime >= StrandAt)
+	{
+		// Test helper: thrown far past the track edge, standing.
+		bTestStranded = true;
+		const FTrackFrame Frame = RecoveryTrack->GetFrameAtDistance(Self.TrackDistance);
+		FVehicleRespawn Strand;
+		Strand.Location = FVector(Body.X()) + Frame.Right * (RecoveryTrack->GetHalfWidth() + PlayerStrandSideDistance);
+		Strand.Rotation = FQuat(Body.R());
+		ApplyRespawn(Body, Strand);
+		UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_STRAND %s t=%.3f dist=%.0f"), *GetNameSafe(GetOwner()), ElapsedSimTime, Self.TrackDistance);
+		return;
+	}
+#endif
+
+	// The button: held for the hold time, once per press, and not right after a put-back.
+	ResetCooldownRemaining = FMath::Max(ResetCooldownRemaining - DeltaTime, 0.f);
+	if (!bResetHeld)
+	{
+		ResetHeldSeconds = 0.f;
+		bResetNeedsRelease = false;
+	}
+	else if (!bResetNeedsRelease && ResetCooldownRemaining <= 0.f)
+	{
+		ResetHeldSeconds += DeltaTime;
+	}
+	const bool bRequested = bResetHeld && !bResetNeedsRelease && ResetCooldownRemaining <= 0.f && ResetHeldSeconds >= PlayerResetHoldTime;
+	SimState.ResetHoldProgress = PlayerResetHoldTime > 0.f ? FMath::Clamp(ResetHeldSeconds / PlayerResetHoldTime, 0.f, 1.f) : 0.f;
+
+	const FTrackSplineTable& Track = *RecoveryTrack;
+	const TOptional<FVehicleRespawn> Respawn = PlayerRecovery.Step(Track, PlayerRecoveryParams, FVector(Body.X()), FQuat(Body.R()),
+		Self.TrackDistance, Self.LateralOffset, Track.GetHalfWidth(),
+		[this, &Race, &Track](float SpotDistance, float Lateral)
+		{
+			for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
+			{
+				const FRaceStepRacer& Other = Race.Racers[Id];
+				if (Id != RaceRacerId && Other.bInRace
+					&& FMath::Abs(Track.WrappedDelta(SpotDistance, Other.TrackDistance)) < PlayerRecoveryParams.ClearAlong
+					&& FMath::Abs(Other.LateralOffset - Lateral) < PlayerRecoveryParams.ClearSide)
+				{
+					return true;
+				}
+			}
+			return false;
+		},
+		DeltaTime, bRequested);
+	if (!Respawn.IsSet())
+	{
+		return;
+	}
+
+	ApplyRespawn(Body, *Respawn);
+	ResetHeldSeconds = 0.f;
+	bResetNeedsRelease = true;
+	ResetCooldownRemaining = PlayerResetCooldown;
+	SimState.ResetHoldProgress = 0.f;
+	++SimState.PlayerRespawnCount;
+	static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown"), TEXT("button") };
+	UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_RESPAWN %s t=%.3f reason=%s from=%.0f to=%.0f lateral=%.0f"),
+		*GetNameSafe(GetOwner()), ElapsedSimTime, ReasonNames[static_cast<int32>(PlayerRecovery.LastReason)], Self.TrackDistance,
+		PlayerRecovery.LastRespawnDistance, Track.Project(Respawn->Location).LateralOffset);
 }
 
 void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
@@ -968,14 +1090,13 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 			// A stuck computer driver asks to be put back on the track (same move as a Warp Gate).
 			if (const TOptional<FVehicleRespawn> Respawn = StepInputSource->TakeRespawn())
 			{
-				Body->SetX(Respawn->Location);
-				Body->SetR(Respawn->Rotation);
-				Body->SetV(Respawn->Velocity);
-				Body->SetW(FVector::ZeroVector);
-				SimState.DriftBoost.bDrifting = false;
-				SimState.DriftBoost.DriftDirection = 0.f;
+				ApplyRespawn(*Body, *Respawn);
 			}
 		}
+	}
+	if (!bStepDriver && !bRaceLocked)
+	{
+		StepPlayerRecovery(*Body, StepInput, SimTime, DeltaTime);
 	}
 	if (bStepDriver)
 	{

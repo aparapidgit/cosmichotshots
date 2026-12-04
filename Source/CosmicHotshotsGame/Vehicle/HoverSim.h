@@ -249,6 +249,10 @@ struct FHoverSimState
 	float SlipAngle = 0.f;
 	float Yaw = 0.f;
 	float DeltaTime = 0.f;
+	/** Human driver's reset: 0..1, how far the held reset button has got; 1 = the car is put back. For the HUD. */
+	float ResetHoldProgress = 0.f;
+	/** Number of times a human driver's car was put back on the track. Lets the HUD notice a new one. */
+	int32 PlayerRespawnCount = 0;
 };
 
 /**

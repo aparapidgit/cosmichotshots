@@ -80,4 +80,26 @@ public:
 	/** Seconds after the first human finishes before the race ends for everybody still driving. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race", meta = (ClampMin = "0.0"))
 	float FinishTimeout = 30.f;
+
+	// Player recovery: a human driver is put back on the track like a stuck computer driver (FTrackRecovery),
+	// by holding the reset button or, off the track or upside down, by itself.
+
+	/** Seconds the reset button has to be held before the car is put back. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
+	float PlayerResetHoldTime = 1.f;
+
+	/** Seconds after being put back before the button works again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
+	float PlayerResetCooldown = 3.f;
+
+	/** Seconds off the track or upside down before a human's car is put back by itself. 0 = never by itself. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
+	float PlayerOffTrackTime = 3.f;
+
+	/** The car comes back this far (cm) behind the last place where it was making progress, at this speed (km/h). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
+	float PlayerRecoveryBackDistance = 500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
+	float PlayerRecoverySpeedKmh = 40.f;
 };

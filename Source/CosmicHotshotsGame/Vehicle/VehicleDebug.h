@@ -96,6 +96,13 @@ namespace CosmicHotshots::VehicleCVars
 	/** Test helper: boost meter value (0..1) given to the player's car at start. Negative = leave as is. */
 	extern TAutoConsoleVariable<float> StartBoostCharge;
 
+	/** Test helper: at this simulation time (s) the player's car is thrown far off the track once (it must be put back). 0 = off. */
+	extern TAutoConsoleVariable<float> StrandPlayerAt;
+
+	/** Test helper: from this simulation time (s) the scripted player holds the reset button for HoldResetFor seconds. 0 = off. */
+	extern TAutoConsoleVariable<float> HoldResetAt;
+	extern TAutoConsoleVariable<float> HoldResetFor;
+
 	/** Test helper: take one screenshot at this simulation time (seconds). 0 = off. */
 	extern TAutoConsoleVariable<float> ScreenshotTime;
 
