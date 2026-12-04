@@ -37,6 +37,9 @@ namespace
 	constexpr int32 HudLapFontSize = 22;
 	constexpr int32 HudInfoFontSize = 16;
 	constexpr float HudLineGap = 2.f;
+	/** Reset line: cells of the hold bar, and how long (s) "back on track" stays. */
+	constexpr int32 HudResetBarCells = 8;
+	constexpr float HudResetMessageSeconds = 2.f;
 
 	// Energy Core meter: bottom centre, above the edge.
 	constexpr float HudMeterWidth = 420.f;
@@ -171,6 +174,8 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 		StatusBox->AddChildToVerticalBox(PassiveText)->SetHorizontalAlignment(HAlign_Right);
 		AbilityText = MakeText(HudInfoFontSize);
 		StatusBox->AddChildToVerticalBox(AbilityText)->SetHorizontalAlignment(HAlign_Right);
+		ResetText = MakeText(HudInfoFontSize);
+		StatusBox->AddChildToVerticalBox(ResetText)->SetHorizontalAlignment(HAlign_Right);
 		StatusSlot = Root->AddChildToCanvas(StatusBox);
 		StatusSlot->SetAnchors(FAnchors(1.f, 1.f));
 		StatusSlot->SetAlignment(FVector2D(1.0, 1.0));
@@ -206,7 +211,7 @@ void URaceHudWidget::ApplyLayout(bool bCompact)
 	SetFontSize(PlaceText, bCompact ? HudCompactPlaceFontSize : HudPlaceFontSize);
 	SetFontSize(LapText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
 	SetFontSize(ItemSlotText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
-	for (UTextBlock* Info : { EffectsText.Get(), PassiveText.Get(), AbilityText.Get() })
+	for (UTextBlock* Info : { EffectsText.Get(), PassiveText.Get(), AbilityText.Get(), ResetText.Get() })
 	{
 		SetFontSize(Info, bCompact ? HudCompactInfoFontSize : HudInfoFontSize);
 	}
@@ -271,6 +276,29 @@ void URaceHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdatePassiveAndEffects(*OwnVehicle);
 	HudTime += InDeltaTime;
 	UpdateAbility(*OwnVehicle);
+	UpdateReset(*OwnVehicle, InDeltaTime);
+}
+
+void URaceHudWidget::UpdateReset(const ARaceVehicle& OwnVehicle, float DeltaSeconds)
+{
+	// Reset: a bar that fills while the button is held, then a short message once the car is back on the track.
+	const FHoverSimState& SimState = OwnVehicle.GetHoverMovement()->GetSimState();
+	if (SimState.PlayerRespawnCount != SeenRespawnCount)
+	{
+		SeenRespawnCount = SimState.PlayerRespawnCount;
+		ResetMessageRemaining = HudResetMessageSeconds;
+	}
+	ResetMessageRemaining = FMath::Max(ResetMessageRemaining - DeltaSeconds, 0.f);
+	if (SimState.ResetHoldProgress > 0.f)
+	{
+		const int32 Filled = FMath::Clamp(FMath::FloorToInt32(SimState.ResetHoldProgress * HudResetBarCells), 0, HudResetBarCells);
+		ResetText->SetText(FText::Format(LOCTEXT("ResetHold", "RESET  [{0}{1}]"),
+			FText::FromString(FString::ChrN(Filled, TEXT('#'))), FText::FromString(FString::ChrN(HudResetBarCells - Filled, TEXT('-')))));
+	}
+	else
+	{
+		ResetText->SetText(ResetMessageRemaining > 0.f ? LOCTEXT("ResetDone", "BACK ON TRACK") : FText::GetEmpty());
+	}
 }
 
 bool URaceHudWidget::IsCharacterPowerActive(const ARaceVehicle& Vehicle)

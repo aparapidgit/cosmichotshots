@@ -365,6 +365,7 @@ void ARacePlayerController::PlayerTick(float DeltaTime)
 	Input.bBoost = GetButtonValue(DrivingInput->Boost);
 	Input.bUseAbility = GetButtonValue(DrivingInput->Ability);
 	Input.bUseItem = GetButtonValue(DrivingInput->UseItem);
+	Input.bReset = GetButtonValue(DrivingInput->Reset);
 
 	Vehicle->SetInput(Input);
 

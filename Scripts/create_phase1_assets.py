@@ -2,7 +2,7 @@
 create_phase1_assets.py  -  Creates the Phase 1 data assets (Cosmic Hotshots, UE 5.7)
 
 Creates what is missing and never replaces what exists:
-  /Game/Input/Actions/IA_Throttle, IA_Brake, IA_Steer, IA_Boost, IA_Ability, IA_UseItem, IA_LookBack
+  /Game/Input/Actions/IA_Throttle, IA_Brake, IA_Steer, IA_Boost, IA_Ability, IA_UseItem, IA_LookBack, IA_Reset
                       (drift is on the brake trigger; IA_Drift, IA_DriftLeft and IA_DriftRight from older layouts are no longer used)
   /Game/Input/IMC_Driving              default gamepad + keyboard bindings
   /Game/Input/DA_DrivingInput          UDrivingInputConfig pointing at the assets above
@@ -53,6 +53,7 @@ ACTIONS = {
     "IA_Ability": unreal.InputActionValueType.BOOLEAN,
     "IA_UseItem": unreal.InputActionValueType.BOOLEAN,
     "IA_LookBack": unreal.InputActionValueType.BOOLEAN,
+    "IA_Reset": unreal.InputActionValueType.BOOLEAN,
 }
 
 # (action, key name, modifiers)   modifiers: "negate", "deadzone"
@@ -76,6 +77,8 @@ BINDINGS = [
     ("IA_UseItem", "F", []),
     ("IA_LookBack", "Gamepad_FaceButton_Top", []),
     ("IA_LookBack", "C", []),
+    ("IA_Reset", "Gamepad_DPad_Down", []),
+    ("IA_Reset", "BackSpace", []),
 ]
 
 # Layout changes for an IMC_Driving made by an older version of this script.
@@ -107,6 +110,7 @@ CONFIG_ACTIONS = {
     "ability": "IA_Ability",
     "use_item": "IA_UseItem",
     "look_back": "IA_LookBack",
+    "reset": "IA_Reset",
 }
 
 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()

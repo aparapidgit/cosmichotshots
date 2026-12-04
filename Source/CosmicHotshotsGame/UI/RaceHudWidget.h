@@ -42,6 +42,7 @@ private:
 	void UpdateItemSlot(const ARaceGameState& RaceState, const ARaceVehicle& OwnVehicle);
 	void UpdatePassiveAndEffects(const ARaceVehicle& OwnVehicle);
 	void UpdateAbility(const ARaceVehicle& OwnVehicle);
+	void UpdateReset(const ARaceVehicle& OwnVehicle, float DeltaSeconds);
 
 	/** Small viewports (split-screen): smaller text, a narrower Energy Core meter, and the status lines above it. */
 	void ApplyLayout(bool bCompact);
@@ -91,6 +92,12 @@ private:
 	/** The active ability: ready, running, cooling down (grey, coming back to colour), or why it cannot fire. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> AbilityText;
+
+	/** Reset: how far the held reset button has got, and "back on track" for a moment after the car was put back. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ResetText;
+	int32 SeenRespawnCount = 0;
+	float ResetMessageRemaining = 0.f;
 
 	/** Which standings lines are drawn glowing (so the font is only changed when that changes). */
 	TArray<bool> StandingGlow;

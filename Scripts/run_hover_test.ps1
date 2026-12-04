@@ -82,6 +82,11 @@
 #   Countdown:        -Countdown 3 -Seconds 8 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.AIOpponents 3"   (nobody moves before t=3)
 #   Stuck computer driver put back (racer id 1 thrown off the track at 20 s: AI_STRAND, then AI_RESPAWN reason=offTrack about 2 s later):
 #                     -Seconds 80 -LogInterval 10 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StrandAIAt 20"
+#   Human driver put back (the player's car; the lines must match at 30, 60 and 144 FPS):
+#     thrown off the track at 20 s: PLAYER_STRAND, then PLAYER_RESPAWN reason=offTrack 3 s later
+#                     -Seconds 75 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 3,ch.Race.AIDifficulty 1,ch.Test.StrandPlayerAt 20"
+#     reset button held from 20 s (for ch.Test.HoldResetFor, 1.5 s): PLAYER_RESPAWN reason=button at 21 s; "ch.Test.HoldResetFor 0.5" gives none
+#                     the same with "ch.Test.HoldResetAt 20" instead of ch.Test.StrandPlayerAt
 #   Start boost (START_BOOST lines: player perfect at 0.2, early at 0.6, late at -1; computer drivers by chance):
 #                     -Countdown 3 -Seconds 6 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StartThrottleBefore 0.2"
 #   Whole flow:     -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Test.AutoSelectCharacter 4"

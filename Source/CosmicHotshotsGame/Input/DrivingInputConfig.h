@@ -58,6 +58,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
 	TObjectPtr<UInputAction> LookBack;
 
+	/** Hold to be put back on the track (how long: URaceTuningData::PlayerResetHoldTime). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions")
+	TObjectPtr<UInputAction> Reset;
+
 	// ------------------------------------------------- Brake trigger drift
 	// The brake trigger (L2 / S) also drifts (see Player/TriggerDriftInput.h): with the throttle held a
 	// press drifts to the stick's side; without throttle one press slows down, two quick presses brake.
