@@ -33,6 +33,14 @@ namespace
 	/** Test helper ch.Test.StrandAIAt: how far past the track edge (cm) the driver is thrown. */
 	constexpr float StrandSideDistance = 3000.f;
 
+	/** Lap statistics: a car this close ahead (cm along the track) and in the same lane (cm sideways) means driving in a queue behind it. */
+	constexpr float QueueAheadDistance = 2000.f;
+	constexpr float QueueLaneWidth = 330.f;
+
+	/** The difficulty's OvertakePatience is scaled from this (most careful driver) to this (most aggressive). */
+	constexpr float OvertakePatienceCareful = 1.5f;
+	constexpr float OvertakePatienceAggressive = 0.5f;
+
 	TAutoConsoleVariable<float> CVarStrandAt(
 		TEXT("ch.Test.StrandAIAt"), 0.f,
 		TEXT("Test helper: at this simulation time (s) the computer driver with racer id 1 is thrown far off the track once (it must be put back). 0 = off."), ECVF_Cheat);
@@ -52,6 +60,10 @@ namespace
 	TAutoConsoleVariable<int32> CVarClassicDrift(
 		TEXT("ch.AI.ClassicDrift"), 0,
 		TEXT("Test helper: 1 = computer drivers keep the classic drift instead of the brake trigger drift feel of human drivers (to compare). Read when a driver takes a car."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarOvertakePatience(
+		TEXT("ch.AI.OvertakePatience"), -1.f,
+		TEXT("Override every computer driver's OvertakePatience (s stuck behind a car before passing it at the same speed; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarDriftTightness(
 		TEXT("ch.AI.DriftTightness"), -1.f,
@@ -355,6 +367,8 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.DefendShift = Data->DefendMaxShift * Personality.Aggression;
 	Params.InsidePassShare = 1.f - Personality.Aggression;
 	Params.OvertakeBoostCharge = Data->OvertakeBoostCharge;
+	Params.OvertakePatience = (CVarOvertakePatience.GetValueOnAnyThread() >= 0.f ? CVarOvertakePatience.GetValueOnAnyThread() : Data->OvertakePatience)
+		* FMath::Lerp(OvertakePatienceCareful, OvertakePatienceAggressive, Personality.Aggression);
 	Params.MistakeChance = Data->MistakeChance;
 	Params.MistakeLiftTime = Data->MistakeLiftTime;
 	Params.MistakeWideOffset = Data->MistakeWideOffset;
@@ -654,9 +668,9 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	const int32 Lap = Race.Racers[RacerId].LapsCompleted;
 	if (StatsLap != INDEX_NONE && Lap != StatsLap)
 	{
-		UE_LOG(LogCosmicRace, Log, TEXT("AI_LAP %s t=%.4f lap=%d boost=%.2fs boosts=%d drift=%.2fs closePass=%.2fs touches=%d mistakes=%d overslides=%d respawns=%d lineError=%.0f max=%.0f"),
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_LAP %s t=%.4f lap=%d boost=%.2fs boosts=%d drift=%.2fs closePass=%.2fs touches=%d mistakes=%d overslides=%d respawns=%d queue=%.2fs lineError=%.0f max=%.0f"),
 			*VehicleName, Race.RaceTime, Lap, LapStats.BoostSeconds, LapStats.Boosts, LapStats.DriftSeconds, LapStats.ClosePassSeconds, LapStats.Touches, LapStats.Mistakes,
-			LapStats.Overslides, LapStats.Respawns, LapStats.LineErrorSum / FMath::Max(LapStats.Seconds, UE_SMALL_NUMBER), LapStats.MaxLineError);
+			LapStats.Overslides, LapStats.Respawns, LapStats.QueueSeconds, LapStats.LineErrorSum / FMath::Max(LapStats.Seconds, UE_SMALL_NUMBER), LapStats.MaxLineError);
 		LapStats = FLapStats();
 	}
 
@@ -684,6 +698,19 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	LapStats.MaxLineError = FMath::Max(LapStats.MaxLineError, LineError);
 	LapStats.LineErrorSum += LineError * Context.DeltaTime;
 	LapStats.Seconds += Context.DeltaTime;
+	// Queue: right behind another car in the same lane (where the drivers were after the previous step).
+	if (Track.IsValid() && DriverState.TrackDistance >= 0.f)
+	{
+		for (const FRaceAIOtherCar& Other : OtherCars)
+		{
+			const float Ahead = Track->WrappedDelta(DriverState.TrackDistance, Other.TrackDistance);
+			if (Ahead > 0.f && Ahead < QueueAheadDistance && FMath::Abs(Other.LateralOffset - DriverState.LateralOffset) < QueueLaneWidth)
+			{
+				LapStats.QueueSeconds += Context.DeltaTime;
+				break;
+			}
+		}
+	}
 	StatsLockout = DriftBoost.ClosePassLockoutRemaining;
 #endif
 }

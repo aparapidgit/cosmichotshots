@@ -132,6 +132,8 @@ private:
 		int32 Overslides = 0;
 		/** Times the car was put back on the track (stuck). */
 		int32 Respawns = 0;
+		/** Seconds right behind another car in the same lane (a queue). */
+		float QueueSeconds = 0.f;
 		/** Largest distance (cm) between the car and the line it was steering for. */
 		float MaxLineError = 0.f;
 		float LineErrorSum = 0.f;

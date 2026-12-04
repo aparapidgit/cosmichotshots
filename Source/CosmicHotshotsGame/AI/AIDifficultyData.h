@@ -193,6 +193,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0", ClampMax = "1.0"))
 	float OvertakeBoostCharge = 0.2f;
 
+	/**
+	 * Seconds stuck right behind a car in the same lane before the driver goes for the pass even though that
+	 * car is not slower (pulling out of its wake, on its own pace). Scaled by the driver's aggression
+	 * (x1.5 for the most careful, x0.5 for the most aggressive). 0 = only ever passes slower cars.
+	 * Off (0) in every difficulty: at 2 s the drivers overtook less on both tracks (Hard on the test track
+	 * 39 overtakes instead of 60 in 3 laps) and the winner was no faster; ch.AI.OvertakePatience tries a value.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0"))
+	float OvertakePatience = 0.f;
+
 	// Recovery: a stuck driver is put back on the track (behind where it got stuck, so it gains nothing)
 
 	/** Seconds without RecoveryProgressDistance of progress along the track that count as stuck. 0 = never put back for that. */

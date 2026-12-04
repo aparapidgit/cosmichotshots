@@ -124,6 +124,8 @@ struct FRaceAIDriverParams
 	/** Overtaking: 0..1, how readily the driver takes the inside instead of the side with more room; meter needed to boost past. */
 	float InsidePassShare = 0.5f;
 	float OvertakeBoostCharge = 0.2f;
+	/** Seconds stuck in a queue behind a car before passing it even at the same speed. 0 = never. */
+	float OvertakePatience = 0.f;
 	/** Small seeded mistakes: chance per stretch of track, and their size. */
 	float MistakeChance = 0.f;
 	float MistakeLiftTime = 0.f;
@@ -250,6 +252,10 @@ struct FRaceAIDriverState
 	/** Overtaking: the side the driver committed to (+1 right, -1 left, 0 none) and how long (s) the commitment still holds without a car to pass. */
 	float PassSide = 0.f;
 	float PassHoldRemaining = 0.f;
+	/** Seconds right behind a car in the same lane (a queue); the pass is forced once it reaches OvertakePatience. */
+	float QueueTime = 0.f;
+	/** Seconds left of a pass the driver forced after queueing (the car ahead counts as one to pass, slower or not). */
+	float ForcePassRemaining = 0.f;
 	/** Defending: holding DefendLateral against a car behind; false again once that car is alongside or gone. */
 	bool bDefending = false;
 	float DefendLateral = 0.f;

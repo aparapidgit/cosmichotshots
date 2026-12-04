@@ -86,6 +86,10 @@ namespace
 	constexpr float AvoidMinClosingSpeed = 100.f;
 	/** Closer than this (cm) behind a car it cannot get around yet: match its speed. */
 	constexpr float TailgateDistance = 900.f;
+	/** A car this close ahead (cm) in the same lane (AvoidWidth) is one the driver queues behind. */
+	constexpr float QueueAheadDistance = 2000.f;
+	/** A pass forced after queueing is kept up this long (s): out of the lane the car ahead no longer counts as a queue. */
+	constexpr float ForcePassCommitTime = 3.f;
 	/** An overtaking side is kept for this long (s) after the car to pass is no longer in the way, so the driver does not dither. */
 	constexpr float PassCommitTime = 1.f;
 
@@ -477,14 +481,38 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		}
 	}
 
-	// --- Other cars: the nearest slower car ahead that sits on this line.
+	// --- Queue: right behind a car in the same lane. Stuck there long enough, the driver passes it even when
+	// that car is not slower: out of its wake the car behind runs on its own pace (and its slipstream).
+	bool bQueued = false;
+	for (const FRaceAIOtherCar& Other : Input.Others)
+	{
+		const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+		if (Ahead > 0.f && Ahead < QueueAheadDistance && FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth)
+		{
+			bQueued = true;
+			break;
+		}
+	}
+	State.QueueTime = bQueued ? State.QueueTime + Input.DeltaTime : 0.f;
+	if (Params.OvertakePatience > 0.f && State.QueueTime >= Params.OvertakePatience)
+	{
+		State.ForcePassRemaining = ForcePassCommitTime;
+		State.QueueTime = 0.f;
+	}
+	else
+	{
+		State.ForcePassRemaining = FMath::Max(State.ForcePassRemaining - Input.DeltaTime, 0.f);
+	}
+	const bool bForcePass = State.ForcePassRemaining > 0.f;
+
+	// --- Other cars: the nearest slower car ahead that sits on this line (any car ahead on it when forcing a pass).
 	const float AvoidRange = AvoidAheadBase + Speed * AvoidAheadTime;
 	const FRaceAIOtherCar* Blocker = nullptr;
 	float BlockerAhead = AvoidRange;
 	for (const FRaceAIOtherCar& Other : Input.Others)
 	{
 		const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
-		if (Ahead <= 0.f || Ahead >= BlockerAhead || Other.Speed > Speed - AvoidMinClosingSpeed)
+		if (Ahead <= 0.f || Ahead >= BlockerAhead || (!bForcePass && Other.Speed > Speed - AvoidMinClosingSpeed))
 		{
 			continue;
 		}
