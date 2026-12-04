@@ -644,11 +644,15 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// --- Cars alongside: stay on this side of them (they do the same if they are computer drivers).
 	float LeftLimit = -TNumericLimits<float>::Max();
 	float RightLimit = TNumericLimits<float>::Max();
+	// One of them is level with this car or ahead of it (not behind).
+	bool bAlongsideNotBehind = false;
 	for (const FRaceAIOtherCar& Other : Input.Others)
 	{
 		const float Sideways = Other.LateralOffset - State.LateralOffset;
-		if (FMath::Abs(Track.WrappedDelta(Distance, Other.TrackDistance)) < AlongsideLength && FMath::Abs(Sideways) < AlongsideWidth)
+		const float AheadOfThis = Track.WrappedDelta(Distance, Other.TrackDistance);
+		if (FMath::Abs(AheadOfThis) < AlongsideLength && FMath::Abs(Sideways) < AlongsideWidth)
 		{
+			bAlongsideNotBehind = bAlongsideNotBehind || AheadOfThis >= 0.f;
 			if (Sideways >= 0.f)
 			{
 				RightLimit = FMath::Min(RightLimit, Other.LateralOffset - AlongsideClearance);
@@ -661,11 +665,13 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	}
 	const bool bCarAlongside = LeftLimit > -TNumericLimits<float>::Max() || RightLimit < TNumericLimits<float>::Max();
 	// The walls are a limit too: with a car on one side and the wall on the other and no room for both,
-	// the driver holds the wall side and drops back instead of being squeezed into either.
+	// the driver holds the wall side and drops back instead of being squeezed into either. Only the car that
+	// is behind drops back: one squeezed by cars that are all behind it would brake into them, and two computer
+	// drivers nose to tail at a wall then crawl along together (seen for 35 s on Track_Corners).
 	const float WallLimit = FMath::Max(Params.TrackHalfWidth - Params.BodyHalfWidth - AlongsideWallGap, 0.f);
 	if (bCarAlongside)
 	{
-		if (LeftLimit > WallLimit || RightLimit < -WallLimit || LeftLimit > RightLimit)
+		if (bAlongsideNotBehind && (LeftLimit > WallLimit || RightLimit < -WallLimit || LeftLimit > RightLimit))
 		{
 			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(Speed - AlongsideYieldSpeed, 0.f));
 		}
