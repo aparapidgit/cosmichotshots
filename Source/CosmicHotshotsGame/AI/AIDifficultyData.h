@@ -197,11 +197,32 @@ public:
 	 * Seconds stuck right behind a car in the same lane before the driver goes for the pass even though that
 	 * car is not slower (pulling out of its wake, on its own pace). Scaled by the driver's aggression
 	 * (x1.5 for the most careful, x0.5 for the most aggressive). 0 = only ever passes slower cars.
-	 * Off (0) in every difficulty: at 2 s the drivers overtook less on both tracks (Hard on the test track
-	 * 39 overtakes instead of 60 in 3 laps) and the winner was no faster; ch.AI.OvertakePatience tries a value.
+	 * Off (0) in every difficulty for now. On its own (no conditions below) 7 % of these passes got past at
+	 * 2 s; with the conditions below 10 of 23 did (7 stayed ahead), far too few to change a race either way.
+	 * ch.AI.OvertakePatience tries a value; each pass writes a FORCE_PASS log line.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0"))
 	float OvertakePatience = 0.f;
+
+	/**
+	 * That pass (OvertakePatience) starts only with this much in the boost meter and where a boost can run
+	 * (not braking for a corner, no corner too tight for a boost just ahead). The driver boosts once it is
+	 * out of the car's lane, with whatever the meter holds. 0 = nothing needed, and no such boost.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OvertakeMinCharge = 0.2f;
+
+	/** Above 0: that pass also starts with this much slipstream (0..1) built up behind the car, whatever the meter holds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OvertakeMinSlipstream = 0.f;
+
+	/** The driver pulls out for that pass only once it is this close (cm) behind the car; until then it stays in the wake. 0 = from anywhere in the queue. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0"))
+	float OvertakePullOutGap = 900.f;
+
+	/** That pass is given up after this long (s) when the driver has not come closer to the car. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0"))
+	float OvertakeGiveUpTime = 1.5f;
 
 	// Recovery: a stuck driver is put back on the track (behind where it got stuck, so it gains nothing)
 

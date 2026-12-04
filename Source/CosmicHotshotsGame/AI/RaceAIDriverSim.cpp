@@ -90,6 +90,8 @@ namespace
 	constexpr float QueueAheadDistance = 2000.f;
 	/** A pass forced after queueing is kept up this long (s): out of the lane the car ahead no longer counts as a queue. */
 	constexpr float ForcePassCommitTime = 3.f;
+	/** A forced pass counts as getting somewhere once the gap to the car shrank by this much (cm); it is checked at OvertakeGiveUpTime. */
+	constexpr float ForcePassMinGain = 200.f;
 	/** An overtaking side is kept for this long (s) after the car to pass is no longer in the way, so the driver does not dither. */
 	constexpr float PassCommitTime = 1.f;
 
@@ -483,25 +485,60 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	// --- Queue: right behind a car in the same lane. Stuck there long enough, the driver passes it even when
 	// that car is not slower: out of its wake the car behind runs on its own pace (and its slipstream).
-	bool bQueued = false;
-	for (const FRaceAIOtherCar& Other : Input.Others)
+	// The pass needs something to pass with (boost in the meter, or the wake), and the driver stays in the
+	// wake until it is close; a pass that gets nowhere is given up early.
+	int32 QueuedBehind = INDEX_NONE;
+	float QueuedGap = QueueAheadDistance;
+	for (int32 Index = 0; Index < Input.Others.Num(); ++Index)
 	{
+		const FRaceAIOtherCar& Other = Input.Others[Index];
 		const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
-		if (Ahead > 0.f && Ahead < QueueAheadDistance && FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth)
+		if (Ahead > 0.f && Ahead < QueuedGap && FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth)
 		{
-			bQueued = true;
-			break;
+			QueuedBehind = Index;
+			QueuedGap = Ahead;
 		}
 	}
+	const bool bQueued = QueuedBehind != INDEX_NONE;
 	State.QueueTime = bQueued ? State.QueueTime + Input.DeltaTime : 0.f;
-	if (Params.OvertakePatience > 0.f && State.QueueTime >= Params.OvertakePatience)
+	const bool bCanPass = Input.BoostCharge >= Params.OvertakeMinCharge
+		|| (Params.OvertakeMinSlipstream > 0.f && Input.SlipstreamLevel >= Params.OvertakeMinSlipstream);
+	const bool bCloseEnough = Params.OvertakePullOutGap <= 0.f || QueuedGap <= Params.OvertakePullOutGap;
+	// Where a boost could not run (braking for a corner, or a corner too tight to boost through coming up)
+	// there is nothing to pass with either. Only asked for when the pass needs boost.
+	const auto IsGentleAhead = [&Track, &Params, Distance, Speed]()
+	{
+		const float BoostLookahead = Speed * BoostLookaheadTime;
+		for (float Ahead = 0.f; Ahead <= BoostLookahead; Ahead += BoostLookaheadStep)
+		{
+			if (FMath::Abs(Track.GetCurvatureAtDistance(Distance + Ahead)) > Params.BoostMaxCurvature)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	const bool bBoostCanRun = Params.OvertakeMinCharge <= 0.f || (Speed + BoostHazardMargin <= HazardSpeed && IsGentleAhead());
+	if (Params.OvertakePatience > 0.f && State.QueueTime >= Params.OvertakePatience && bCanPass && bCloseEnough && bBoostCanRun)
 	{
 		State.ForcePassRemaining = ForcePassCommitTime;
 		State.QueueTime = 0.f;
+		State.ForcePassTarget = QueuedBehind;
+		State.ForcePassStartGap = QueuedGap;
+		State.ForcePassTime = 0.f;
 	}
-	else
+	else if (State.ForcePassRemaining > 0.f)
 	{
 		State.ForcePassRemaining = FMath::Max(State.ForcePassRemaining - Input.DeltaTime, 0.f);
+		const float PreviousTime = State.ForcePassTime;
+		State.ForcePassTime += Input.DeltaTime;
+		// Checked once, as the give-up time passes.
+		if (Params.OvertakeGiveUpTime > 0.f && PreviousTime < Params.OvertakeGiveUpTime && State.ForcePassTime >= Params.OvertakeGiveUpTime
+			&& Input.Others.IsValidIndex(State.ForcePassTarget)
+			&& Track.WrappedDelta(Distance, Input.Others[State.ForcePassTarget].TrackDistance) > State.ForcePassStartGap - ForcePassMinGain)
+		{
+			State.ForcePassRemaining = 0.f;
+		}
 	}
 	const bool bForcePass = State.ForcePassRemaining > 0.f;
 
@@ -828,17 +865,24 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// --- Boost: going the right way, nothing to brake for soon, and the track ahead gentle enough for this driver.
 	bool bBoost = false;
 	const bool bMistakeBlocksBoost = State.Mistake == ERaceAIMistake::NoBoost || State.MistakeLiftRemaining > 0.f;
-	if (Params.bUseBoost && !bMistakeBlocksBoost && Speed + BoostHazardMargin <= HazardSpeed && FMath::Abs(CourseErrorDegrees) < BoostMaxAimAngle)
+	// A pass forced after queueing is driven with the boost: the nose points across the track while the car
+	// pulls out, so the aim does not hold the boost back then, and what is in the meter is enough to start it.
+	// Still behind that car in its lane, the boost waits: it would only run into the car's tail, be cut at once
+	// and cost the meter its starting price each time.
+	const bool bForcePassWithBoost = bForcePass && Params.OvertakeMinCharge > 0.f;
+	bool bBehindPassTarget = false;
+	if (bForcePassWithBoost && Input.Others.IsValidIndex(State.ForcePassTarget))
 	{
-		bool bGentle = true;
-		const float BoostLookahead = Speed * BoostLookaheadTime;
-		for (float Ahead = 0.f; Ahead <= BoostLookahead && bGentle; Ahead += BoostLookaheadStep)
-		{
-			bGentle = FMath::Abs(Track.GetCurvatureAtDistance(Distance + Ahead)) <= Params.BoostMaxCurvature;
-		}
+		const FRaceAIOtherCar& PassTarget = Input.Others[State.ForcePassTarget];
+		bBehindPassTarget = Track.WrappedDelta(Distance, PassTarget.TrackDistance) > 0.f && FMath::Abs(PassTarget.LateralOffset - State.LateralOffset) < AvoidWidth;
+	}
+	const bool bPassBoost = bForcePassWithBoost && !bBehindPassTarget;
+	if (Params.bUseBoost && !bMistakeBlocksBoost && !bBehindPassTarget && Speed + BoostHazardMargin <= HazardSpeed && (bPassBoost || FMath::Abs(CourseErrorDegrees) < BoostMaxAimAngle))
+	{
+		const bool bGentle = IsGentleAhead();
 		// A held button whose boost is not running (meter ran dry) is released: only a new press starts a boost.
 		// Overtaking is what the saved boost is for: start it with less in the meter.
-		const float StartCharge = State.PassSide != 0.f ? FMath::Min(Params.BoostMinCharge, Params.OvertakeBoostCharge) : Params.BoostMinCharge;
+		const float StartCharge = bPassBoost ? BoostStopCharge : State.PassSide != 0.f ? FMath::Min(Params.BoostMinCharge, Params.OvertakeBoostCharge) : Params.BoostMinCharge;
 		bBoost = bGentle && (State.bBoostHeld ? Input.bBoosting && Input.BoostCharge > BoostStopCharge : Input.BoostCharge >= StartCharge);
 	}
 	State.bBoostingThroughZone = bBoostThroughZone;

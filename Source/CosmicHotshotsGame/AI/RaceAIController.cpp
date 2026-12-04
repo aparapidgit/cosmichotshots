@@ -72,6 +72,22 @@ namespace
 		TEXT("ch.AI.OvertakePatience"), -1.f,
 		TEXT("Override every computer driver's OvertakePatience (s stuck behind a car before passing it at the same speed; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarOvertakeMinCharge(
+		TEXT("ch.AI.OvertakeMinCharge"), -1.f,
+		TEXT("Override every computer driver's OvertakeMinCharge (boost meter needed to start a pass after queueing; 0 = none). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarOvertakeMinSlipstream(
+		TEXT("ch.AI.OvertakeMinSlipstream"), -1.f,
+		TEXT("Override every computer driver's OvertakeMinSlipstream (slipstream 0..1 that also starts a pass after queueing; 0 = the wake does not count). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarOvertakePullOutGap(
+		TEXT("ch.AI.OvertakePullOutGap"), -1.f,
+		TEXT("Override every computer driver's OvertakePullOutGap (cm behind the car at which a pass after queueing may start; 0 = anywhere). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarOvertakeGiveUpTime(
+		TEXT("ch.AI.OvertakeGiveUpTime"), -1.f,
+		TEXT("Override every computer driver's OvertakeGiveUpTime (s after which a pass that came no closer is given up; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> CVarDriftTightness(
 		TEXT("ch.AI.DriftTightness"), -1.f,
 		TEXT("Override every computer driver's DriftTightnessMargin (>= 1). Below 1 = the difficulty's own value."), ECVF_Cheat);
@@ -378,6 +394,14 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.OvertakeBoostCharge = Data->OvertakeBoostCharge;
 	Params.OvertakePatience = (CVarOvertakePatience.GetValueOnAnyThread() >= 0.f ? CVarOvertakePatience.GetValueOnAnyThread() : Data->OvertakePatience)
 		* FMath::Lerp(OvertakePatienceCareful, OvertakePatienceAggressive, Personality.Aggression);
+	const auto OverrideOr = [](const TAutoConsoleVariable<float>& Override, float Value)
+	{
+		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
+	};
+	Params.OvertakeMinCharge = OverrideOr(CVarOvertakeMinCharge, Data->OvertakeMinCharge);
+	Params.OvertakeMinSlipstream = OverrideOr(CVarOvertakeMinSlipstream, Data->OvertakeMinSlipstream);
+	Params.OvertakePullOutGap = OverrideOr(CVarOvertakePullOutGap, Data->OvertakePullOutGap);
+	Params.OvertakeGiveUpTime = OverrideOr(CVarOvertakeGiveUpTime, Data->OvertakeGiveUpTime);
 	Params.MistakeChance = Data->MistakeChance;
 	Params.MistakeLiftTime = Data->MistakeLiftTime;
 	Params.MistakeWideOffset = Data->MistakeWideOffset;
@@ -516,6 +540,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	Input.ElapsedSimTime = Context.ElapsedSimTime;
 	Input.BoostCharge = Context.State ? Context.State->DriftBoost.BoostCharge : 0.f;
 	Input.bBoosting = Context.State && Context.State->DriftBoost.bBoosting;
+	Input.SlipstreamLevel = Context.State ? Context.State->DriftBoost.SlipstreamLevel : 0.f;
 	Input.DriftDirection = Context.State && Context.State->DriftBoost.bDrifting ? Context.State->DriftBoost.DriftDirection : 0.f;
 	if (Context.State)
 	{

@@ -126,6 +126,16 @@ struct FRaceAIDriverParams
 	float OvertakeBoostCharge = 0.2f;
 	/** Seconds stuck in a queue behind a car before passing it even at the same speed. 0 = never. */
 	float OvertakePatience = 0.f;
+	/**
+	 * That pass needs something to pass with: this much in the boost meter (0 = nothing needed), or, when
+	 * OvertakeMinSlipstream is above 0, that much slipstream built up behind the car.
+	 */
+	float OvertakeMinCharge = 0.f;
+	float OvertakeMinSlipstream = 0.f;
+	/** The driver pulls out for that pass only once it is this close (cm) behind the car: until then it stays in the wake. 0 = from anywhere in the queue. */
+	float OvertakePullOutGap = 0.f;
+	/** That pass is given up after this long (s) when the driver has not come closer to the car. 0 = never (it lasts its whole commit time). */
+	float OvertakeGiveUpTime = 0.f;
 	/** Small seeded mistakes: chance per stretch of track, and their size. */
 	float MistakeChance = 0.f;
 	float MistakeLiftTime = 0.f;
@@ -188,6 +198,8 @@ struct FRaceAIDriverInput
 	float BoostCharge = 0.f;
 	/** The boost was running after the car's previous step. */
 	bool bBoosting = false;
+	/** Slipstream built up behind another car, 0..1, after the car's previous step. */
+	float SlipstreamLevel = 0.f;
 	/** Drift state after the car's previous step: +1 drifting right, -1 left, 0 not drifting. */
 	float DriftDirection = 0.f;
 	/** Gap between the car's side and the wall to its left and right (cm) after the previous step; negative = no wall in reach. */
@@ -256,6 +268,10 @@ struct FRaceAIDriverState
 	float QueueTime = 0.f;
 	/** Seconds left of a pass the driver forced after queueing (the car ahead counts as one to pass, slower or not). */
 	float ForcePassRemaining = 0.f;
+	/** That pass: the car to pass (index in the other cars), how far ahead it was at the start (cm) and how long the pass has run (s). */
+	int32 ForcePassTarget = INDEX_NONE;
+	float ForcePassStartGap = 0.f;
+	float ForcePassTime = 0.f;
 	/** Defending: holding DefendLateral against a car behind; false again once that car is alongside or gone. */
 	bool bDefending = false;
 	float DefendLateral = 0.f;
