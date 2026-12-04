@@ -70,7 +70,7 @@ void ARacePlayerController::SetupInputComponent()
 	// Values are polled every frame in PlayerTick, so plain value bindings are enough.
 	const UInputAction* const Actions[] = {
 		DrivingInput->Throttle, DrivingInput->Brake, DrivingInput->Steer,
-		DrivingInput->Boost, DrivingInput->Ability, DrivingInput->UseItem, DrivingInput->LookBack,
+		DrivingInput->Boost, DrivingInput->Ability, DrivingInput->UseItem, DrivingInput->LookBack, DrivingInput->Reset,
 	};
 	for (const UInputAction* Action : Actions)
 	{
