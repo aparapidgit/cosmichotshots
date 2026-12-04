@@ -75,6 +75,9 @@ private:
 	/** Counts what the car did in its previous step and writes one AI_LAP log line per finished lap. */
 	void UpdateLapStats(const FVehicleStepInputContext& Context);
 
+	/** Follows a pass forced after queueing and writes one FORCE_PASS log line when it is over. */
+	void UpdateForcePassLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race);
+
 	void DrawDebug() const;
 
 	UPROPERTY(Transient)
@@ -140,6 +143,39 @@ private:
 		float Seconds = 0.f;
 	};
 	FLapStats LapStats;
+	/**
+	 * A pass forced after queueing (OvertakePatience), followed from its start until some time after the
+	 * driver gave it up; written as one FORCE_PASS log line (dev log, for tuning). Owned by the physics step.
+	 */
+	struct FForcePassLog
+	{
+		bool bActive = false;
+		/** Racer id of the car that was queued behind. */
+		int32 TargetId = INDEX_NONE;
+		float StartTime = 0.f;
+		float StartDistance = 0.f;
+		/** Distance to the car ahead along the track (cm): at the start, the smallest, and when the driver gave the pass up. */
+		float StartGap = 0.f;
+		float MinGap = 0.f;
+		float CommitEndGap = 0.f;
+		/** Largest sideways distance (cm) to the car ahead. */
+		float MaxSide = 0.f;
+		float StartCharge = 0.f;
+		/** Slipstream level at the start and the lowest while the pass was forced. */
+		float StartSlipstream = 0.f;
+		float MinSlipstream = 0.f;
+		float BoostSeconds = 0.f;
+		/** Sums over the forced part, for the average speeds (cm/s x s). */
+		float SpeedSum = 0.f;
+		float TargetSpeedSum = 0.f;
+		float ForcedSeconds = 0.f;
+		float Seconds = 0.f;
+		/** Times the pass was forced again while the driver was still queued behind the same car. */
+		int32 Retriggers = 0;
+	};
+	FForcePassLog ForcePassLog;
+	/** The sim's ForcePassRemaining at the last check; negative = not checked yet. */
+	float StatsForcePassRemaining = -1.f;
 	int32 StatsLap = INDEX_NONE;
 	int32 StatsBoostCount = 0;
 	float StatsLockout = 0.f;

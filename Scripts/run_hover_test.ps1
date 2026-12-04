@@ -57,6 +57,8 @@
 #   Log lines of the computer drivers: AI_DRIVER (each driver's personality, drawn from its seed), AI_LAP (per driver and lap:
 #   seconds of boost, drift and close pass, wall touches, mistakes, average and largest distance from its line).
 #   "ch.Debug.AILog 0.25" adds AI_STEP lines (line, wall gap, steering, buttons every 0.25 s) for tuning.
+#   "ch.AI.OvertakePatience 2" makes a driver queued behind a car pass it at the same speed (off in every difficulty); each such
+#   pass writes one FORCE_PASS line (result passed / alongside / closer / same / fellBack, gaps in cm, boost, slipstream kept).
 #   Pace check (the flat-out autopilot must lose to Hard, about match Normal, beat Easy; rubber banding off = pace from driving alone):
 #                        -Seconds 215 -LogInterval 60 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 3,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.AI.RubberBanding 0"
 #   One driver on its own (the autopilot starts last and never meets it; passives off): add "ch.Race.AIOpponents 1,ch.Test.PlayerGridSlot 7,ch.Passives.Enabled 0".

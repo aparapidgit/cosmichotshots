@@ -37,6 +37,13 @@ namespace
 	constexpr float QueueAheadDistance = 2000.f;
 	constexpr float QueueLaneWidth = 330.f;
 
+	/** FORCE_PASS log: a forced pass is followed this long (s); it counts as passed once the other car is this far behind (cm). */
+	constexpr float ForcePassFollowTime = 8.f;
+	constexpr float ForcePassDoneBehind = 500.f;
+	/** FORCE_PASS log, a pass not made: closer than this (cm along the track) is alongside; a gap changed by less than this (cm) is the same. */
+	constexpr float ForcePassAlongsideGap = 500.f;
+	constexpr float ForcePassGapChange = 200.f;
+
 	/** The difficulty's OvertakePatience is scaled from this (most careful driver) to this (most aggressive). */
 	constexpr float OvertakePatienceCareful = 1.5f;
 	constexpr float OvertakePatienceAggressive = 0.5f;
@@ -195,6 +202,8 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	VehicleName = GetNameSafe(Vehicle);
 	LapStats = FLapStats();
 	StatsLap = INDEX_NONE;
+	ForcePassLog = FForcePassLog();
+	StatsForcePassRemaining = -1.f;
 
 	// Who drives this car (not for the stand-by driver of a human's car: it may never drive).
 	if (Vehicle && !bInOnlyAfterFinish)
@@ -712,6 +721,104 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 		}
 	}
 	StatsLockout = DriftBoost.ClosePassLockoutRemaining;
+	UpdateForcePassLog(Context, Race);
+#endif
+}
+
+void ARaceAIController::UpdateForcePassLog(const FVehicleStepInputContext& Context, const FRaceStepView& Race)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Track.IsValid() || !Context.State || DriverState.TrackDistance < 0.f)
+	{
+		return;
+	}
+	const FDriftBoostState& DriftBoost = Context.State->DriftBoost;
+	FForcePassLog& Pass = ForcePassLog;
+	const auto WriteLine = [this, &Pass](const TCHAR* Result)
+	{
+		const float Forced = FMath::Max(Pass.ForcedSeconds, UE_SMALL_NUMBER);
+		UE_LOG(LogCosmicRace, Log, TEXT("FORCE_PASS %s t=%.4f dist=%.0f target=%d result=%s gap=%.0f minGap=%.0f commitEndGap=%.0f maxSide=%.0f kmh=%.1f targetKmh=%.1f boost=%.2fs charge=%.3f slipstream=%.2f minSlipstream=%.2f retriggers=%d followed=%.2fs"),
+			*VehicleName, Pass.StartTime, Pass.StartDistance, Pass.TargetId, Result, Pass.StartGap, Pass.MinGap, Pass.CommitEndGap, Pass.MaxSide,
+			Pass.SpeedSum / Forced * AICmPerSecondToKmh, Pass.TargetSpeedSum / Forced * AICmPerSecondToKmh, Pass.BoostSeconds, Pass.StartCharge,
+			Pass.StartSlipstream, Pass.MinSlipstream, Pass.Retriggers, Pass.Seconds);
+		Pass = FForcePassLog();
+	};
+
+	// The commit time only counts down; a jump up is a new forced pass (the sim ran after the last check).
+	// (Negative = nothing seen yet: a pass forced before the first check is not followed, its start is not known.)
+	const bool bNewPass = StatsForcePassRemaining >= 0.f && DriverState.ForcePassRemaining > StatsForcePassRemaining;
+	StatsForcePassRemaining = DriverState.ForcePassRemaining;
+	if (bNewPass)
+	{
+		// The car it was queued behind: the nearest one ahead in its lane.
+		int32 NewTargetId = INDEX_NONE;
+		float BestAhead = QueueAheadDistance;
+		for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
+		{
+			const FRaceStepRacer& Racer = Race.Racers[Id];
+			if (Id == RacerId || !Racer.bInRace)
+			{
+				continue;
+			}
+			const float Ahead = Track->WrappedDelta(DriverState.TrackDistance, Racer.TrackDistance);
+			if (Ahead > 0.f && Ahead < BestAhead && FMath::Abs(Racer.LateralOffset - DriverState.LateralOffset) < QueueLaneWidth)
+			{
+				BestAhead = Ahead;
+				NewTargetId = Id;
+			}
+		}
+		if (Pass.bActive && NewTargetId == Pass.TargetId)
+		{
+			// Still queued behind the same car: the same pass, forced again.
+			++Pass.Retriggers;
+		}
+		else if (Pass.bActive)
+		{
+			WriteLine(TEXT("otherTarget"));
+		}
+		if (!Pass.bActive && NewTargetId != INDEX_NONE)
+		{
+			Pass.bActive = true;
+			Pass.TargetId = NewTargetId;
+			Pass.StartTime = Race.RaceTime;
+			Pass.StartDistance = DriverState.TrackDistance;
+			Pass.StartGap = Pass.MinGap = Pass.CommitEndGap = BestAhead;
+			Pass.StartCharge = DriftBoost.BoostCharge;
+			Pass.StartSlipstream = Pass.MinSlipstream = DriftBoost.SlipstreamLevel;
+		}
+	}
+	if (!Pass.bActive)
+	{
+		return;
+	}
+	if (!Race.Racers.IsValidIndex(Pass.TargetId) || !Race.Racers[Pass.TargetId].bInRace)
+	{
+		WriteLine(TEXT("targetGone"));
+		return;
+	}
+
+	const FRaceStepRacer& Target = Race.Racers[Pass.TargetId];
+	const float Gap = Track->WrappedDelta(DriverState.TrackDistance, Target.TrackDistance);
+	Pass.Seconds += Context.DeltaTime;
+	Pass.MinGap = FMath::Min(Pass.MinGap, Gap);
+	Pass.MaxSide = FMath::Max(Pass.MaxSide, FMath::Abs(Target.LateralOffset - DriverState.LateralOffset));
+	Pass.BoostSeconds += DriftBoost.bBoosting ? Context.DeltaTime : 0.f;
+	if (DriverState.ForcePassRemaining > 0.f)
+	{
+		Pass.ForcedSeconds += Context.DeltaTime;
+		Pass.SpeedSum += Race.Racers[RacerId].ProgressSpeed * Context.DeltaTime;
+		Pass.TargetSpeedSum += Target.ProgressSpeed * Context.DeltaTime;
+		Pass.MinSlipstream = FMath::Min(Pass.MinSlipstream, DriftBoost.SlipstreamLevel);
+		Pass.CommitEndGap = Gap;
+	}
+	if (Gap < -ForcePassDoneBehind)
+	{
+		WriteLine(TEXT("passed"));
+	}
+	else if (Pass.Seconds >= ForcePassFollowTime)
+	{
+		WriteLine(Gap < ForcePassAlongsideGap ? TEXT("alongside") : Gap < Pass.StartGap - ForcePassGapChange ? TEXT("closer") : Gap > Pass.StartGap + ForcePassGapChange ? TEXT("fellBack") : TEXT("same"));
+	}
 #endif
 }
 
