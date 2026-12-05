@@ -236,6 +236,28 @@ enum class ERaceAIDriverMode : uint8
 	Reversing
 };
 
+/** Why the driver is not drifting right now (the first condition that fails), for the AI_CORNER log. */
+enum class ERaceAIDriftBlock : uint8
+{
+	/** Drifting, or free to start. */
+	None,
+	/** This driver does not drift at all. */
+	Off,
+	/** Slower than the drift's minimum speed. */
+	LowSpeed,
+	/** The corner is gentler than the driver's minimum. */
+	Gentle,
+	/** The corner does not last long enough. */
+	Short,
+	/** Not tight enough: the drift would turn the car more than the corner asks for (the tightness margin). */
+	NotTight,
+	/** Too fast: the drift would settle at a bigger slide than the driver dares. */
+	TooFast,
+	/** Already sliding close to the loss of control. */
+	Sliding,
+	Count
+};
+
 /** Carries over between steps; also what the debug display shows. */
 struct FRaceAIDriverState
 {
@@ -285,6 +307,14 @@ struct FRaceAIDriverState
 	float DriftHeld = 0.f;
 	/** The held drift is a strong drift. */
 	bool bStrongDrift = false;
+	/**
+	 * For the AI_CORNER log: what keeps the driver from drifting in this step, how tight the corner is against
+	 * what a drift needs (1 = just tight enough without any margin; the driver wants DriftTightnessMargin),
+	 * and the slide angle (degrees) a drift would settle at here.
+	 */
+	ERaceAIDriftBlock DriftBlock = ERaceAIDriftBlock::Off;
+	float DriftTightRatio = 0.f;
+	float DriftSettledSlip = 0.f;
 	/** Tucked in behind a car ahead for its slipstream. */
 	bool bSeekingSlipstream = false;
 	ERaceAIDriverMode Mode = ERaceAIDriverMode::Waiting;

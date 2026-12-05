@@ -75,6 +75,12 @@ private:
 	/** Counts what the car did in its previous step and writes one AI_LAP log line per finished lap. */
 	void UpdateLapStats(const FVehicleStepInputContext& Context);
 
+	/**
+	 * Follows the car through each corner and writes one AI_CORNER log line when it is out of it: whether the
+	 * driver drifted, what kept it from drifting, speeds, the smallest wall gap, touches and overslides.
+	 */
+	void UpdateCornerLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race, bool bTouch, bool bOverslide);
+
 	/** Follows a pass forced after queueing and writes one FORCE_PASS log line when it is over. */
 	void UpdateForcePassLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race);
 
@@ -174,6 +180,36 @@ private:
 		int32 Retriggers = 0;
 	};
 	FForcePassLog ForcePassLog;
+	/** One corner as the car drove it (dev log, for tuning the drift). Owned by the physics step. */
+	struct FCornerLog
+	{
+		bool bActive = false;
+		/** +1 right-hand corner, -1 left-hand. */
+		float Side = 0.f;
+		float StartTime = 0.f;
+		float StartDistance = 0.f;
+		int32 Lap = 0;
+		float Seconds = 0.f;
+		/** Sharpest curvature of the track line in the corner (1/cm). */
+		float MaxCurvature = 0.f;
+		/** Speed (cm/s) going in, the lowest, and in the last step. */
+		float EntrySpeed = 0.f;
+		float MinSpeed = 0.f;
+		float LastSpeed = 0.f;
+		float DriftSeconds = 0.f;
+		float StrongDriftSeconds = 0.f;
+		float BoostSeconds = 0.f;
+		/** Seconds not drifting, by the condition that stopped the driver (ERaceAIDriftBlock). */
+		float BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Count)] = {};
+		/** Best the corner got against what a drift needs, and the slide a drift would have settled at then. */
+		float MaxTightRatio = 0.f;
+		float SettledSlipAtMax = 0.f;
+		/** Smallest gap to a wall (cm); negative = no wall came within reach. */
+		float MinWallGap = -1.f;
+		int32 Touches = 0;
+		int32 Overslides = 0;
+	};
+	FCornerLog CornerLog;
 	/** The sim's ForcePassRemaining at the last check; negative = not checked yet. */
 	float StatsForcePassRemaining = -1.f;
 	int32 StatsLap = INDEX_NONE;

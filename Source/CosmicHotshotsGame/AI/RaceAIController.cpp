@@ -37,6 +37,10 @@ namespace
 	constexpr float StatsQueueAheadDistance = 2000.f;
 	constexpr float QueueLaneWidth = 330.f;
 
+	/** AI_CORNER log: the track line turns at least this sharply (1/cm; a radius of 200 m) in a corner, and a corner lasts at least this long (s). */
+	constexpr float CornerLogMinCurvature = 0.00005f;
+	constexpr float CornerLogMinSeconds = 0.3f;
+
 	/** FORCE_PASS log: a forced pass is followed this long (s); it counts as passed once the other car is this far behind (cm). */
 	constexpr float ForcePassFollowTime = 8.f;
 	constexpr float ForcePassDoneBehind = 500.f;
@@ -226,6 +230,7 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	LapStats = FLapStats();
 	StatsLap = INDEX_NONE;
 	ForcePassLog = FForcePassLog();
+	CornerLog = FCornerLog();
 	StatsForcePassRemaining = -1.f;
 
 	// Who drives this car (not for the stand-by driver of a human's car: it may never drive).
@@ -743,10 +748,12 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	LapStats.Boosts += DriftBoost.BoostCount - StatsBoostCount;
 	StatsBoostCount = DriftBoost.BoostCount;
 	// The lockout only counts down; a jump up is a new touch or hit.
-	LapStats.Touches += DriftBoost.ClosePassLockoutRemaining > StatsLockout ? 1 : 0;
+	const bool bTouch = DriftBoost.ClosePassLockoutRemaining > StatsLockout;
+	LapStats.Touches += bTouch ? 1 : 0;
 	LapStats.Mistakes += DriverState.MistakeCount - StatsMistakeCount;
 	StatsMistakeCount = DriverState.MistakeCount;
-	LapStats.Overslides += DriftBoost.OverslideTimeRemaining > StatsOverslide ? 1 : 0;
+	const bool bOverslide = DriftBoost.OverslideTimeRemaining > StatsOverslide;
+	LapStats.Overslides += bOverslide ? 1 : 0;
 	StatsOverslide = DriftBoost.OverslideTimeRemaining;
 	const float LineError = FMath::Abs(DriverState.LateralOffset - DriverState.TargetLateral);
 	LapStats.MaxLineError = FMath::Max(LapStats.MaxLineError, LineError);
@@ -767,6 +774,94 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	}
 	StatsLockout = DriftBoost.ClosePassLockoutRemaining;
 	UpdateForcePassLog(Context, Race);
+	UpdateCornerLog(Context, Race, bTouch, bOverslide);
+#endif
+}
+
+void ARaceAIController::UpdateCornerLog(const FVehicleStepInputContext& Context, const FRaceStepView& Race, bool bTouch, bool bOverslide)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Track.IsValid() || !Context.State || DriverState.TrackDistance < 0.f)
+	{
+		return;
+	}
+	FCornerLog& Corner = CornerLog;
+	const float Curvature = Track->GetCurvatureAtDistance(DriverState.TrackDistance);
+	const float Side = Curvature > 0.f ? 1.f : -1.f;
+	const bool bInCorner = FMath::Abs(Curvature) >= CornerLogMinCurvature;
+
+	// Out of the corner (or into one that turns the other way): write it down.
+	if (Corner.bActive && (!bInCorner || Side != Corner.Side))
+	{
+		// The condition that stopped the driver for the longest, if it did not drift the corner.
+		int32 MainBlock = 0;
+		for (int32 Index = 1; Index < static_cast<int32>(ERaceAIDriftBlock::Count); ++Index)
+		{
+			if (Corner.BlockSeconds[Index] > Corner.BlockSeconds[MainBlock])
+			{
+				MainBlock = Index;
+			}
+		}
+		static const TCHAR* BlockNames[] = { TEXT("free"), TEXT("off"), TEXT("lowSpeed"), TEXT("gentle"), TEXT("short"), TEXT("notTight"), TEXT("tooFast"), TEXT("sliding") };
+		static_assert(UE_ARRAY_COUNT(BlockNames) == static_cast<int32>(ERaceAIDriftBlock::Count), "One name per ERaceAIDriftBlock");
+		if (Corner.Seconds >= CornerLogMinSeconds)
+		{
+			UE_LOG(LogCosmicRace, Log, TEXT("AI_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs block=%s gentle=%.2fs short=%.2fs notTight=%.2fs tooFast=%.2fs sliding=%.2fs lowSpeed=%.2fs tightRatio=%.2f settledSlip=%.1f wallGap=%.0f touches=%d overslides=%d"),
+				*VehicleName, Corner.StartTime, Corner.Lap, Corner.StartDistance, Corner.Side > 0.f ? TEXT("R") : TEXT("L"), Corner.Seconds,
+				1.f / FMath::Max(Corner.MaxCurvature, UE_SMALL_NUMBER), Corner.EntrySpeed * AICmPerSecondToKmh, Corner.MinSpeed * AICmPerSecondToKmh,
+				Corner.LastSpeed * AICmPerSecondToKmh, Corner.DriftSeconds, Corner.StrongDriftSeconds, Corner.BoostSeconds,
+				Corner.DriftSeconds > 0.f ? TEXT("drifted") : BlockNames[MainBlock],
+				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Gentle)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Short)],
+				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::NotTight)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::TooFast)],
+				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Sliding)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::LowSpeed)],
+				Corner.MaxTightRatio, Corner.SettledSlipAtMax, Corner.MinWallGap, Corner.Touches, Corner.Overslides);
+		}
+		Corner = FCornerLog();
+	}
+	if (!bInCorner)
+	{
+		return;
+	}
+
+	const float Speed = Context.Velocity.Size();
+	const FDriftBoostState& DriftBoost = Context.State->DriftBoost;
+	if (!Corner.bActive)
+	{
+		Corner.bActive = true;
+		Corner.Side = Side;
+		Corner.StartTime = Race.RaceTime;
+		Corner.StartDistance = DriverState.TrackDistance;
+		Corner.Lap = Race.Racers.IsValidIndex(RacerId) ? Race.Racers[RacerId].LapsCompleted + 1 : 0;
+		Corner.EntrySpeed = Corner.MinSpeed = Speed;
+	}
+	Corner.Seconds += Context.DeltaTime;
+	Corner.MaxCurvature = FMath::Max(Corner.MaxCurvature, FMath::Abs(Curvature));
+	Corner.MinSpeed = FMath::Min(Corner.MinSpeed, Speed);
+	Corner.LastSpeed = Speed;
+	Corner.BoostSeconds += DriftBoost.bBoosting ? Context.DeltaTime : 0.f;
+	if (DriftBoost.bDrifting)
+	{
+		Corner.DriftSeconds += Context.DeltaTime;
+		Corner.StrongDriftSeconds += DriverState.bStrongDrift ? Context.DeltaTime : 0.f;
+	}
+	else
+	{
+		Corner.BlockSeconds[static_cast<int32>(DriverState.DriftBlock)] += Context.DeltaTime;
+	}
+	if (DriverState.DriftTightRatio > Corner.MaxTightRatio)
+	{
+		Corner.MaxTightRatio = DriverState.DriftTightRatio;
+		Corner.SettledSlipAtMax = DriverState.DriftSettledSlip;
+	}
+	for (const FWallProbeState& Probe : Context.State->WallProbes)
+	{
+		if (Probe.Clearance >= 0.f && (Corner.MinWallGap < 0.f || Probe.Clearance < Corner.MinWallGap))
+		{
+			Corner.MinWallGap = Probe.Clearance;
+		}
+	}
+	Corner.Touches += bTouch ? 1 : 0;
+	Corner.Overslides += bOverslide ? 1 : 0;
 #endif
 }
 

@@ -795,6 +795,15 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// The start kick makes a drift overshoot its settled angle for a moment: up to one correction band past the
 		// driver's limit it steers against the slide (below), only beyond that it lets go.
 		const bool bSlideTooFarForSlide = Params.DriftStickSlide > 0.f && FMath::Abs(SlipAngle) > Params.DriftMaxSlipAngle + DriftSlipCorrectionBand;
+		// For the AI_CORNER log: the first condition that keeps the driver from starting a drift here.
+		State.DriftTightRatio = Speed * FMath::Abs(DriftCurvature) / FMath::Max(DriftMinYawRate, UE_KINDA_SMALL_NUMBER);
+		State.DriftSettledSlip = SettledSlip;
+		State.DriftBlock = FMath::Abs(DriftCurvature) < Params.DriftMinCurvature ? ERaceAIDriftBlock::Gentle
+			: !bCornerLasts ? ERaceAIDriftBlock::Short
+			: !bTightEnough ? ERaceAIDriftBlock::NotTight
+			: !bSlowEnough ? ERaceAIDriftBlock::TooFast
+			: bTooMuchSlide ? ERaceAIDriftBlock::Sliding
+			: ERaceAIDriftBlock::None;
 		if (State.DriftHeld == 0.f)
 		{
 			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide)
@@ -811,6 +820,9 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	else
 	{
 		State.DriftHeld = 0.f;
+		State.DriftBlock = Params.bUseDrift ? ERaceAIDriftBlock::LowSpeed : ERaceAIDriftBlock::Off;
+		State.DriftTightRatio = 0.f;
+		State.DriftSettledSlip = 0.f;
 	}
 	Out.bDriftRight = State.DriftHeld > 0.f;
 	Out.bDriftLeft = State.DriftHeld < 0.f;
