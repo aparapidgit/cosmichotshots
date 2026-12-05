@@ -83,11 +83,11 @@ AI_DIFFICULTIES = {
         "drift_tightness_margin": 0.95, "drift_without_braking": True, "drift_wall_release": 250.0,
         # A drift starts only with 4 m of room to the inside edge (keeps the car off the inside wall).
         "drift_inside_room": 400.0,
-        # Boost by judgement (CLAUDE.md "AI drift rework"): a third of the meter is kept for a corner exit, a pass
-        # or a car closing in from behind; a boost needs 20 km/h to gain before braking. No faster, no slower:
-        # it is how the developer spends the boost. All 0 switches it off.
-        "boost_reserve": 0.33, "boost_start_headroom_kmh": 20.0, "boost_pass_range": 2500.0,
-        "boost_exit_speed_share": 0.93, "boost_defend_range": 1500.0,
+        # Boost by judgement (CLAUDE.md "AI drift rework") is OFF (developer decision after playing: it felt slower,
+        # and Hard's winner on the test track was 1.8 s slower with it). Tried values: reserve 0.33, headroom 20 km/h,
+        # pass range 2500, exit speed share 0.93, defend range 1500.
+        "boost_reserve": 0.0, "boost_start_headroom_kmh": 0.0, "boost_pass_range": 0.0,
+        "boost_exit_speed_share": 0.0, "boost_defend_range": 0.0,
         # No strong drift (the developer hardly uses it); slipstream seeking off (see UAIDifficultyData::SlipstreamSeek).
         "use_strong_drift": False, "strong_drift_min_corner_time": 2.0, "slipstream_seek": 0.0,
         # Start boost: four starts in five.
