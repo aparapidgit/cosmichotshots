@@ -67,7 +67,21 @@ PASSIVES = [
     ("DA_Passive_Slot8", unreal.Slot8PassiveDefinition, "Defending the lead"),
 ]
 
-# (character asset, display name, colour RGBA, passive asset). Stats stay neutral until the real designs exist.
+# Driving stat levels (developer decision, CLAUDE.md "Driving stats per character"): 1 to 5, 3 = the base car,
+# the four of a character add up to 12. (speed, acceleration, handling, ram)
+STAT_LEVELS = {
+    "DA_Character_Spark": (3, 3, 3, 3),
+    "DA_Character_Sulgwen": (3, 4, 3, 2),
+    "DA_Character_Freya": (4, 3, 2, 3),
+    "DA_Character_Killjoke": (4, 2, 3, 3),
+    "DA_Character_Glick": (2, 3, 3, 4),
+    "DA_Character_Wilqis": (3, 3, 4, 2),
+    "DA_Character_Slot7": (2, 3, 4, 3),
+    "DA_Character_Slot8": (3, 2, 3, 4),
+}
+STAT_LEVEL_BUDGET = 12
+
+# (character asset, display name, colour RGBA, passive asset).
 CHARACTERS = [
     ("DA_Character_Spark", "Spark", (0.05, 0.3, 1.0, 1.0), "DA_Passive_Spark"),
     ("DA_Character_Sulgwen", "Sulgwen", (0.55, 0.15, 0.9, 1.0), "DA_Passive_Sulgwen"),
@@ -117,6 +131,20 @@ def main():
             character.set_editor_property("colour", unreal.LinearColor(*colour))
             character.set_editor_property("passive_definition", passives[passive_name])
             unreal.EditorAssetLibrary.save_loaded_asset(character)
+        # The stat levels are written every time, also to a character that existed already.
+        speed, acceleration, handling, ram = STAT_LEVELS[name]
+        if speed + acceleration + handling + ram != STAT_LEVEL_BUDGET:
+            raise RuntimeError("%s: stat levels must add up to %d" % (name, STAT_LEVEL_BUDGET))
+        levels = unreal.CharacterStatLevels()
+        levels.set_editor_property("speed", speed)
+        levels.set_editor_property("acceleration", acceleration)
+        levels.set_editor_property("handling", handling)
+        levels.set_editor_property("ram", ram)
+        current = character.get_editor_property("stat_levels")
+        if any(current.get_editor_property(key) != levels.get_editor_property(key) for key in ("speed", "acceleration", "handling", "ram")):
+            character.set_editor_property("stat_levels", levels)
+            unreal.EditorAssetLibrary.save_loaded_asset(character)
+            unreal.log_warning("Character stat levels: %s = speed %d, acceleration %d, handling %d, ram %d" % (name, speed, acceleration, handling, ram))
 
     for name, display_name, values in AI_DIFFICULTIES:
         difficulty, created = create_data_asset(AI_DATA_DIR, name, unreal.AIDifficultyData)

@@ -126,7 +126,7 @@ void ARaceVehicle::ApplyCharacter()
 	const UCharacterDefinition* ActiveCharacter = GetCharacter();
 	const UVehicleTuningData* ActiveTuning = GetActiveTuning();
 
-	Stats->SetBase(ActiveTuning, ActiveCharacter ? ActiveCharacter->StatModifiers : FVehicleStatModifiers());
+	Stats->SetBase(ActiveTuning, ActiveCharacter ? ActiveCharacter->GetStatModifiers(ActiveTuning) : FVehicleStatModifiers());
 	Stats->SetModifierSource(Modifiers);
 	Passive->SetModifiers(Modifiers);
 

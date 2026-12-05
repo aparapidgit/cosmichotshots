@@ -574,10 +574,24 @@ void UCharacterSelectWidget::HandleFocusChanged(int32 ButtonIndex)
 	{
 		return;
 	}
-	const UPassiveDefinition* Passive = Characters.IsValidIndex(ButtonIndex) ? Characters[ButtonIndex]->PassiveDefinition.Get() : nullptr;
-	DescriptionText->SetText(Passive
-		? FText::Format(LOCTEXT("PassiveLine", "{0}: {1}"), Passive->DisplayName, Passive->Description)
-		: FText::GetEmpty());
+	const UCharacterDefinition* Focused = Characters.IsValidIndex(ButtonIndex) ? Characters[ButtonIndex] : nullptr;
+	const UPassiveDefinition* Passive = Focused ? Focused->PassiveDefinition.Get() : nullptr;
+	const FText PassiveLine = Passive ? FText::Format(LOCTEXT("PassiveLine", "{0}: {1}"), Passive->DisplayName, Passive->Description) : FText::GetEmpty();
+	if (!Focused)
+	{
+		DescriptionText->SetText(PassiveLine);
+		return;
+	}
+	// The four driving stats as bars of five cells (placeholder look: text).
+	const auto Bar = [](int32 Level)
+	{
+		const int32 Filled = FMath::Clamp(Level, 0, FCharacterStatLevels::MaxLevel);
+		return FText::FromString(FString::ChrN(Filled, TEXT('#')) + FString::ChrN(FCharacterStatLevels::MaxLevel - Filled, TEXT('-')));
+	};
+	const FCharacterStatLevels& Levels = Focused->StatLevels;
+	DescriptionText->SetText(FText::Format(
+		LOCTEXT("StatLines", "{0}\nSpeed [{1}]   Acceleration [{2}]   Handling [{3}]   Ram [{4}]"),
+		PassiveLine, Bar(Levels.Speed), Bar(Levels.Acceleration), Bar(Levels.Handling), Bar(Levels.Ram)));
 }
 
 void UCharacterSelectWidget::HandleButton(int32 ButtonIndex)

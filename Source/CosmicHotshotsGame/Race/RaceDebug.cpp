@@ -133,6 +133,10 @@ namespace CosmicHotshots::RaceCVars
 		TEXT("ch.Test.AutoReturnToHub"), 0,
 		TEXT("Test helper: 1 = after an Adventure race go straight back to the hub (as the results screen's buttons do)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> TestAICharacter(
+		TEXT("ch.Test.AICharacter"), -1,
+		TEXT("Test helper: roster index of the character every computer driver gets (to compare the characters with one and the same driver). Negative = the race's own choice."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AICharacterSeed(
 		TEXT("ch.Race.AICharacterSeed"), -1,
 		TEXT("Seed of the draw that gives the rivals of a Single Race their characters. Negative = a new draw every time."), ECVF_Cheat);

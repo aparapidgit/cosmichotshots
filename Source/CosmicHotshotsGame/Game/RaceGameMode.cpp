@@ -461,7 +461,13 @@ void ARaceGameMode::SpawnAIOpponents()
 		// The setup names the rivals' characters (menus draw them); without that, the free roster characters in order.
 		const UCharacterDefinition* SetupCharacter = bHasConfig && Flow->GetRaceConfig().AICharacters.IsValidIndex(Index)
 			? Flow->GetRaceConfig().AICharacters[Index].Get() : nullptr;
-		if (SetupCharacter)
+		// ch.Test.AICharacter: every computer driver the same roster character (to compare the characters with one driver).
+		const int32 TestCharacter = RaceCVars::TestAICharacter.GetValueOnGameThread();
+		if (TestCharacter >= 0)
+		{
+			Vehicle->SetCharacter(GetDefault<UCosmicHotshotsSettings>()->FindCharacter(FString::FromInt(TestCharacter)));
+		}
+		else if (SetupCharacter)
 		{
 			Vehicle->SetCharacter(SetupCharacter);
 		}

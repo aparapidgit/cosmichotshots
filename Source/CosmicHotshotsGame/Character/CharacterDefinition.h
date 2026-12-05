@@ -14,6 +14,37 @@ class UStaticMesh;
 class UTexture2D;
 class UVehicleTuningData;
 
+/**
+ * A character's driving stats, as the levels the player sees (bars in character select). Level 3 is the base
+ * car; each level above or below it is one step of UVehicleTuningData "Character Stats". Mild on purpose:
+ * the stats give the characters variety, not a tier list. The four levels of a character add up to 12.
+ */
+USTRUCT(BlueprintType)
+struct FCharacterStatLevels
+{
+	GENERATED_BODY()
+
+	static constexpr int32 MinLevel = 1;
+	static constexpr int32 MaxLevel = 5;
+	static constexpr int32 BaseLevel = 3;
+
+	/** Top speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 Speed = BaseLevel;
+
+	/** How quickly the car gets to its top speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 Acceleration = BaseLevel;
+
+	/** How easily the car takes a corner (turn rate). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 Handling = BaseLevel;
+
+	/** The direct fight: how hard the car pushes a rival and how well it holds against a push. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 Ram = BaseLevel;
+};
+
 UCLASS(BlueprintType)
 class COSMICHOTSHOTSGAME_API UCharacterDefinition : public UPrimaryDataAsset
 {
@@ -39,9 +70,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
 	TObjectPtr<const UVehicleTuningData> BaseTuning;
 
-	/** Small permanent stat differences on top of the base tuning. */
+	/** The character's driving stats as levels (what character select shows). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
+	FCharacterStatLevels StatLevels;
+
+	/** Extra multipliers on top of the levels (the test characters use them; 1 for the real characters). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
 	FVehicleStatModifiers StatModifiers;
+
+	/**
+	 * What the car drives with: the levels turned into multipliers by the tuning's step sizes, times
+	 * StatModifiers. "ch.Stats.Enabled 0" leaves the levels out (every character on the base car).
+	 */
+	FVehicleStatModifiers GetStatModifiers(const UVehicleTuningData* Tuning) const;
 
 	/** Passive ability of this character (tunables and on/off switch). Empty = no passive. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Passive")

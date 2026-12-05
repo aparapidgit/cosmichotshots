@@ -111,4 +111,7 @@ namespace CosmicHotshots::RaceCVars
 
 	/** Seed of the draw that gives the rivals of a Single Race their characters. Negative = a new draw every time. */
 	extern TAutoConsoleVariable<int32> AICharacterSeed;
+
+	/** Test helper: roster index of the character every computer driver gets. Negative = the race's own choice. */
+	extern TAutoConsoleVariable<int32> TestAICharacter;
 }

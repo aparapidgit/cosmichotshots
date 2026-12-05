@@ -884,6 +884,14 @@ UHoverMovementComponent::FDriftModel UHoverMovementComponent::GetDriftModel() co
 		Model.YawMultiplier = Tuning->DriftYawMultiplier;
 		Model.MinTurn = Resolve(VehicleCVars::DriftMinTurn, Tuning->DriftMinTurn);
 	}
+	// The steering stat (a character's Handling, steering modifiers) is for ordinary steering only: a drift
+	// turns the same for every car. It multiplies the car's turn rate, which the drift's turn is a multiple
+	// of, so it is taken out again here. (Otherwise more Handling makes the drift tighter, harder to hold
+	// in a gentle corner: measured, the character with the most Handling drifted the least.)
+	if (Stats)
+	{
+		Model.YawMultiplier /= FMath::Max(Stats->GetModifiers().Steering, UE_KINDA_SMALL_NUMBER);
+	}
 	return Model;
 }
 

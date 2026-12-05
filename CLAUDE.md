@@ -106,7 +106,7 @@ Both passives below are approved as design direction. Implement them together wi
 | 8 | Pink or cyan | Defending the lead | While in the top 3, recovers faster from hits and loses less speed. Keep it mild because most other passives already help trailing cars. |
 Possible future characters: slipstream (benefit from driving behind another car) or an item-box specialist (only after power-ups exist).
 
-### Driving stats per character (developer decision; NOT built yet, all values are placeholders)
+### Driving stats per character (developer decision; built, step sizes tuned by measurement)
 Besides its passive and its active ability, every character gets mild, constant driving characteristics, so the drivers differ in how they drive. Four stats, shown to the player as bars in character select:
 
 | Stat | What the player feels | Multiplier(s) it sets (`FVehicleStatModifiers`) |
@@ -114,12 +114,12 @@ Besides its passive and its active ability, every character gets mild, constant 
 | Ram | Stronger or weaker in a direct fight: how hard the car pushes a rival and how well it holds against a push | `RamPower` and `Stability`, together |
 | Speed | Top speed | `MaxSpeed` |
 | Acceleration | How quickly the car gets to its top speed | `Acceleration` |
-| Handling | How easily the car takes a corner | `Steering` |
+| Handling | How easily the car takes a corner | `Steering`, for ordinary steering only: a drift turns the same for every car (developer decision) |
 
 Rules:
 - **Mild.** The stats give variety, not a tier list: a good driver must be able to win with any character. Each stat has 5 levels, level 3 = the base car (multiplier 1.0). First values allow levels 2 to 4 only; 1 and 5 stay free for later.
 - **Same budget for everybody.** The four levels of a character add up to 12 (an average of 3), so a strength is always paid for with a weakness.
-- **One step per level (placeholders, to tune by testing):** Speed 1.5 %, Acceleration 4 %, Handling 4 %, Ram 10 % (both `RamPower` and `Stability`). Speed has the smallest step because it decides races the most.
+- **One step per level (`UVehicleTuningData` "Character Stats", tuned by the measurement below):** Speed 0.6 %, Acceleration 6 %, Handling 6 %, Ram 10 % (both `RamPower` and `Stability`). Speed has the smallest step because it decides races the most: the first values (1.5 / 4 / 4 %) spread the characters by 2.6 to 2.9 % of a lap, almost all of it from Speed.
 - `Mass` and `Grip` stay at 1 for every character for now: mass also changes the hover physics, and grip changes the drift feel that is already tuned. (Open point: whether Handling should later move `Grip` a little too.)
 - The stats are constant through a race and the same for a human and a computer driver of that character (computer drivers already drive with their character's stats). Passives, items, zones and abilities multiply on top through the modifier stack.
 - A stat fits the character's passive and style, but must not double it into something oppressive (watch Glick: his passive already helps in side contact, and he has the highest Ram).
@@ -137,13 +137,27 @@ Levels (approved by the developer; Spark is the base car because Adventure Mode 
 | Slot7 | Drift master / clean line | 2 | 3 | 4 | 3 |
 | Slot8 | Defending the lead | 3 | 2 | 3 | 4 |
 
-Implementation notes:
-- No new system is needed: `UCharacterDefinition::StatModifiers` (`FVehicleStatModifiers`: MaxSpeed, Acceleration, Steering, Grip, Mass, RamPower, Stability) already exists and the two test characters use it. The 8 characters have every multiplier at 1 today.
-- Store the four LEVELS on the character (`UCharacterDefinition`) and the size of one step in ONE shared place (data asset), and derive the multipliers from them. Then tuning a step changes all characters at once, and the character select bars read the levels directly. Never hard-code a level or a step.
-- The character assets are written by `Scripts/create_phase2_assets.py`; change the values there and ask before running it (it writes assets).
-- Testing switch: a console variable that sets every character's stats to the base car (like `ch.Passives.Enabled 0` for passives), to compare.
-- Check with `Scripts/run_ai_bench.ps1` over several seeds, passives off and on: each character driven by the same computer driver on both tracks. Target: lap times of the 8 characters within about 1.5 % of each other, and no character winning clearly more often than the others. Tune the steps, not single characters, first.
-- Menu: character select shows the four bars next to the passive description (it already reads `UCharacterDefinition`).
+Built:
+- `UCharacterDefinition::StatLevels` (`FCharacterStatLevels`, 1 to 5) holds the levels; `GetStatModifiers(Tuning)` turns them into multipliers with the tuning's step sizes, times the older `StatModifiers` (the two test characters use those; 1 for the real characters). Never hard-code a level or a step.
+- **Handling does not reach the drift** (developer decision): the steering stat multiplies the car's turn rate, and a drift's own turn is a multiple of that rate, so `UHoverMovementComponent::GetDriftModel` takes it out again. Before that, more Handling made the drift tighter and harder to hold in a gentle corner: the character with Handling 4 drifted 4.6 s a lap, the one with Handling 2 6.9 s.
+- The levels are written into the character assets by `Scripts/create_phase2_assets.py` (`STAT_LEVELS`; it refuses a character whose levels do not add up to 12). Ask before running it (it writes assets).
+- `ch.Stats.Enabled 0`: every character drives the base car (read when a car gets its character). Test helper `ch.Test.AICharacter N`: every computer driver gets roster character N; `AI_DRIVER` log lines name the driver's character.
+- Character select shows the four levels as text bars under the passive's description (placeholder look).
+
+Measured (Hard, passives off, each character alone with the same computer driver, 2 laps, 3 seeds; time against Spark):
+
+| Character | Test track | Track_Corners |
+|---|---|---|
+| Sulgwen | -0.2 % | +0.1 % |
+| Freya | -0.7 % | -0.3 % |
+| Killjoke | -0.4 % | -0.4 % |
+| Glick | +0.5 % | +1.2 % |
+| Wilqis | 0.0 % | -0.1 % |
+| Slot7 | +0.5 % | +1.3 % |
+| Slot8 | +0.2 % | +0.9 % |
+| Fastest to slowest | 1.3 % | 1.7 % |
+
+Glick and Slot7 are the slowest alone because of Speed 2; what they are paid in (Ram, Handling) does not show in a lap time. The same driver with the same character differs by up to 4.7 s between seeds on Track_Corners, more than the characters differ. Handling is neutral for a computer driver (it does not use the turn rate it has); what it is worth in a human's hands is not measured. Ram, from a straight hit into a parked Spark: Glick (Ram 4) loses 9 % less speed and Spark 10 % more; Wilqis (Ram 2) the other way round; the same whether the character hits or is hit. Full grid, 10 races with and 10 without the stats: no character's average place among the 7 computer drivers moved by more than 0.5, and the winners were the same drivers (the driver and the grid slot decide far more than the stats). Normal and Easy were not measured.
 
 ### Testing switches
 - Global console variable / dev setting that disables ALL passives, to test base driving feel and AI baseline.

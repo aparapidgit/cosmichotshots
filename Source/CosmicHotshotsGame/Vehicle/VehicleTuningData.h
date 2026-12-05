@@ -366,6 +366,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tight Overtake", meta = (ClampMin = "0.0"))
 	float TightOvertakeMaxLateral = 400.f;
 
+	// ----------------------------------------------------------- Character Stats
+	// One level of a character's driving stat (FCharacterStatLevels; level 3 = this base car) changes the
+	// stat by this share. Mild on purpose. Tune these steps before touching a single character.
+
+	/** Top speed per Speed level. The smallest step: top speed decides races the most. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Stats", meta = (ClampMin = "0.0", ClampMax = "0.2"))
+	float StatSpeedStep = 0.006f;
+
+	/** Acceleration per Acceleration level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Stats", meta = (ClampMin = "0.0", ClampMax = "0.2"))
+	float StatAccelerationStep = 0.06f;
+
+	/** Turn rate per Handling level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Stats", meta = (ClampMin = "0.0", ClampMax = "0.2"))
+	float StatHandlingStep = 0.06f;
+
+	/** Push given and push withstood (RamPower and Stability) per Ram level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Stats", meta = (ClampMin = "0.0", ClampMax = "0.4"))
+	float StatRamStep = 0.1f;
+
 	// ----------------------------------------------------------- Slipstream
 	// Driving close behind another car (in its wake) builds a bonus to top speed and acceleration, so the
 	// car behind can pull alongside on a straight. Every driver gets it; characters can get more

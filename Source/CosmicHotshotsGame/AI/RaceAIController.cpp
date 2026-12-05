@@ -1,5 +1,6 @@
 #include "AI/RaceAIController.h"
 
+#include "Character/CharacterDefinition.h"
 #include "AI/AIDifficultyData.h"
 #include "Ability/VehicleAbilityComponent.h"
 #include "CosmicHotshotsGame.h"
@@ -255,9 +256,9 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	// Who drives this car (not for the stand-by driver of a human's car: it may never drive).
 	if (Vehicle && !bInOnlyAfterFinish)
 	{
-		UE_LOG(LogCosmicRace, Log, TEXT("AI_DRIVER %s line=%.2f courage=%.2f pace=%.2f wallHug=%.2f wallCaution=%.2f boostPatience=%.2f aggression=%.2f"),
-			*VehicleName, Personality.LineBias, Personality.Courage, Personality.Pace, Personality.WallHugDraw, Personality.WallCaution, Personality.BoostPatience,
-			Personality.Aggression);
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_DRIVER %s character=%s line=%.2f courage=%.2f pace=%.2f wallHug=%.2f wallCaution=%.2f boostPatience=%.2f aggression=%.2f"),
+			*VehicleName, *GetNameSafe(Vehicle->GetCharacter()), Personality.LineBias, Personality.Courage, Personality.Pace, Personality.WallHugDraw, Personality.WallCaution,
+			Personality.BoostPatience, Personality.Aggression);
 	}
 
 	Track = ATrackSplineActor::FindTable(GetWorld());
