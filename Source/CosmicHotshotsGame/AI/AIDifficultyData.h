@@ -132,6 +132,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.0"))
 	float DriftWallRelease = 0.f;
 
+	/**
+	 * Starts a drift only with this much room (cm) between the car's side and the INSIDE edge of the track
+	 * (a drift's start turns the nose into the corner; a car already cutting to the inside clips the inside
+	 * wall with it), and lets go of one with less than half of it left. 0 = does not look.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.0"))
+	float DriftInsideRoom = 0.f;
+
 	/** Uses the strong drift (turns faster, slides harder, fills the meter faster) in long corners. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))
 	bool bUseStrongDrift = false;
@@ -203,6 +211,32 @@ public:
 	/** While overtaking, the driver starts a boost with this much in the meter already (if lower than BoostMinCharge). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0", ClampMax = "1.0"))
 	float OvertakeBoostCharge = 0.2f;
+
+	// Boost by judgement (how a human spends it: out of a corner or past somebody, not always).
+
+	/**
+	 * A boost on a clear straight only spends what the meter holds above this; the rest is kept for a pass,
+	 * a corner exit or a car closing in from behind (those start with OvertakeBoostCharge in the meter).
+	 * Each driver's reserve differs a little (BoostChargeSpread). 0 = no reserve.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0", ClampMax = "0.9"))
+	float BoostReserve = 0.f;
+
+	/** A boost starts only with this much speed (km/h) to gain before anything has to be braked for: one that is cut at once only costs its starting price. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0"))
+	float BoostStartHeadroomKmh = 0.f;
+
+	/** Boosts to get past a car this close ahead (cm along the track) that is not in its lane. 0 = only while passing a slower car. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0"))
+	float BoostPassRange = 0.f;
+
+	/** Boosts out of a corner when a drift left the car below this share of its cruise speed. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0", ClampMax = "1.0"))
+	float BoostExitSpeedShare = 0.f;
+
+	/** Boosts when a car this close behind (cm along the track) is closing in. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (EditCondition = "bUseBoost", ClampMin = "0.0"))
+	float BoostDefendRange = 0.f;
 
 	/**
 	 * Seconds stuck right behind a car in the same lane before the driver goes for the pass even though that

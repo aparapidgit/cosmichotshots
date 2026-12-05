@@ -38,6 +38,9 @@ namespace
 	constexpr float StatsQueueAheadDistance = 2000.f;
 	constexpr float QueueLaneWidth = 330.f;
 
+	/** AI_BOOST log: a car this close ahead (cm along the track) when a boost starts is the one the boost may be meant for. */
+	constexpr float BoostLogAheadRange = 4000.f;
+
 	/** FORCE_PASS log: a forced pass is followed this long (s); it counts as passed once the other car is this far behind (cm). */
 	constexpr float ForcePassFollowTime = 8.f;
 	constexpr float ForcePassDoneBehind = 500.f;
@@ -77,6 +80,30 @@ namespace
 		TEXT("ch.AI.OvertakePatience"), -1.f,
 		TEXT("Override every computer driver's OvertakePatience (s stuck behind a car before passing it at the same speed; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarBoostReserve(
+		TEXT("ch.AI.BoostReserve"), -1.f,
+		TEXT("Override every computer driver's BoostReserve (meter kept back from boosts on a clear straight; 0 = none). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostStartHeadroom(
+		TEXT("ch.AI.BoostStartHeadroom"), -1.f,
+		TEXT("Override every computer driver's BoostStartHeadroomKmh (km/h to gain before braking that a boost needs to start). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostPassRange(
+		TEXT("ch.AI.BoostPassRange"), -1.f,
+		TEXT("Override every computer driver's BoostPassRange (cm to a car ahead, out of its lane, that it boosts past; 0 = off). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostExitSpeedShare(
+		TEXT("ch.AI.BoostExitSpeedShare"), -1.f,
+		TEXT("Override every computer driver's BoostExitSpeedShare (boosts out of a corner below this share of its cruise speed; 0 = off). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostDefendRange(
+		TEXT("ch.AI.BoostDefendRange"), -1.f,
+		TEXT("Override every computer driver's BoostDefendRange (cm to a car behind that is closing in, at which it boosts; 0 = off). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	/** Share of BoostChargeSpread by which a driver's boost reserve differs, and the most a reserve may be. */
+	constexpr float BoostReserveSpreadShare = 0.5f;
+	constexpr float MaxBoostReserve = 0.9f;
+
 	TAutoConsoleVariable<float> CVarOvertakeMinCharge(
 		TEXT("ch.AI.OvertakeMinCharge"), -1.f,
 		TEXT("Override every computer driver's OvertakeMinCharge (boost meter needed to start a pass after queueing; 0 = none). Negative = the difficulty's own value."), ECVF_Cheat);
@@ -103,6 +130,10 @@ namespace
 	TAutoConsoleVariable<int32> CVarDriftNoBrake(
 		TEXT("ch.AI.DriftNoBrake"), -1,
 		TEXT("Override every computer driver's bDriftWithoutBraking (1 = no braking for a corner it drifts, 0 = brakes as for any corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftInsideRoom(
+		TEXT("ch.AI.DriftInsideRoom"), -1.f,
+		TEXT("Override every computer driver's DriftInsideRoom (cm of room to the inside edge of the track a drift needs to start; 0 = does not look). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarDriftWallRelease(
 		TEXT("ch.AI.DriftWallRelease"), -1.f,
@@ -251,6 +282,7 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	StatsLap = INDEX_NONE;
 	ForcePassLog = FForcePassLog();
 	CornerLog = FCornerLog();
+	BoostLog = FBoostLog();
 	StatsForcePassRemaining = -1.f;
 
 	// Who drives this car (not for the stand-by driver of a human's car: it may never drive).
@@ -413,6 +445,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 #endif
 	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= MinDriftTightnessOverride ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
 	Params.bDriftWithoutBraking = CVarDriftNoBrake.GetValueOnAnyThread() >= 0 ? CVarDriftNoBrake.GetValueOnAnyThread() != 0 : Data->bDriftWithoutBraking;
+	Params.DriftInsideRoom = CVarDriftInsideRoom.GetValueOnAnyThread() >= 0.f ? CVarDriftInsideRoom.GetValueOnAnyThread() : Data->DriftInsideRoom;
 	Params.DriftWallRelease = CVarDriftWallRelease.GetValueOnAnyThread() >= 0.f ? CVarDriftWallRelease.GetValueOnAnyThread() : Data->DriftWallRelease;
 	Params.bUseStrongDrift = CVarStrongDrift.GetValueOnAnyThread() >= 0 ? CVarStrongDrift.GetValueOnAnyThread() != 0 : Data->bUseStrongDrift;
 	Params.StrongDriftMinCornerTime = Data->StrongDriftMinCornerTime;
@@ -432,6 +465,13 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	{
 		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
 	};
+	// The reserve differs a little from driver to driver, like the meter they start a boost with.
+	const float Reserve = OverrideOr(CVarBoostReserve, Data->BoostReserve);
+	Params.BoostReserve = Reserve > 0.f ? FMath::Clamp(Reserve + Personality.BoostPatience * Data->BoostChargeSpread * BoostReserveSpreadShare, 0.f, MaxBoostReserve) : 0.f;
+	Params.BoostStartHeadroom = OverrideOr(CVarBoostStartHeadroom, Data->BoostStartHeadroomKmh) * AIKmhToCmPerSecond;
+	Params.BoostPassRange = OverrideOr(CVarBoostPassRange, Data->BoostPassRange);
+	Params.BoostExitSpeedShare = OverrideOr(CVarBoostExitSpeedShare, Data->BoostExitSpeedShare);
+	Params.BoostDefendRange = OverrideOr(CVarBoostDefendRange, Data->BoostDefendRange);
 	Params.OvertakeMinCharge = OverrideOr(CVarOvertakeMinCharge, Data->OvertakeMinCharge);
 	Params.OvertakeMinSlipstream = OverrideOr(CVarOvertakeMinSlipstream, Data->OvertakeMinSlipstream);
 	Params.OvertakePullOutGap = OverrideOr(CVarOvertakePullOutGap, Data->OvertakePullOutGap);
@@ -799,6 +839,74 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	StatsLockout = DriftBoost.ClosePassLockoutRemaining;
 	UpdateForcePassLog(Context, Race);
 	UpdateCornerLog(Context, Race, bTouch, bOverslide, bBoostStarted);
+	UpdateBoostLog(Context, Race, bBoostStarted);
+#endif
+}
+
+void ARaceAIController::UpdateBoostLog(const FVehicleStepInputContext& Context, const FRaceStepView& Race, bool bBoostStarted)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Track.IsValid() || !Context.State || DriverState.TrackDistance < 0.f)
+	{
+		return;
+	}
+	const FDriftBoostState& DriftBoost = Context.State->DriftBoost;
+	const float Speed = Context.Velocity.Size();
+	FBoostLog& Boost = BoostLog;
+	const auto WriteLine = [this, &Boost, &Race, &DriftBoost, Speed]()
+	{
+		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("straight"), TEXT("pass"), TEXT("exit"), TEXT("defend"), TEXT("zone") };
+		static_assert(UE_ARRAY_COUNT(ReasonNames) == static_cast<int32>(ERaceAIBoostReason::Count), "One name per ERaceAIBoostReason");
+		// The car that was ahead at the start: how far ahead it is now (negative = passed).
+		float EndGap = 0.f;
+		if (Race.Racers.IsValidIndex(Boost.AheadId))
+		{
+			EndGap = Track->WrappedDelta(DriverState.TrackDistance, Race.Racers[Boost.AheadId].TrackDistance);
+		}
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_BOOST %s t=%.3f dist=%.0f reason=%s time=%.2fs startKmh=%.1f maxKmh=%.1f endKmh=%.1f charge=%.3f used=%.3f fromDrift=%d ahead=%d gap=%.0f endGap=%.0f"),
+			*VehicleName, Boost.StartTime, Boost.StartDistance, ReasonNames[static_cast<int32>(Boost.Reason)], Boost.Seconds,
+			Boost.StartSpeed * AICmPerSecondToKmh, Boost.MaxSpeed * AICmPerSecondToKmh, Speed * AICmPerSecondToKmh,
+			Boost.StartCharge, Boost.StartCharge - DriftBoost.BoostCharge, Boost.bFromDrift ? 1 : 0, Boost.AheadId, Boost.StartGap, EndGap);
+		Boost = FBoostLog();
+	};
+
+	if (Boost.bActive && (bBoostStarted || !DriftBoost.bBoosting))
+	{
+		WriteLine();
+	}
+	if (bBoostStarted && DriftBoost.bBoosting)
+	{
+		Boost.bActive = true;
+		Boost.Reason = DriverState.BoostReason;
+		Boost.StartTime = Race.RaceTime;
+		Boost.StartDistance = DriverState.TrackDistance;
+		Boost.StartSpeed = Boost.MaxSpeed = Speed;
+		// The meter before the boost took its starting cost is not known here: what it holds in its first step.
+		Boost.StartCharge = DriftBoost.BoostCharge;
+		Boost.bFromDrift = bStatsWasDrifting || DriftBoost.bDrifting;
+		float BestAhead = BoostLogAheadRange;
+		for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
+		{
+			const FRaceStepRacer& Racer = Race.Racers[Id];
+			if (Id == RacerId || !Racer.bInRace)
+			{
+				continue;
+			}
+			const float Ahead = Track->WrappedDelta(DriverState.TrackDistance, Racer.TrackDistance);
+			if (Ahead > 0.f && Ahead < BestAhead)
+			{
+				BestAhead = Ahead;
+				Boost.AheadId = Id;
+				Boost.StartGap = Ahead;
+			}
+		}
+	}
+	if (Boost.bActive)
+	{
+		Boost.Seconds += Context.DeltaTime;
+		Boost.MaxSpeed = FMath::Max(Boost.MaxSpeed, Speed);
+	}
+	bStatsWasDrifting = DriftBoost.bDrifting;
 #endif
 }
 

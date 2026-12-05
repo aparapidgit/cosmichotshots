@@ -124,6 +124,12 @@ struct FRaceAIDriverParams
 	bool bDriftWithoutBraking = false;
 	/** Lets go of a drift when a wall is closer than this to the car's side (cm), and starts none that close. 0 = does not look at the walls. */
 	float DriftWallRelease = 0.f;
+	/**
+	 * Starts a drift only with this much room (cm) between the car's side and the INSIDE edge of the track:
+	 * a drift's start turns the nose into the corner, and a car already cutting to the inside clips the inside
+	 * wall with it. With less than half of it left, a running drift is let go. 0 = does not look.
+	 */
+	float DriftInsideRoom = 0.f;
 	bool bUseBoost = true;
 	float BoostMinCharge = 0.3f;
 	float BoostMaxCurvature = 0.00002f;
@@ -132,6 +138,20 @@ struct FRaceAIDriverParams
 	/** Overtaking: 0..1, how readily the driver takes the inside instead of the side with more room; meter needed to boost past. */
 	float InsidePassShare = 0.5f;
 	float OvertakeBoostCharge = 0.2f;
+	/**
+	 * Boost by judgement (how a human spends it: to get out of a corner or past somebody, not always).
+	 * Reserve: a boost on a clear straight only spends what the meter holds above this; the rest is kept for
+	 * the cases below, which start with OvertakeBoostCharge in the meter. 0 = no reserve.
+	 */
+	float BoostReserve = 0.f;
+	/** A boost starts only with this much speed (cm/s) to gain before anything has to be braked for: one that is cut at once only costs its starting price. */
+	float BoostStartHeadroom = 0.f;
+	/** Boosts to get past a car this close ahead (cm along the track) that is not in its lane. 0 = only while passing a slower car. */
+	float BoostPassRange = 0.f;
+	/** Boosts out of a corner when a drift left it below this share of its cruise speed. 0 = never. */
+	float BoostExitSpeedShare = 0.f;
+	/** Boosts when a car this close behind (cm along the track) is closing in. 0 = never. */
+	float BoostDefendRange = 0.f;
 	/** Seconds stuck in a queue behind a car before passing it even at the same speed. 0 = never. */
 	float OvertakePatience = 0.f;
 	/**
@@ -244,6 +264,23 @@ enum class ERaceAIDriverMode : uint8
 	Reversing
 };
 
+/** What the driver started a boost for (the AI_BOOST log names it). */
+enum class ERaceAIBoostReason : uint8
+{
+	None,
+	/** Nothing in the way and the track ahead gentle: spends what the meter holds above the reserve. */
+	Straight,
+	/** Getting past a car (an ordinary pass or one forced after queueing). */
+	Pass,
+	/** Out of a corner: the drift left the car slow or wide. */
+	Exit,
+	/** A car close behind. */
+	Defend,
+	/** Through a zone that slows a car without boost (dust vortex). */
+	Zone,
+	Count
+};
+
 /** Why the driver is not drifting right now (the first condition that fails), for the AI_CORNER log. */
 enum class ERaceAIDriftBlock : uint8
 {
@@ -325,6 +362,10 @@ struct FRaceAIDriverState
 	ERaceAIDriftBlock DriftBlock = ERaceAIDriftBlock::Off;
 	float DriftTightRatio = 0.f;
 	float DriftSettledSlip = 0.f;
+	/** Seconds since the car last drifted (a boost out of a corner follows a drift closely). */
+	float SinceDrift = 0.f;
+	/** What the boost that is held now (or was held last) was started for. */
+	ERaceAIBoostReason BoostReason = ERaceAIBoostReason::None;
 	/** Tucked in behind a car ahead for its slipstream. */
 	bool bSeekingSlipstream = false;
 	ERaceAIDriverMode Mode = ERaceAIDriverMode::Waiting;

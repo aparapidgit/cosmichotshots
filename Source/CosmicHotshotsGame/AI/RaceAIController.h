@@ -82,6 +82,9 @@ private:
 	 */
 	void UpdateCornerLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race, bool bTouch, bool bOverslide, bool bBoostStarted);
 
+	/** Follows every boost of the driver and writes one AI_BOOST log line when it ends: what it was for and what it gave. */
+	void UpdateBoostLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race, bool bBoostStarted);
+
 	/** Follows a pass forced after queueing and writes one FORCE_PASS log line when it is over. */
 	void UpdateForcePassLog(const FVehicleStepInputContext& Context, const struct FRaceStepView& Race);
 
@@ -181,6 +184,26 @@ private:
 		int32 Retriggers = 0;
 	};
 	FForcePassLog ForcePassLog;
+	/** One boost, from the press to its end (dev log, for tuning what the boost is spent on). Owned by the physics step. */
+	struct FBoostLog
+	{
+		bool bActive = false;
+		ERaceAIBoostReason Reason = ERaceAIBoostReason::None;
+		float StartTime = 0.f;
+		float StartDistance = 0.f;
+		float Seconds = 0.f;
+		float StartSpeed = 0.f;
+		float MaxSpeed = 0.f;
+		float StartCharge = 0.f;
+		bool bFromDrift = false;
+		/** The nearest car ahead along the track when the boost started: its racer id and how far ahead (cm). INDEX_NONE = none near. */
+		int32 AheadId = INDEX_NONE;
+		float StartGap = 0.f;
+	};
+	FBoostLog BoostLog;
+	/** The car was drifting after its previous step (a boost started in a drift ends it at once). */
+	bool bStatsWasDrifting = false;
+
 	/** The corners as the car drives them (dev log, for tuning the drift). Owned by the physics step. */
 	FCornerLog CornerLog;
 	/** What the driver asked of the car in its last step (the corner log reads the stick and the brake). */

@@ -130,6 +130,12 @@ namespace
 	/** A zone that is boosted through: the boost starts this long (s) before its edge, with at least this much in the meter. */
 	constexpr float ZoneBoostLeadTime = 0.4f;
 	constexpr float ZoneBoostMinCharge = 0.1f;
+	/** A boost on a clear straight starts with at least this much in the meter above the reserve (so it is not cut at once). */
+	constexpr float BoostStraightSurplus = 0.15f;
+	/** A boost out of a corner starts within this long (s) after the drift ended. */
+	constexpr float BoostExitWindow = 0.8f;
+	/** A car behind is closing in when it is this much faster (cm/s). */
+	constexpr float BoostDefendMinClosing = 100.f;
 
 	constexpr float BoxSeekBase = 2000.f;
 	constexpr float BoxSeekTime = 2.5f;
@@ -809,6 +815,10 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		const bool bWallClose = Params.DriftWallRelease > 0.f
 			&& ((Input.WallClearanceLeft >= 0.f && Input.WallClearanceLeft < Params.DriftWallRelease)
 				|| (Input.WallClearanceRight >= 0.f && Input.WallClearanceRight < Params.DriftWallRelease));
+		// Room to the inside edge of the track, from where the car is on the track (the wall probes reach too short for this).
+		const float InsideRoom = Params.TrackHalfWidth - Params.BodyHalfWidth - DriftSide * State.LateralOffset;
+		const bool bNoInsideRoom = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom;
+		const bool bInsideTooClose = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom * 0.5f;
 		// For the AI_CORNER log: the first condition that keeps the driver from starting a drift here.
 		State.DriftTightRatio = Speed * FMath::Abs(DriftCurvature) / FMath::Max(DriftMinYawRate, UE_KINDA_SMALL_NUMBER);
 		State.DriftSettledSlip = SettledSlip;
@@ -817,17 +827,17 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			: !bTightEnough ? ERaceAIDriftBlock::NotTight
 			: !bSlowEnough ? ERaceAIDriftBlock::TooFast
 			: bTooMuchSlide ? ERaceAIDriftBlock::Sliding
-			: bWallClose ? ERaceAIDriftBlock::Wall
+			: bWallClose || bNoInsideRoom ? ERaceAIDriftBlock::Wall
 			: ERaceAIDriftBlock::None;
 		if (State.DriftHeld == 0.f)
 		{
-			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide && !bWallClose)
+			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide && !bWallClose && !bNoInsideRoom)
 			{
 				State.DriftHeld = DriftSide;
 			}
 		}
 		else if (DriftSide != State.DriftHeld || FMath::Abs(DriftCurvature) < Params.DriftMinCurvature * DriftKeepCurvatureShare || bTooMuchSlide
-			|| bSlideTooFarForSlide || bWallClose || Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate * FMath::Min(Params.DriftTightnessMargin, 1.f))
+			|| bSlideTooFarForSlide || bWallClose || bInsideTooClose || Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate * FMath::Min(Params.DriftTightnessMargin, 1.f))
 		{
 			State.DriftHeld = 0.f;
 		}
@@ -910,19 +920,75 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		bBehindPassTarget = Track.WrappedDelta(Distance, PassTarget.TrackDistance) > 0.f && FMath::Abs(PassTarget.LateralOffset - State.LateralOffset) < AvoidWidth;
 	}
 	const bool bPassBoost = bForcePassWithBoost && !bBehindPassTarget;
-	if (Params.bUseBoost && !bMistakeBlocksBoost && !bBehindPassTarget && Speed + BoostHazardMargin <= HazardSpeed && (bPassBoost || FMath::Abs(CourseErrorDegrees) < BoostMaxAimAngle))
+	State.SinceDrift = Input.DriftDirection != 0.f ? 0.f : State.SinceDrift + Input.DeltaTime;
+	ERaceAIBoostReason StartReason = ERaceAIBoostReason::None;
+	if (Params.bUseBoost && !bMistakeBlocksBoost && !bBehindPassTarget && Speed + BoostHazardMargin <= HazardSpeed && (bPassBoost || FMath::Abs(CourseErrorDegrees) < BoostMaxAimAngle)
+		&& IsGentleAhead())
 	{
-		const bool bGentle = IsGentleAhead();
-		// A held button whose boost is not running (meter ran dry) is released: only a new press starts a boost.
-		// Overtaking is what the saved boost is for: start it with less in the meter.
-		const float StartCharge = bPassBoost ? BoostStopCharge : State.PassSide != 0.f ? FMath::Min(Params.BoostMinCharge, Params.OvertakeBoostCharge) : Params.BoostMinCharge;
-		bBoost = bGentle && (State.bBoostHeld ? Input.bBoosting && Input.BoostCharge > BoostStopCharge : Input.BoostCharge >= StartCharge);
+		if (State.bBoostHeld)
+		{
+			// A held button whose boost is not running (meter ran dry) is released: only a new press starts a boost.
+			// A boost on a clear straight stops at the reserve; one started for a reason runs the meter down.
+			const float StopCharge = State.BoostReason == ERaceAIBoostReason::Straight ? FMath::Max(Params.BoostReserve, BoostStopCharge) : BoostStopCharge;
+			bBoost = Input.bBoosting && Input.BoostCharge > StopCharge;
+		}
+		else if (bPassBoost)
+		{
+			// A pass forced after queueing: what is in the meter is enough.
+			StartReason = Input.BoostCharge >= BoostStopCharge ? ERaceAIBoostReason::Pass : ERaceAIBoostReason::None;
+		}
+		else if (Speed + BoostHazardMargin + Params.BoostStartHeadroom <= HazardSpeed)
+		{
+			// The nearest car ahead that is not in this car's lane (one in the lane would only be run into), and
+			// the nearest car behind that is closing in.
+			bool bCarToPass = false;
+			bool bCarToDefendFrom = false;
+			for (const FRaceAIOtherCar& Other : Input.Others)
+			{
+				const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+				const bool bInLane = FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth;
+				bCarToPass = bCarToPass || (Ahead > 0.f && Ahead < Params.BoostPassRange && !bInLane);
+				bCarToDefendFrom = bCarToDefendFrom || (Ahead < 0.f && -Ahead < Params.BoostDefendRange && Other.Speed - Speed >= BoostDefendMinClosing);
+			}
+			// Passing a slower car it has pulled out for: the boost waits until it is out of that car's lane.
+			const bool bPassingSlower = State.PassSide != 0.f && (!Blocker || FMath::Abs(Blocker->LateralOffset - State.LateralOffset) >= AvoidWidth);
+			const bool bSlowOutOfDrift = Params.BoostExitSpeedShare > 0.f && State.SinceDrift > 0.f && State.SinceDrift <= BoostExitWindow
+				&& Speed < CruiseSpeed * Params.BoostExitSpeedShare;
+			// What the saved boost is for starts with less in the meter than a boost on a clear straight.
+			const float ReasonCharge = FMath::Min(Params.BoostMinCharge, Params.OvertakeBoostCharge);
+			if (Input.BoostCharge >= ReasonCharge && (bPassingSlower || bCarToPass))
+			{
+				StartReason = ERaceAIBoostReason::Pass;
+			}
+			else if (Input.BoostCharge >= ReasonCharge && bSlowOutOfDrift)
+			{
+				StartReason = ERaceAIBoostReason::Exit;
+			}
+			else if (Input.BoostCharge >= ReasonCharge && bCarToDefendFrom)
+			{
+				StartReason = ERaceAIBoostReason::Defend;
+			}
+			else if (Input.BoostCharge >= FMath::Max(Params.BoostMinCharge, Params.BoostReserve + BoostStraightSurplus) && State.PassSide == 0.f)
+			{
+				StartReason = ERaceAIBoostReason::Straight;
+			}
+		}
+		bBoost = bBoost || StartReason != ERaceAIBoostReason::None;
 	}
 	State.bBoostingThroughZone = bBoostThroughZone;
 	// A dust vortex that cannot be avoided: boost through it, whatever the track ahead looks like.
 	if (Params.bUseBoost && bBoostThroughZone && !bMistakeBlocksBoost)
 	{
-		bBoost = bBoost || (State.bBoostHeld ? Input.bBoosting && Input.BoostCharge > BoostStopCharge : Input.BoostCharge > ZoneBoostMinCharge);
+		const bool bZoneBoost = State.bBoostHeld ? Input.bBoosting && Input.BoostCharge > BoostStopCharge : Input.BoostCharge > ZoneBoostMinCharge;
+		if (bZoneBoost && !bBoost)
+		{
+			StartReason = ERaceAIBoostReason::Zone;
+		}
+		bBoost = bBoost || bZoneBoost;
+	}
+	if (bBoost && !State.bBoostHeld)
+	{
+		State.BoostReason = StartReason;
 	}
 	State.bBoostHeld = bBoost;
 	Out.bBoost = bBoost;
