@@ -39,7 +39,8 @@ AI_DIFFICULTIES = {
         "rubber_band_catch_up": 0.05, "rubber_band_slow_down": 0.06,
     },
     # About the pace of a car driven flat out along the middle: nearly full speed, a proper inside line,
-    # half of the drivers run along the wall (at a safe distance) for boost, boost on straights and gentle bends.
+    # half of the drivers run along the wall (at a safe distance) for boost, boost on straights and gentle bends,
+    # drifts the corners a human drifts.
     "DA_AIDifficulty_Normal": {
         "top_speed_factor": 0.99, "corner_acceleration": 2400.0, "corner_steering_share": 0.9, "planned_braking": 2000.0,
         "apex_offset": 800.0, "apex_full_curvature": 0.00005, "wall_margin": 250.0, "wall_hug_clearance": 90.0,
@@ -48,7 +49,11 @@ AI_DIFFICULTIES = {
         "zone_look_ahead_time": 1.2, "zone_max_sidestep": 900.0,
         # Ability: waits a while for a good moment.
         "ability_patience": 15.0,
-        "use_drift": False, "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00006,
+        # Drifts like Hard (the human-style drift, CLAUDE.md "AI drift rework"); its careful corners and rarer
+        # boost keep it well behind Hard (Track_Corners: winner about 168 s, Hard about 160 s).
+        "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 0.5, "drift_max_slip_angle": 22.0,
+        "drift_tightness_margin": 1.0, "drift_without_braking": True, "drift_wall_release": 250.0,
+        "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00006,
         # Slipstream seeking off (it made the drivers queue up; see UAIDifficultyData::SlipstreamSeek).
         "use_strong_drift": False, "slipstream_seek": 0.0,
         # Start boost: every other start.
@@ -71,9 +76,9 @@ AI_DIFFICULTIES = {
         # Ability: keeps it for a good moment for most of a lap.
         "ability_patience": 45.0,
         "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 0.5, "drift_max_slip_angle": 22.0,
-        # Human-style drift (CLAUDE.md "AI drift rework"): tightness 1.0 puts the winner at the developer's own
-        # pace on Track_Corners (about 161 s); 0.85 is about 3 s faster than the developer.
-        "drift_tightness_margin": 1.0, "drift_without_braking": True, "drift_wall_release": 250.0,
+        # Human-style drift (CLAUDE.md "AI drift rework"): tightness 0.95 puts the winner about a second ahead of
+        # the developer's own pace on Track_Corners (159.4 s against 160.2 s; 1.0 gave about 162 s, 0.85 about 158 s).
+        "drift_tightness_margin": 0.95, "drift_without_braking": True, "drift_wall_release": 250.0,
         # No strong drift (the developer hardly uses it); slipstream seeking off (see UAIDifficultyData::SlipstreamSeek).
         "use_strong_drift": False, "strong_drift_min_corner_time": 2.0, "slipstream_seek": 0.0,
         # Start boost: four starts in five.
