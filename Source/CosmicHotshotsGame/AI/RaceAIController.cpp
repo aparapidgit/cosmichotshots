@@ -94,7 +94,30 @@ namespace
 
 	TAutoConsoleVariable<float> CVarDriftTightness(
 		TEXT("ch.AI.DriftTightness"), -1.f,
-		TEXT("Override every computer driver's DriftTightnessMargin (>= 1). Below 1 = the difficulty's own value."), ECVF_Cheat);
+		TEXT("Override every computer driver's DriftTightnessMargin (0.5 or more; below 1 the driver also drifts corners gentler than a drift's own turn). Below 0.5 = the difficulty's own value."), ECVF_Cheat);
+
+	/** ch.AI.DriftTightness overrides from this value up. */
+	constexpr float MinDriftTightnessOverride = 0.5f;
+
+	TAutoConsoleVariable<int32> CVarDriftNoBrake(
+		TEXT("ch.AI.DriftNoBrake"), -1,
+		TEXT("Override every computer driver's bDriftWithoutBraking (1 = no braking for a corner it drifts, 0 = brakes as for any corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftWallRelease(
+		TEXT("ch.AI.DriftWallRelease"), -1.f,
+		TEXT("Override every computer driver's DriftWallRelease (cm to a wall at which it lets go of a drift; 0 = does not look). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarStrongDrift(
+		TEXT("ch.AI.StrongDrift"), -1,
+		TEXT("Override every computer driver's bUseStrongDrift (0 / 1). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftMaxSlip(
+		TEXT("ch.AI.DriftMaxSlip"), -1.f,
+		TEXT("Override every computer driver's DriftMaxSlipAngle (degrees). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftMinCornerTime(
+		TEXT("ch.AI.DriftMinCornerTime"), -1.f,
+		TEXT("Override every computer driver's DriftMinCornerTime (s a corner must last to be drifted). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarDriftMinCurvature(
 		TEXT("ch.AI.DriftMinCurvature"), -1.f,
@@ -387,13 +410,15 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 		Params.DriftMinCurvature = CVarDriftMinCurvature.GetValueOnAnyThread();
 	}
 #endif
-	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= 1.f ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
-	Params.bUseStrongDrift = Data->bUseStrongDrift;
+	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= MinDriftTightnessOverride ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
+	Params.bDriftWithoutBraking = CVarDriftNoBrake.GetValueOnAnyThread() >= 0 ? CVarDriftNoBrake.GetValueOnAnyThread() != 0 : Data->bDriftWithoutBraking;
+	Params.DriftWallRelease = CVarDriftWallRelease.GetValueOnAnyThread() >= 0.f ? CVarDriftWallRelease.GetValueOnAnyThread() : Data->DriftWallRelease;
+	Params.bUseStrongDrift = CVarStrongDrift.GetValueOnAnyThread() >= 0 ? CVarStrongDrift.GetValueOnAnyThread() != 0 : Data->bUseStrongDrift;
 	Params.StrongDriftMinCornerTime = Data->StrongDriftMinCornerTime;
 	Params.SlipstreamSeek = CVarSlipstreamSeek.GetValueOnAnyThread() >= 0.f ? FMath::Min(CVarSlipstreamSeek.GetValueOnAnyThread(), 1.f) : Data->SlipstreamSeek;
 	Params.SlipstreamSeekRange = Data->SlipstreamSeekRange;
-	Params.DriftMaxSlipAngle = Data->DriftMaxSlipAngle;
-	Params.DriftMinCornerTime = Data->DriftMinCornerTime;
+	Params.DriftMaxSlipAngle = CVarDriftMaxSlip.GetValueOnAnyThread() >= 0.f ? CVarDriftMaxSlip.GetValueOnAnyThread() : Data->DriftMaxSlipAngle;
+	Params.DriftMinCornerTime = CVarDriftMinCornerTime.GetValueOnAnyThread() >= 0.f ? CVarDriftMinCornerTime.GetValueOnAnyThread() : Data->DriftMinCornerTime;
 	Params.BoostMaxCurvature = Data->BoostMaxCurvature;
 	const bool bHugsWalls = Data->WallHugClearance > 0.f && Personality.WallHugDraw < Data->WallHugShare;
 	Params.WallHugClearance = bHugsWalls ? Data->WallHugClearance + Personality.WallCaution * Data->WallHugClearanceSpread : 0.f;
@@ -811,18 +836,18 @@ void ARaceAIController::UpdateCornerLog(const FVehicleStepInputContext& Context,
 		return;
 	}
 
-	static const TCHAR* BlockNames[] = { TEXT("free"), TEXT("off"), TEXT("lowSpeed"), TEXT("gentle"), TEXT("short"), TEXT("notTight"), TEXT("tooFast"), TEXT("sliding") };
+	static const TCHAR* BlockNames[] = { TEXT("free"), TEXT("off"), TEXT("lowSpeed"), TEXT("gentle"), TEXT("short"), TEXT("notTight"), TEXT("tooFast"), TEXT("sliding"), TEXT("wall") };
 	static_assert(UE_ARRAY_COUNT(BlockNames) == static_cast<int32>(ERaceAIDriftBlock::Count), "One name per ERaceAIDriftBlock");
 	static_assert(static_cast<int32>(ERaceAIDriftBlock::Count) <= FCornerRecord::MaxBlocks, "FCornerRecord keeps a time per ERaceAIDriftBlock");
 	const auto BlockTime = [&Corner](ERaceAIDriftBlock Block) { return Corner->BlockSeconds[static_cast<int32>(Block)]; };
-	UE_LOG(LogCosmicRace, Log, TEXT("AI_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs brake=%.2fs drifts=%d boostsFromDrift=%d steerInto=%.2fs steerAgainst=%.2fs block=%s gentle=%.2fs short=%.2fs notTight=%.2fs tooFast=%.2fs sliding=%.2fs lowSpeed=%.2fs tightRatio=%.2f settledSlip=%.1f wallGap=%.0f wallGapDrifting=%.0f wallGapAtDriftEnd=%.0f touches=%d overslides=%d"),
+	UE_LOG(LogCosmicRace, Log, TEXT("AI_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs brake=%.2fs drifts=%d boostsFromDrift=%d steerInto=%.2fs steerAgainst=%.2fs block=%s gentle=%.2fs short=%.2fs notTight=%.2fs tooFast=%.2fs sliding=%.2fs lowSpeed=%.2fs wall=%.2fs tightRatio=%.2f settledSlip=%.1f wallGap=%.0f wallGapDrifting=%.0f wallGapAtDriftEnd=%.0f touches=%d overslides=%d"),
 		*VehicleName, Corner->StartTime, Corner->Lap, Corner->StartDistance, Corner->Side > 0.f ? TEXT("R") : TEXT("L"), Corner->Seconds,
 		1.f / FMath::Max(Corner->MaxCurvature, UE_SMALL_NUMBER), Corner->EntrySpeed * AICmPerSecondToKmh, Corner->MinSpeed * AICmPerSecondToKmh,
 		Corner->ExitSpeed * AICmPerSecondToKmh, Corner->DriftSeconds, Corner->StrongDriftSeconds, Corner->BoostSeconds, Corner->BrakeSeconds,
 		Corner->Drifts, Corner->BoostsFromDrift, Corner->SteerIntoSeconds, Corner->SteerAgainstSeconds,
 		Corner->DriftSeconds > 0.f ? TEXT("drifted") : BlockNames[Corner->GetMainBlock()],
 		BlockTime(ERaceAIDriftBlock::Gentle), BlockTime(ERaceAIDriftBlock::Short), BlockTime(ERaceAIDriftBlock::NotTight),
-		BlockTime(ERaceAIDriftBlock::TooFast), BlockTime(ERaceAIDriftBlock::Sliding), BlockTime(ERaceAIDriftBlock::LowSpeed),
+		BlockTime(ERaceAIDriftBlock::TooFast), BlockTime(ERaceAIDriftBlock::Sliding), BlockTime(ERaceAIDriftBlock::LowSpeed), BlockTime(ERaceAIDriftBlock::Wall),
 		Corner->MaxTightRatio, Corner->SettledSlipAtMax, Corner->MinWallGap, Corner->MinWallGapDrifting, Corner->WallGapAtDriftEnd,
 		Corner->Touches, Corner->Overslides);
 #endif

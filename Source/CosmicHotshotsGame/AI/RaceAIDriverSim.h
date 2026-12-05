@@ -116,6 +116,14 @@ struct FRaceAIDriverParams
 	float DriftTightnessMargin = 1.4f;
 	/** The car's own limit (degrees): a drift past it becomes an uncontrolled slide. */
 	float DriftCriticalSlipAngle = 30.f;
+	/**
+	 * Drives a corner it can drift the way a human does: it does not brake for it, the drift carries the car
+	 * round at speed. Once it is in such a corner without a drift (it let go, or could not start one) it
+	 * brakes for it like for any other corner.
+	 */
+	bool bDriftWithoutBraking = false;
+	/** Lets go of a drift when a wall is closer than this to the car's side (cm), and starts none that close. 0 = does not look at the walls. */
+	float DriftWallRelease = 0.f;
 	bool bUseBoost = true;
 	float BoostMinCharge = 0.3f;
 	float BoostMaxCurvature = 0.00002f;
@@ -255,6 +263,8 @@ enum class ERaceAIDriftBlock : uint8
 	TooFast,
 	/** Already sliding close to the loss of control. */
 	Sliding,
+	/** A wall is too close to the car's side. */
+	Wall,
 	Count
 };
 

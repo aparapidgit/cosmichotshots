@@ -60,7 +60,8 @@ AI_DIFFICULTIES = {
         "rubber_band_catch_up": 0.04, "rubber_band_slow_down": 0.04,
     },
     # Faster than a flat-out car: full speed, everybody runs right along the inside wall and boosts anywhere,
-    # drifts corners of about 105 m radius or tighter that last (none on the test track), rare small slips.
+    # drifts corners of about 105 m radius or tighter the way a human does (no braking for them, short ones too,
+    # lets go near a wall, no strong drift; hardly any on the test track), rare small slips.
     "DA_AIDifficulty_Hard": {
         "top_speed_factor": 1.0, "corner_acceleration": 4500.0, "corner_steering_share": 1.0, "planned_braking": 2600.0,
         "apex_offset": 900.0, "apex_full_curvature": 0.00003, "wall_margin": 250.0, "wall_hug_clearance": 60.0,
@@ -69,9 +70,12 @@ AI_DIFFICULTIES = {
         "zone_look_ahead_time": 2.0, "zone_max_sidestep": 1500.0,
         # Ability: keeps it for a good moment for most of a lap.
         "ability_patience": 45.0,
-        "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 1.5, "drift_max_slip_angle": 18.0,
-        # Strong drift in corners lasting 2 s or more; slipstream seeking off (see UAIDifficultyData::SlipstreamSeek).
-        "use_strong_drift": True, "strong_drift_min_corner_time": 2.0, "slipstream_seek": 0.0,
+        "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 0.5, "drift_max_slip_angle": 22.0,
+        # Human-style drift (CLAUDE.md "AI drift rework"): tightness 1.0 puts the winner at the developer's own
+        # pace on Track_Corners (about 161 s); 0.85 is about 3 s faster than the developer.
+        "drift_tightness_margin": 1.0, "drift_without_braking": True, "drift_wall_release": 250.0,
+        # No strong drift (the developer hardly uses it); slipstream seeking off (see UAIDifficultyData::SlipstreamSeek).
+        "use_strong_drift": False, "strong_drift_min_corner_time": 2.0, "slipstream_seek": 0.0,
         # Start boost: four starts in five.
         "start_boost_chance": 0.8,
         "use_boost": True, "boost_min_charge": 0.45, "boost_max_curvature": 0.00012,

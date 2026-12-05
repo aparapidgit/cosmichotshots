@@ -250,6 +250,10 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const float TopTarget = bBoostRunning ? FMath::Max(Params.BoostTopSpeed, CruiseSpeed) : CruiseSpeed;
 	const float BrakeLookahead = FMath::Min(Speed * Speed / (2.f * Params.PlannedBraking) + BrakeLookaheadMargin, BrakeLookaheadMax);
 	float HazardSpeed = TNumericLimits<float>::Max();
+	const bool bDriftsCorners = Params.bUseDrift && Params.bDriftWithoutBraking && Speed >= Params.DriftMinSpeed;
+	const bool bInDriftCorner = FMath::Abs(Track.GetCurvatureAtDistance(Distance)) >= Params.DriftMinCurvature;
+	// The turn rate a corner must ask for before this driver starts a drift in it (see the drift decision below).
+	const float DriftEntryYawRate = Params.DriftMinTurn * Params.DriftYawMultiplier * Params.GetYawRateAtSpeed(ForwardSpeed) * Params.DriftTightnessMargin;
 	for (float Ahead = 0.f; Ahead <= BrakeLookahead; Ahead += BrakeLookaheadStep)
 	{
 		const float Curvature = FMath::Abs(Track.GetCurvatureAtDistance(Distance + Ahead));
@@ -259,6 +263,12 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		}
 		// Two limits on the corner's speed: the sideways acceleration the driver dares, and how tightly the
 		// car can steer at speed (what makes a hairpin a braking corner).
+		// A corner the driver drifts is not braked for: the drift carries the car round at speed (how a human
+		// drives it). In the corner already and not drifting (it let go, or never got the drift started): brake.
+		if (bDriftsCorners && (State.DriftHeld != 0.f || !bInDriftCorner) && Curvature >= Params.DriftMinCurvature && Speed * Curvature >= DriftEntryYawRate)
+		{
+			continue;
+		}
 		const float CornerSpeed = FMath::Min(FMath::Sqrt(Params.CornerAcceleration / Curvature), SteeringLimitedSpeed(Params, Curvature, TopTarget));
 		HazardSpeed = FMath::Min(HazardSpeed, FMath::Sqrt(CornerSpeed * CornerSpeed + 2.f * Params.PlannedBraking * Ahead));
 	}
@@ -795,6 +805,10 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// The start kick makes a drift overshoot its settled angle for a moment: up to one correction band past the
 		// driver's limit it steers against the slide (below), only beyond that it lets go.
 		const bool bSlideTooFarForSlide = Params.DriftStickSlide > 0.f && FMath::Abs(SlipAngle) > Params.DriftMaxSlipAngle + DriftSlipCorrectionBand;
+		// Close to a wall the driver lets go of the drift and drives on normally (as a human does).
+		const bool bWallClose = Params.DriftWallRelease > 0.f
+			&& ((Input.WallClearanceLeft >= 0.f && Input.WallClearanceLeft < Params.DriftWallRelease)
+				|| (Input.WallClearanceRight >= 0.f && Input.WallClearanceRight < Params.DriftWallRelease));
 		// For the AI_CORNER log: the first condition that keeps the driver from starting a drift here.
 		State.DriftTightRatio = Speed * FMath::Abs(DriftCurvature) / FMath::Max(DriftMinYawRate, UE_KINDA_SMALL_NUMBER);
 		State.DriftSettledSlip = SettledSlip;
@@ -803,16 +817,17 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			: !bTightEnough ? ERaceAIDriftBlock::NotTight
 			: !bSlowEnough ? ERaceAIDriftBlock::TooFast
 			: bTooMuchSlide ? ERaceAIDriftBlock::Sliding
+			: bWallClose ? ERaceAIDriftBlock::Wall
 			: ERaceAIDriftBlock::None;
 		if (State.DriftHeld == 0.f)
 		{
-			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide)
+			if (FMath::Abs(DriftCurvature) >= Params.DriftMinCurvature && bCornerLasts && bTightEnough && bSlowEnough && !bTooMuchSlide && !bWallClose)
 			{
 				State.DriftHeld = DriftSide;
 			}
 		}
 		else if (DriftSide != State.DriftHeld || FMath::Abs(DriftCurvature) < Params.DriftMinCurvature * DriftKeepCurvatureShare || bTooMuchSlide
-			|| bSlideTooFarForSlide || Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate)
+			|| bSlideTooFarForSlide || bWallClose || Speed * FMath::Abs(DriftCurvature) < DriftMinYawRate * FMath::Min(Params.DriftTightnessMargin, 1.f))
 		{
 			State.DriftHeld = 0.f;
 		}

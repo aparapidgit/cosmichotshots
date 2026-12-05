@@ -417,7 +417,20 @@ The other five corners hardly differ. So today's drift is a loss: the one corner
 3. Close to a wall the human lets go of the drift and drives on normally. Sometimes the wall is hit anyway.
 4. Sometimes the human uses the boost to pull the car out of the corner. The computer driver does NOT always do that: it judges whether it needs the boost to get out, or to pass somebody, and otherwise keeps it.
 
-Next: the developer drives three laps of Track_Corners, the `PLAYER_CORNER` lines give the target per corner (time, speeds, drift seconds, wall gap when letting go), then the rule for step 3 is built for Hard and measured over 5 seeds per corner. The "at least twice the drift" target above is dropped if the data says so: what counts is time through the corners, the last car's time and wall touches.
+**The developer's reference (Track_Corners alone, 3 laps, `PLAYER_CORNER`; lines kept in `Saved/Logs/PlayerCorners_developer_2026-12-05.log`):** without drift 167.4 s (laps 56.6 / 55.2 / 55.1), with drift 160.2 s (56.3 / 50.9 / 52.4): 41 s of drift, no braking at all, 1.4 s of boost, hardly any strong drift, 2 wall touches. All nine corners drifted. The hairpin (35 m) in 2.60 s at 164 km/h in, never below 163, 174 out (the computer drivers braked to 105 km/h and took 3.93 s). The stick in the drift follows the corner: 0.5 to 0.75 INTO the corner at 35 m radius, about centred at 58 to 69 m, 0.6 to 0.98 AGAINST it from 79 m up (the drift alone turns the car about as a 55 m corner needs; the stick widens or tightens the path). The developer hardly ever came near a wall while drifting.
+
+**Step 3, built (developer approved, also that Hard gets this fast):** Hard drives the developer's model. `UAIDifficultyData` "Drift and boost": `bDriftWithoutBraking` (a corner it can drift is not braked for; in such a corner without a drift it brakes as before), `DriftMinCornerTime` 0.5 s (short corners too), `DriftTightnessMargin` 1.0 (may now go below 1), `DriftMaxSlipAngle` 22, `DriftWallRelease` 250 cm (lets go of a drift near a wall), `bUseStrongDrift` off. Overrides `ch.AI.DriftNoBrake`, `.DriftMinCornerTime`, `.DriftTightness`, `.DriftMaxSlip`, `.DriftWallRelease`, `.StrongDrift`. Measured over 5 seeds, Hard:
+
+| | Before | Now |
+|---|---|---|
+| Track_Corners winner | 167.1 s (163.0 to 169.9) | 161.2 s (159.4 to 162.8) |
+| Track_Corners last car | 173.0 s | 170.0 s |
+| Track_Corners wall touches | about 97 | 54 (37 to 69) |
+| Track_Corners drift, 7 drivers | 23 s | 141 s |
+| Hairpin, time through | 3.93 s, 2.7 touches | 2.67 s, 0.5 touches |
+| Test track winner / last | 176.0 / 187.3 s | 175.5 / 187.1 s (5 s of drift) |
+
+Normal and Easy are unchanged (they do not drift). `DriftTightnessMargin` 0.85 makes the winner about 3 s faster still (157.8 s over 3 seeds), faster than the developer: kept in reserve for a harder setting. Open: in the corner at 2330 m (69 m radius, right after two quick corners) there is about one wall touch per pass (0.3 before), mostly when a driver planned the drift, did not get into it and had not braked. Boost judged for the exit or for a pass (point 4 of the model) is not built yet: the boost follows its old rules.
 
 Still not part of it: drift for Normal. (The stick slide IS part of it now; the earlier attempt used it only to decide which corners to drift, without steering by the walls or letting go near one, and Hard crashed: 292 wall touches instead of 129.)
 

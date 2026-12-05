@@ -118,8 +118,19 @@ public:
 	 * (a drifting car always turns at least that fast; in a gentler corner it would spiral into the
 	 * inside wall). Lower = drifts more corners, with less margin.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.5"))
 	float DriftTightnessMargin = 1.4f;
+
+	/**
+	 * Drives a corner it can drift the way a human does: without braking for it, the drift carries the car
+	 * round at speed. In such a corner without a drift (it let go, or could not start one) it brakes as usual.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))
+	bool bDriftWithoutBraking = false;
+
+	/** Lets go of a drift when a wall is closer than this to the car's side (cm), and starts none that close. 0 = does not look at the walls. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.0"))
+	float DriftWallRelease = 0.f;
 
 	/** Uses the strong drift (turns faster, slides harder, fills the meter faster) in long corners. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))

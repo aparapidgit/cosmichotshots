@@ -44,7 +44,7 @@ struct FCornerLogStep
 /** One corner as the car drove it. */
 struct FCornerRecord
 {
-	static constexpr int32 MaxBlocks = 8;
+	static constexpr int32 MaxBlocks = 12;
 
 	/** +1 right-hand corner, -1 left-hand. */
 	float Side = 0.f;
