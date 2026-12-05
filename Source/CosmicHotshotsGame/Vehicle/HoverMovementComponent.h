@@ -240,8 +240,16 @@ private:
 	 */
 	void StepPlayerRecovery(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleInputState& StepInput, float SimTime, float DeltaTime);
 
-	/** Moves the car to a new place in this step (put back on the track). */
-	void ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn);
+	/** Moves the car to a new place in this step. bGhost = put back on the track: it then passes through other cars for a moment. */
+	void ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn, bool bGhost = true);
+
+	/**
+	 * Ghost after a put-back: for RespawnGhostTime the car passes through other cars (the contact subsystem
+	 * switches those contacts off), and stays that way while it still overlaps one. Runs in the physics step.
+	 */
+	void StepGhost(UVehicleContactSubsystem& Contacts, const Chaos::FGeometryParticleHandle* Particle, float DeltaTime);
+
+	float RespawnGhostTime = 2.f;
 
 	FTrackRecovery PlayerRecovery;
 	FTrackRecoveryParams PlayerRecoveryParams;
@@ -316,6 +324,8 @@ private:
 
 	/** Test helper (ch.Test.StartBoostCharge): the starting meter value has been applied. */
 	bool bTestBoostChargeApplied = false;
+	/** Test helper (ch.Test.StartGhostTime): the starting ghost time has been applied. */
+	bool bTestGhostApplied = false;
 
 	/** Simulation time since this component started ticking physics. */
 	double ElapsedSimTime = 0.0;

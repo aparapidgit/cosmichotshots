@@ -114,6 +114,10 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Test.StrandPlayerAt"), 0.f,
 		TEXT("Test helper: at this simulation time (s) the player's car is thrown far off the track once (it must be put back). 0 = off."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> StartGhostTime(
+		TEXT("ch.Test.StartGhostTime"), 0.f,
+		TEXT("Test helper: the player's car starts as a ghost for this many seconds (it passes through other cars, as after being put back on the track). 0 = off."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> HoldResetAt(
 		TEXT("ch.Test.HoldResetAt"), 0.f,
 		TEXT("Test helper: from this simulation time (s) the scripted player holds the reset button for ch.Test.HoldResetFor seconds. 0 = off."), ECVF_Cheat);

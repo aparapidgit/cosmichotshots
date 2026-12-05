@@ -44,6 +44,9 @@ public:
 	const UCharacterDefinition* GetCharacter() const;
 
 	UHoverMovementComponent* GetHoverMovement() const { return HoverMovement; }
+
+	/** Shows or hides the car's mesh (a ghost just put back on the track blinks). Display only. */
+	void SetVisualShown(bool bShown);
 	URaceCameraComponent* GetRaceCamera() const { return RaceCamera; }
 	UVehicleImpactComponent* GetImpact() const { return Impact; }
 	UVehicleStatsComponent* GetStats() const { return Stats; }

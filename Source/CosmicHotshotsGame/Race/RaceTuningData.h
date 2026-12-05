@@ -102,4 +102,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Player recovery", meta = (ClampMin = "0.0"))
 	float PlayerRecoverySpeedKmh = 40.f;
+
+	/**
+	 * Seconds a car put back on the track (a human's or a computer driver's) passes through other cars, so
+	 * nobody rams it while it is slow. It lasts longer while the car still overlaps another one. 0 = no ghost.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recovery", meta = (ClampMin = "0.0"))
+	float RespawnGhostTime = 2.f;
 };

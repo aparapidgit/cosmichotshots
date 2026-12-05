@@ -87,6 +87,10 @@
 #                     -Seconds 75 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 3,ch.Race.AIDifficulty 1,ch.Test.StrandPlayerAt 20"
 #     reset button held from 20 s (for ch.Test.HoldResetFor, 1.5 s): PLAYER_RESPAWN reason=button at 21 s; "ch.Test.HoldResetFor 0.5" gives none
 #                     the same with "ch.Test.HoldResetAt 20" instead of ch.Test.StrandPlayerAt
+#   Ghost after a put-back (GHOST on / off lines 2 s apart follow every PLAYER_RESPAWN and AI_RESPAWN). A ghost drives through a parked car:
+#                     -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 5,ch.Test.SpawnDummyAhead 3000,ch.Test.StartGhostTime 6"
+#     no IMPACT line (without the ghost: a spin-out at 2.642 s); with "ch.Test.StartGhostTime 2.75" the time runs out inside the parked
+#     car and the ghost lasts until they are apart (GHOST off t=2.908), still without an IMPACT line.
 #   Start boost (START_BOOST lines: player perfect at 0.2, early at 0.6, late at -1; computer drivers by chance):
 #                     -Countdown 3 -Seconds 6 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 7,ch.Race.AIDifficulty 2,ch.Test.StartThrottleBefore 0.2"
 #   Whole flow:     -SkipMenus 0 -Countdown 3 -Seconds 100 -LogInterval 30 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Test.AutoSelectCharacter 4"

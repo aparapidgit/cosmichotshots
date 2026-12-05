@@ -2,8 +2,10 @@
 //
 // Hit events (OnComponentHit) reach the game thread once per FRAME, so a reaction
 // built on them depends on the frame rate. Instead, a Chaos sim callback with
-// contact modification sees every contact pair of every physics step (it only reads
-// them, it never changes how the solver handles them). For each registered vehicle it
+// contact modification sees every contact pair of every physics step. It only reads
+// them, with one exception: a pair of two vehicles of which one is a ghost (just put back
+// on the track, see UHoverMovementComponent::StepGhost) is switched off, so the two pass
+// through each other and no impact is recorded. For each registered vehicle it
 // records the contacts of that step: what was touched, the normal, and the vehicle's
 // velocity just before the solve. The vehicle's next physics step takes them, compares
 // with its velocity after the solve to see how hard the solver really pushed, and
@@ -65,6 +67,18 @@ public:
 
 	/** Moves the contacts recorded for this vehicle in the last physics step into OutContacts. */
 	void TakeContacts(const Chaos::FGeometryParticleHandle* Particle, TArray<FVehicleRawContact>& OutContacts);
+
+	/**
+	 * A ghost passes through other vehicles (walls and the ground still stop it): every contact pair between
+	 * it and another registered vehicle is switched off in the solver and recorded for neither.
+	 */
+	void SetVehicleGhost(const Chaos::FGeometryParticleHandle* Particle, bool bGhost);
+
+	/**
+	 * Was a contact pair of this vehicle with another vehicle switched off since the last call (they overlap
+	 * or nearly do)? Asked once per physics step by the vehicle; the answer is cleared.
+	 */
+	bool TakeGhostTouching(const Chaos::FGeometryParticleHandle* Particle);
 
 	/** The vehicle that owns this particle, or null when it is not a registered vehicle. Game thread. */
 	ARaceVehicle* FindVehicle(const Chaos::FGeometryParticleHandle* Particle) const;

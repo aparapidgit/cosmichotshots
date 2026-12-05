@@ -13,7 +13,8 @@
 
 /**
  * Physics-thread side: records, for every registered vehicle, the contacts of the current step.
- * It only reads the contacts; it never changes how the solver handles them.
+ * It only reads the contacts, except that it switches off the pairs between a ghost vehicle and
+ * another vehicle (FContactPairModifier::Disable), which are then recorded for neither.
  */
 class FVehicleContactCallback : public Chaos::TSimCallbackObject<
 	Chaos::FSimCallbackNoInput,
@@ -45,6 +46,28 @@ public:
 		}
 	}
 
+	void SetGhost(const Chaos::FGeometryParticleHandle* Particle, bool bGhost)
+	{
+		FScopeLock Lock(&Mutex);
+		if (FVehicleEntry* Found = Vehicles.Find(Particle))
+		{
+			Found->bGhost = bGhost;
+		}
+	}
+
+	bool TakeGhostTouching(const Chaos::FGeometryParticleHandle* Particle)
+	{
+		// Read and cleared: a step without any contact does not run the callback, so nothing else would clear it.
+		FScopeLock Lock(&Mutex);
+		FVehicleEntry* Found = Vehicles.Find(Particle);
+		const bool bTouching = Found && Found->bGhostTouching;
+		if (Found)
+		{
+			Found->bGhostTouching = false;
+		}
+		return bTouching;
+	}
+
 	ARaceVehicle* Find(const Chaos::FGeometryParticleHandle* Particle) const
 	{
 		FScopeLock Lock(&Mutex);
@@ -58,6 +81,10 @@ private:
 		TWeakObjectPtr<ARaceVehicle> Vehicle;
 		/** Identity only: compared with the proxies of bodies that leave the scene. */
 		const IPhysicsProxyBase* Proxy = nullptr;
+		/** Passes through other vehicles. */
+		bool bGhost = false;
+		/** A pair of this vehicle with another vehicle was switched off since the vehicle last asked. */
+		bool bGhostTouching = false;
 	};
 
 	virtual FName GetFNameForStatId() const override
@@ -93,7 +120,7 @@ private:
 	{
 		FScopeLock Lock(&Mutex);
 
-		for (const TPair<const Chaos::FGeometryParticleHandle*, FVehicleEntry>& Entry : Vehicles)
+		for (TPair<const Chaos::FGeometryParticleHandle*, FVehicleEntry>& Entry : Vehicles)
 		{
 			// Only the newest step counts: contacts nobody took are stale.
 			TArray<FVehicleRawContact>& VehicleContacts = Contacts.FindOrAdd(Entry.Key);
@@ -102,14 +129,23 @@ private:
 			Chaos::FGeometryParticleHandle* Self = const_cast<Chaos::FGeometryParticleHandle*>(Entry.Key);
 			for (Chaos::FContactPairModifier& Pair : Modifier.GetContacts(Self))
 			{
+				const Chaos::TVec2<Chaos::FGeometryParticleHandle*> Particles = Pair.GetParticlePair();
+				const int32 SelfIndex = Particles[0] == Self ? 0 : 1;
+				const Chaos::FGeometryParticleHandle* Other = Particles[1 - SelfIndex];
+
+				// A ghost and another vehicle pass through each other: the pair is switched off and recorded
+				// for neither. Both are marked as touching (the pair is seen from each side; whichever comes first).
+				if (FVehicleEntry* OtherVehicle = Vehicles.Find(Other); OtherVehicle && (Entry.Value.bGhost || OtherVehicle->bGhost))
+				{
+					Pair.Disable();
+					Entry.Value.bGhostTouching = true;
+					OtherVehicle->bGhostTouching = true;
+					continue;
+				}
 				if (Pair.GetIsProbe() || Pair.GetNumContacts() <= 0)
 				{
 					continue;
 				}
-
-				const Chaos::TVec2<Chaos::FGeometryParticleHandle*> Particles = Pair.GetParticlePair();
-				const int32 SelfIndex = Particles[0] == Self ? 0 : 1;
-				const Chaos::FGeometryParticleHandle* Other = Particles[1 - SelfIndex];
 				const int32 PointIndex = Pair.GetDeepestContactIndex();
 
 				// The engine's normal points away from the SECOND body; flip it so it points from the other body to us.
@@ -189,6 +225,19 @@ void UVehicleContactSubsystem::RegisterVehicle(const Chaos::FGeometryParticleHan
 	{
 		Callback->Register(Particle, Proxy, Vehicle);
 	}
+}
+
+void UVehicleContactSubsystem::SetVehicleGhost(const Chaos::FGeometryParticleHandle* Particle, bool bGhost)
+{
+	if (Callback && Particle)
+	{
+		Callback->SetGhost(Particle, bGhost);
+	}
+}
+
+bool UVehicleContactSubsystem::TakeGhostTouching(const Chaos::FGeometryParticleHandle* Particle)
+{
+	return Callback && Particle && Callback->TakeGhostTouching(Particle);
 }
 
 void UVehicleContactSubsystem::UnregisterVehicle(const Chaos::FGeometryParticleHandle* Particle)

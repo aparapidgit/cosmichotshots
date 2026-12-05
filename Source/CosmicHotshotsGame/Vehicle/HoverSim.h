@@ -253,6 +253,10 @@ struct FHoverSimState
 	float ResetHoldProgress = 0.f;
 	/** Number of times a human driver's car was put back on the track. Lets the HUD notice a new one. */
 	int32 PlayerRespawnCount = 0;
+	/** Put back on the track a moment ago: the car passes through other cars (see UHoverMovementComponent::StepGhost). */
+	bool bGhost = false;
+	/** Seconds of that left; the car stays a ghost after it while it still overlaps another car. */
+	float GhostTimeRemaining = 0.f;
 };
 
 /**

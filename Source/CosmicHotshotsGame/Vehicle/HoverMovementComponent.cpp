@@ -34,6 +34,9 @@ namespace
 	constexpr float KmhToCmPerSecond = 100000.f / 3600.f;
 	constexpr float CmPerSecondToKmh = 1.f / KmhToCmPerSecond;
 
+	/** A ghost car blinks with this period (s): shown for the first half, hidden for the second. */
+	constexpr double GhostBlinkPeriod = 0.2;
+
 	/** Test helper ch.Test.StrandPlayerAt: how far past the track edge (cm) the player's car is thrown. */
 	constexpr float PlayerStrandSideDistance = 3000.f;
 
@@ -339,6 +342,7 @@ void UHoverMovementComponent::BeginPlay()
 	PlayerRecoveryParams.OffTrackTime = RaceTuning->PlayerOffTrackTime > 0.f ? RaceTuning->PlayerOffTrackTime : TNumericLimits<float>::Max();
 	PlayerRecoveryParams.BackDistance = RaceTuning->PlayerRecoveryBackDistance;
 	PlayerRecoveryParams.Speed = RaceTuning->PlayerRecoverySpeedKmh * KmhToCmPerSecond;
+	RespawnGhostTime = RaceTuning->RespawnGhostTime;
 
 	// Enabled here, not in the constructor, so the physics step never sees a component that is not active yet.
 	SetAsyncPhysicsTickEnabled(true);
@@ -463,8 +467,26 @@ void UHoverMovementComponent::StepStartBoost(Chaos::FRigidBodyHandle_Internal& B
 		*GetNameSafe(GetOwner()), ResultNames[static_cast<int32>(Result)], StartBoost.GetPressLead(), Impulse);
 }
 
-void UHoverMovementComponent::ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn)
+void UHoverMovementComponent::StepGhost(UVehicleContactSubsystem& Contacts, const Chaos::FGeometryParticleHandle* Particle, float DeltaTime)
 {
+	const bool bWasGhost = SimState.bGhost;
+	SimState.GhostTimeRemaining = FMath::Max(SimState.GhostTimeRemaining - DeltaTime, 0.f);
+	// Still inside another car when the time is up: stay a ghost until clear, or the solver would throw the two apart.
+	const bool bTouching = Contacts.TakeGhostTouching(Particle);
+	SimState.bGhost = SimState.GhostTimeRemaining > 0.f || (bWasGhost && bTouching);
+	if (SimState.bGhost != bWasGhost)
+	{
+		Contacts.SetVehicleGhost(Particle, SimState.bGhost);
+		UE_LOG(LogCosmicRace, Log, TEXT("GHOST %s %s t=%.3f"), *GetNameSafe(GetOwner()), SimState.bGhost ? TEXT("on") : TEXT("off"), ElapsedSimTime);
+	}
+}
+
+void UHoverMovementComponent::ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn, bool bGhost)
+{
+	if (bGhost)
+	{
+		SimState.GhostTimeRemaining = RespawnGhostTime;
+	}
 	Body.SetX(Respawn.Location);
 	Body.SetR(Respawn.Rotation);
 	Body.SetV(Respawn.Velocity);
@@ -511,7 +533,7 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 		FVehicleRespawn Strand;
 		Strand.Location = FVector(Body.X()) + Frame.Right * (RecoveryTrack->GetHalfWidth() + PlayerStrandSideDistance);
 		Strand.Rotation = FQuat(Body.R());
-		ApplyRespawn(Body, Strand);
+		ApplyRespawn(Body, Strand, false);
 		UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_STRAND %s t=%.3f dist=%.0f"), *GetNameSafe(GetOwner()), ElapsedSimTime, Self.TrackDistance);
 		return;
 	}
@@ -587,7 +609,8 @@ void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 	const FRaceStepView& Race = Tracker->GetViewForStep(SimTime);
 	for (const FRaceEvent& Event : Race.Events)
 	{
-		if (Event.Type != ERaceEventType::Overtake || Event.Racer != RaceRacerId
+		// A ghost (just put back on the track) drives through cars: that is no tight overtake.
+		if (SimState.bGhost || Event.Type != ERaceEventType::Overtake || Event.Racer != RaceRacerId
 			|| Event.Closeness.LateralDistance > Tuning->TightOvertakeMaxLateral)
 		{
 			continue;
@@ -1158,6 +1181,10 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 
 	// Hits from the previous step first, so the hover step below already drives the bounced car.
 	ApplyImpacts(*Body, *Proxy);
+	if (UVehicleContactSubsystem* Contacts = ContactSubsystem.Get(); Contacts && RegisteredParticle)
+	{
+		StepGhost(*Contacts, RegisteredParticle, DeltaTime);
+	}
 
 	const int32 AbilityUsesBefore = SimState.DriftBoost.AbilityUseCount;
 
@@ -1366,6 +1393,13 @@ void UHoverMovementComponent::RunTestHelpers()
 		SimState.DriftBoost.BoostCharge = FMath::Clamp(StartBoostCharge, 0.f, FDriftBoostState::MaxBoostCharge);
 	}
 
+	const float StartGhostTime = VehicleCVars::StartGhostTime.GetValueOnGameThread();
+	if (StartGhostTime > 0.f && !bTestGhostApplied)
+	{
+		bTestGhostApplied = true;
+		SimState.GhostTimeRemaining = StartGhostTime;
+	}
+
 	const int32 PlayerCharacterIndex = VehicleCVars::PlayerCharacter.GetValueOnGameThread();
 	if (PlayerCharacterIndex >= 0 && !bTestCharacterApplied)
 	{
@@ -1401,6 +1435,13 @@ void UHoverMovementComponent::RunTestHelpers()
 void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	// A ghost (just put back on the track) blinks, so everybody sees that it cannot be hit. Display only.
+	if (ARaceVehicle* Vehicle = Cast<ARaceVehicle>(GetOwner()))
+	{
+		const bool bShown = !SimState.bGhost || FMath::Fmod(GetWorld()->GetTimeSeconds(), GhostBlinkPeriod) < GhostBlinkPeriod * 0.5;
+		Vehicle->SetVisualShown(bShown);
+	}
 
 #if !UE_BUILD_SHIPPING
 	// Run here, in the normal game tick: spawning actors or quitting from inside the physics step is not allowed.

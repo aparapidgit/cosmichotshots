@@ -205,3 +205,11 @@ void ARaceVehicle::SetInput(const FVehicleInputState& InInput)
 {
 	HoverMovement->SetInput(InInput);
 }
+
+void ARaceVehicle::SetVisualShown(bool bShown)
+{
+	if (VisualMesh && VisualMesh->IsVisible() != bShown)
+	{
+		VisualMesh->SetVisibility(bShown);
+	}
+}
