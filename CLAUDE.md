@@ -106,6 +106,45 @@ Both passives below are approved as design direction. Implement them together wi
 | 8 | Pink or cyan | Defending the lead | While in the top 3, recovers faster from hits and loses less speed. Keep it mild because most other passives already help trailing cars. |
 Possible future characters: slipstream (benefit from driving behind another car) or an item-box specialist (only after power-ups exist).
 
+### Driving stats per character (developer decision; NOT built yet, all values are placeholders)
+Besides its passive and its active ability, every character gets mild, constant driving characteristics, so the drivers differ in how they drive. Four stats, shown to the player as bars in character select:
+
+| Stat | What the player feels | Multiplier(s) it sets (`FVehicleStatModifiers`) |
+|---|---|---|
+| Ram | Stronger or weaker in a direct fight: how hard the car pushes a rival and how well it holds against a push | `RamPower` and `Stability`, together |
+| Speed | Top speed | `MaxSpeed` |
+| Acceleration | How quickly the car gets to its top speed | `Acceleration` |
+| Handling | How easily the car takes a corner | `Steering` |
+
+Rules:
+- **Mild.** The stats give variety, not a tier list: a good driver must be able to win with any character. Each stat has 5 levels, level 3 = the base car (multiplier 1.0). First values allow levels 2 to 4 only; 1 and 5 stay free for later.
+- **Same budget for everybody.** The four levels of a character add up to 12 (an average of 3), so a strength is always paid for with a weakness.
+- **One step per level (placeholders, to tune by testing):** Speed 1.5 %, Acceleration 4 %, Handling 4 %, Ram 10 % (both `RamPower` and `Stability`). Speed has the smallest step because it decides races the most.
+- `Mass` and `Grip` stay at 1 for every character for now: mass also changes the hover physics, and grip changes the drift feel that is already tuned. (Open point: whether Handling should later move `Grip` a little too.)
+- The stats are constant through a race and the same for a human and a computer driver of that character (computer drivers already drive with their character's stats). Passives, items, zones and abilities multiply on top through the modifier stack.
+- A stat fits the character's passive and style, but must not double it into something oppressive (watch Glick: his passive already helps in side contact, and he has the highest Ram).
+
+Levels (approved by the developer; Spark is the base car because Adventure Mode is driven with Spark):
+
+| Character | Style | Speed | Acceleration | Handling | Ram |
+|---|---|---|---|---|---|
+| Spark | Comeback from behind | 3 | 3 | 3 | 3 |
+| Sulgwen | Chain overtaking | 3 | 4 | 3 | 2 |
+| Freya | Aggressive overtaking | 4 | 3 | 2 | 3 |
+| Killjoke | Chasing the runaway leader | 4 | 2 | 3 | 3 |
+| Glick | Fighting for space | 2 | 3 | 3 | 4 |
+| Wilqis | Catching the next rival | 3 | 3 | 4 | 2 |
+| Slot7 | Drift master / clean line | 2 | 3 | 4 | 3 |
+| Slot8 | Defending the lead | 3 | 2 | 3 | 4 |
+
+Implementation notes:
+- No new system is needed: `UCharacterDefinition::StatModifiers` (`FVehicleStatModifiers`: MaxSpeed, Acceleration, Steering, Grip, Mass, RamPower, Stability) already exists and the two test characters use it. The 8 characters have every multiplier at 1 today.
+- Store the four LEVELS on the character (`UCharacterDefinition`) and the size of one step in ONE shared place (data asset), and derive the multipliers from them. Then tuning a step changes all characters at once, and the character select bars read the levels directly. Never hard-code a level or a step.
+- The character assets are written by `Scripts/create_phase2_assets.py`; change the values there and ask before running it (it writes assets).
+- Testing switch: a console variable that sets every character's stats to the base car (like `ch.Passives.Enabled 0` for passives), to compare.
+- Check with `Scripts/run_ai_bench.ps1` over several seeds, passives off and on: each character driven by the same computer driver on both tracks. Target: lap times of the 8 characters within about 1.5 % of each other, and no character winning clearly more often than the others. Tune the steps, not single characters, first.
+- Menu: character select shows the four bars next to the passive description (it already reads `UCharacterDefinition`).
+
 ### Testing switches
 - Global console variable / dev setting that disables ALL passives, to test base driving feel and AI baseline.
 - Per-character toggle (`bPassiveEnabled` on the passive definition, or a `NullPassive` class) so any passive can be switched off without code changes.

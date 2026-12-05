@@ -12,7 +12,7 @@
 #
 # Seed 0 is the drivers' own seeds (the race every other test runs). Difficulty: 0 Easy, 1 Normal, 2 Hard.
 # Columns: winner's and last car's time (s), overtakes, pairs of cars that swapped places, wall touches
-# and put-backs of the computer drivers, and the passes forced after queueing (FORCE_PASS lines, only
+# and put-backs of the computer drivers, their seconds of drift and of boost and their overslides (all 7 together), and the passes forced after queueing (FORCE_PASS lines, only
 # with ch.AI.OvertakePatience above 0): started before the winner finished, got past, still ahead 10 s later.
 # Logs are kept as Saved\Logs\AIBench_<Label>_<Track>-d<Difficulty>_s<Seed>.log.
 
@@ -39,13 +39,15 @@ $heldSeconds = 10.0
 
 function Read-Race([string]$Path) {
     $overtakes = @(); $finishes = @(); $forced = @()
-    $touches = 0; $respawns = 0
+    $touches = 0; $respawns = 0; $boost = 0.0; $drift = 0.0; $overslides = 0
     foreach ($line in [System.IO.File]::ReadLines($Path)) {
         if ($line -match ' OVERTAKE (\S+) passed (\S+) t=([\d.]+)') {
             $overtakes += [pscustomobject]@{ By = $Matches[1]; Of = $Matches[2]; T = [double]$Matches[3] }
         }
         elseif ($line -match ' FINISH \S+ t=([\d.]+)') { $finishes += [double]$Matches[1] }
-        elseif ($line -match 'AI_LAP .*touches=(\d+).*respawns=(\d+)') { $touches += [int]$Matches[1]; $respawns += [int]$Matches[2] }
+        elseif ($line -match 'AI_LAP .* boost=([\d.]+)s .*drift=([\d.]+)s .*touches=(\d+) .*overslides=(\d+) respawns=(\d+)') {
+            $boost += [double]$Matches[1]; $drift += [double]$Matches[2]; $touches += [int]$Matches[3]; $overslides += [int]$Matches[4]; $respawns += [int]$Matches[5]
+        }
         elseif ($line -match 'FORCE_PASS (\S+) t=([\d.]+) .*target=(\d+) result=(\w+) .*followed=([\d.]+)s') {
             $forced += [pscustomobject]@{ Car = $Matches[1]; T = [double]$Matches[2]; Target = "RaceVehicle_$($Matches[3])"; Result = $Matches[4]; Followed = [double]$Matches[5] }
         }
@@ -67,7 +69,7 @@ function Read-Race([string]$Path) {
     }
     return [pscustomobject]@{
         Winner = $finishes[0]; Last = $finishes[-1]; Finished = $finishes.Count; Overtakes = $overtakes.Count; Pairs = $pairs.Count
-        Touches = $touches; Respawns = $respawns; Forced = $started; Passed = $passed; Held = $held
+        Touches = $touches; Respawns = $respawns; Boost = $boost; Drift = $drift; Overslides = $overslides; Forced = $started; Passed = $passed; Held = $held
     }
 }
 
@@ -90,14 +92,16 @@ foreach ($track in $Tracks) {
             $race = Read-Race $log
             if (-not $race) { Write-Output ("{0,-10} {1,-8} d{2} seed {3}: no finisher (see {4})" -f $Label, $track, $difficulty, $seed, $log); continue }
             $rows += $race
-            Write-Output ("{0,-10} {1,-8} d{2} seed {3}: winner {4,7:F2}  last {5,7:F2}  finished {6}  overtakes {7,3}  pairs {8,2}  touches {9,3}  respawns {10}  forced {11,2}  passed {12,2}  held {13,2}" -f `
-                $Label, $track, $difficulty, $seed, $race.Winner, $race.Last, $race.Finished, $race.Overtakes, $race.Pairs, $race.Touches, $race.Respawns, $race.Forced, $race.Passed, $race.Held)
+            Write-Output ("{0,-10} {1,-8} d{2} seed {3}: winner {4,7:F2}  last {5,7:F2}  finished {6}  overtakes {7,3}  pairs {8,2}  touches {9,3}  respawns {10}  drift {14,5:F1}s  boost {15,5:F1}s  overslides {16,2}  forced {11,2}  passed {12,2}  held {13,2}" -f `
+                $Label, $track, $difficulty, $seed, $race.Winner, $race.Last, $race.Finished, $race.Overtakes, $race.Pairs, $race.Touches, $race.Respawns, $race.Forced, $race.Passed, $race.Held,
+                $race.Drift, $race.Boost, $race.Overslides)
         }
         if ($rows.Count -gt 0) {
-            $summary += ("{0,-10} {1,-8} d{2} avg of {3}: winner {4}  last {5}  overtakes {6}  pairs {7}  touches {8}  respawns {9}  forced {10} passed {11} held {12}" -f `
+            $summary += ("{0,-10} {1,-8} d{2} avg of {3}: winner {4}  last {5}  overtakes {6}  pairs {7}  touches {8}  respawns {9}  drift {13}s  boost {14}s  overslides {15}  forced {10} passed {11} held {12}" -f `
                 $Label, $track, $difficulty, $rows.Count, (Format-Range $rows Winner "F1"), (Format-Range $rows Last "F1"), (Format-Range $rows Overtakes "F0"),
                 (Format-Range $rows Pairs "F0"), (Format-Range $rows Touches "F0"), ($rows | Measure-Object Respawns -Sum).Sum,
-                ($rows | Measure-Object Forced -Sum).Sum, ($rows | Measure-Object Passed -Sum).Sum, ($rows | Measure-Object Held -Sum).Sum)
+                ($rows | Measure-Object Forced -Sum).Sum, ($rows | Measure-Object Passed -Sum).Sum, ($rows | Measure-Object Held -Sum).Sum,
+                (Format-Range $rows Drift "F0"), (Format-Range $rows Boost "F0"), ($rows | Measure-Object Overslides -Sum).Sum)
         }
     }
 }
