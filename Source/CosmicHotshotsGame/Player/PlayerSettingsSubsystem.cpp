@@ -292,7 +292,7 @@ TArray<FInputBindingInfo> UPlayerSettingsSubsystem::GetInputBindings()
 	EnsureLoaded();
 	TArray<FInputBindingInfo> Result;
 	const UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
-	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetCurrentKeyProfile() : nullptr;
+	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetActiveKeyProfile() : nullptr;
 	if (!Profile)
 	{
 		return Result;
