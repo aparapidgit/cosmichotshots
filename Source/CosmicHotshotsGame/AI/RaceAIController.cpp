@@ -37,10 +37,6 @@ namespace
 	constexpr float StatsQueueAheadDistance = 2000.f;
 	constexpr float QueueLaneWidth = 330.f;
 
-	/** AI_CORNER log: the track line turns at least this sharply (1/cm; a radius of 200 m) in a corner, and a corner lasts at least this long (s). */
-	constexpr float CornerLogMinCurvature = 0.00005f;
-	constexpr float CornerLogMinSeconds = 0.3f;
-
 	/** FORCE_PASS log: a forced pass is followed this long (s); it counts as passed once the other car is this far behind (cm). */
 	constexpr float ForcePassFollowTime = 8.f;
 	constexpr float ForcePassDoneBehind = 500.f;
@@ -650,6 +646,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 			DriverState.bBoostingThroughZone ? TEXT("boost") : DriverState.bAvoidingZone ? TEXT("avoid") : DriverState.bSeekingZone ? TEXT("seek") : TEXT("-"));
 	}
 #endif
+	LastStepOutput = Out;
 	return Out;
 }
 
@@ -745,6 +742,7 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	LapStats.BoostSeconds += DriftBoost.bBoosting ? Context.DeltaTime : 0.f;
 	LapStats.DriftSeconds += DriftBoost.bDrifting ? Context.DeltaTime : 0.f;
 	LapStats.ClosePassSeconds += DriftBoost.bClosePassCharging ? Context.DeltaTime : 0.f;
+	const bool bBoostStarted = DriftBoost.BoostCount != StatsBoostCount;
 	LapStats.Boosts += DriftBoost.BoostCount - StatsBoostCount;
 	StatsBoostCount = DriftBoost.BoostCount;
 	// The lockout only counts down; a jump up is a new touch or hit.
@@ -774,94 +772,59 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	}
 	StatsLockout = DriftBoost.ClosePassLockoutRemaining;
 	UpdateForcePassLog(Context, Race);
-	UpdateCornerLog(Context, Race, bTouch, bOverslide);
+	UpdateCornerLog(Context, Race, bTouch, bOverslide, bBoostStarted);
 #endif
 }
 
-void ARaceAIController::UpdateCornerLog(const FVehicleStepInputContext& Context, const FRaceStepView& Race, bool bTouch, bool bOverslide)
+void ARaceAIController::UpdateCornerLog(const FVehicleStepInputContext& Context, const FRaceStepView& Race, bool bTouch, bool bOverslide, bool bBoostStarted)
 {
 #if !UE_BUILD_SHIPPING
 	if (!Track.IsValid() || !Context.State || DriverState.TrackDistance < 0.f)
 	{
 		return;
 	}
-	FCornerLog& Corner = CornerLog;
-	const float Curvature = Track->GetCurvatureAtDistance(DriverState.TrackDistance);
-	const float Side = Curvature > 0.f ? 1.f : -1.f;
-	const bool bInCorner = FMath::Abs(Curvature) >= CornerLogMinCurvature;
-
-	// Out of the corner (or into one that turns the other way): write it down.
-	if (Corner.bActive && (!bInCorner || Side != Corner.Side))
-	{
-		// The condition that stopped the driver for the longest, if it did not drift the corner.
-		int32 MainBlock = 0;
-		for (int32 Index = 1; Index < static_cast<int32>(ERaceAIDriftBlock::Count); ++Index)
-		{
-			if (Corner.BlockSeconds[Index] > Corner.BlockSeconds[MainBlock])
-			{
-				MainBlock = Index;
-			}
-		}
-		static const TCHAR* BlockNames[] = { TEXT("free"), TEXT("off"), TEXT("lowSpeed"), TEXT("gentle"), TEXT("short"), TEXT("notTight"), TEXT("tooFast"), TEXT("sliding") };
-		static_assert(UE_ARRAY_COUNT(BlockNames) == static_cast<int32>(ERaceAIDriftBlock::Count), "One name per ERaceAIDriftBlock");
-		if (Corner.Seconds >= CornerLogMinSeconds)
-		{
-			UE_LOG(LogCosmicRace, Log, TEXT("AI_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs block=%s gentle=%.2fs short=%.2fs notTight=%.2fs tooFast=%.2fs sliding=%.2fs lowSpeed=%.2fs tightRatio=%.2f settledSlip=%.1f wallGap=%.0f touches=%d overslides=%d"),
-				*VehicleName, Corner.StartTime, Corner.Lap, Corner.StartDistance, Corner.Side > 0.f ? TEXT("R") : TEXT("L"), Corner.Seconds,
-				1.f / FMath::Max(Corner.MaxCurvature, UE_SMALL_NUMBER), Corner.EntrySpeed * AICmPerSecondToKmh, Corner.MinSpeed * AICmPerSecondToKmh,
-				Corner.LastSpeed * AICmPerSecondToKmh, Corner.DriftSeconds, Corner.StrongDriftSeconds, Corner.BoostSeconds,
-				Corner.DriftSeconds > 0.f ? TEXT("drifted") : BlockNames[MainBlock],
-				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Gentle)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Short)],
-				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::NotTight)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::TooFast)],
-				Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::Sliding)], Corner.BlockSeconds[static_cast<int32>(ERaceAIDriftBlock::LowSpeed)],
-				Corner.MaxTightRatio, Corner.SettledSlipAtMax, Corner.MinWallGap, Corner.Touches, Corner.Overslides);
-		}
-		Corner = FCornerLog();
-	}
-	if (!bInCorner)
+	const FDriftBoostState& DriftBoost = Context.State->DriftBoost;
+	FCornerLogStep Step;
+	Step.RaceTime = Race.RaceTime;
+	Step.Lap = Race.Racers.IsValidIndex(RacerId) ? Race.Racers[RacerId].LapsCompleted + 1 : 0;
+	Step.TrackDistance = DriverState.TrackDistance;
+	Step.Curvature = Track->GetCurvatureAtDistance(DriverState.TrackDistance);
+	Step.Speed = Context.Velocity.Size();
+	Step.DeltaTime = Context.DeltaTime;
+	Step.bDrifting = DriftBoost.bDrifting;
+	Step.bStrongDrift = DriverState.bStrongDrift;
+	Step.bBoosting = DriftBoost.bBoosting;
+	Step.bBraking = LastStepOutput.Brake > 0.f;
+	Step.Steer = LastStepOutput.Steer;
+	Step.DriftDirection = DriftBoost.DriftDirection;
+	Step.WallGapLeft = Context.State->WallProbes[0].Clearance;
+	Step.WallGapRight = Context.State->WallProbes[1].Clearance;
+	Step.bTouch = bTouch;
+	Step.bOverslide = bOverslide;
+	Step.bBoostStarted = bBoostStarted;
+	Step.Block = static_cast<int32>(DriverState.DriftBlock);
+	Step.TightRatio = DriverState.DriftTightRatio;
+	Step.SettledSlip = DriverState.DriftSettledSlip;
+	const TOptional<FCornerRecord> Corner = CornerLog.Step(Step);
+	if (!Corner.IsSet())
 	{
 		return;
 	}
 
-	const float Speed = Context.Velocity.Size();
-	const FDriftBoostState& DriftBoost = Context.State->DriftBoost;
-	if (!Corner.bActive)
-	{
-		Corner.bActive = true;
-		Corner.Side = Side;
-		Corner.StartTime = Race.RaceTime;
-		Corner.StartDistance = DriverState.TrackDistance;
-		Corner.Lap = Race.Racers.IsValidIndex(RacerId) ? Race.Racers[RacerId].LapsCompleted + 1 : 0;
-		Corner.EntrySpeed = Corner.MinSpeed = Speed;
-	}
-	Corner.Seconds += Context.DeltaTime;
-	Corner.MaxCurvature = FMath::Max(Corner.MaxCurvature, FMath::Abs(Curvature));
-	Corner.MinSpeed = FMath::Min(Corner.MinSpeed, Speed);
-	Corner.LastSpeed = Speed;
-	Corner.BoostSeconds += DriftBoost.bBoosting ? Context.DeltaTime : 0.f;
-	if (DriftBoost.bDrifting)
-	{
-		Corner.DriftSeconds += Context.DeltaTime;
-		Corner.StrongDriftSeconds += DriverState.bStrongDrift ? Context.DeltaTime : 0.f;
-	}
-	else
-	{
-		Corner.BlockSeconds[static_cast<int32>(DriverState.DriftBlock)] += Context.DeltaTime;
-	}
-	if (DriverState.DriftTightRatio > Corner.MaxTightRatio)
-	{
-		Corner.MaxTightRatio = DriverState.DriftTightRatio;
-		Corner.SettledSlipAtMax = DriverState.DriftSettledSlip;
-	}
-	for (const FWallProbeState& Probe : Context.State->WallProbes)
-	{
-		if (Probe.Clearance >= 0.f && (Corner.MinWallGap < 0.f || Probe.Clearance < Corner.MinWallGap))
-		{
-			Corner.MinWallGap = Probe.Clearance;
-		}
-	}
-	Corner.Touches += bTouch ? 1 : 0;
-	Corner.Overslides += bOverslide ? 1 : 0;
+	static const TCHAR* BlockNames[] = { TEXT("free"), TEXT("off"), TEXT("lowSpeed"), TEXT("gentle"), TEXT("short"), TEXT("notTight"), TEXT("tooFast"), TEXT("sliding") };
+	static_assert(UE_ARRAY_COUNT(BlockNames) == static_cast<int32>(ERaceAIDriftBlock::Count), "One name per ERaceAIDriftBlock");
+	static_assert(static_cast<int32>(ERaceAIDriftBlock::Count) <= FCornerRecord::MaxBlocks, "FCornerRecord keeps a time per ERaceAIDriftBlock");
+	const auto BlockTime = [&Corner](ERaceAIDriftBlock Block) { return Corner->BlockSeconds[static_cast<int32>(Block)]; };
+	UE_LOG(LogCosmicRace, Log, TEXT("AI_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs brake=%.2fs drifts=%d boostsFromDrift=%d steerInto=%.2fs steerAgainst=%.2fs block=%s gentle=%.2fs short=%.2fs notTight=%.2fs tooFast=%.2fs sliding=%.2fs lowSpeed=%.2fs tightRatio=%.2f settledSlip=%.1f wallGap=%.0f wallGapDrifting=%.0f wallGapAtDriftEnd=%.0f touches=%d overslides=%d"),
+		*VehicleName, Corner->StartTime, Corner->Lap, Corner->StartDistance, Corner->Side > 0.f ? TEXT("R") : TEXT("L"), Corner->Seconds,
+		1.f / FMath::Max(Corner->MaxCurvature, UE_SMALL_NUMBER), Corner->EntrySpeed * AICmPerSecondToKmh, Corner->MinSpeed * AICmPerSecondToKmh,
+		Corner->ExitSpeed * AICmPerSecondToKmh, Corner->DriftSeconds, Corner->StrongDriftSeconds, Corner->BoostSeconds, Corner->BrakeSeconds,
+		Corner->Drifts, Corner->BoostsFromDrift, Corner->SteerIntoSeconds, Corner->SteerAgainstSeconds,
+		Corner->DriftSeconds > 0.f ? TEXT("drifted") : BlockNames[Corner->GetMainBlock()],
+		BlockTime(ERaceAIDriftBlock::Gentle), BlockTime(ERaceAIDriftBlock::Short), BlockTime(ERaceAIDriftBlock::NotTight),
+		BlockTime(ERaceAIDriftBlock::TooFast), BlockTime(ERaceAIDriftBlock::Sliding), BlockTime(ERaceAIDriftBlock::LowSpeed),
+		Corner->MaxTightRatio, Corner->SettledSlipAtMax, Corner->MinWallGap, Corner->MinWallGapDrifting, Corner->WallGapAtDriftEnd,
+		Corner->Touches, Corner->Overslides);
 #endif
 }
 

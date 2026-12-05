@@ -588,6 +588,64 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 		PlayerRecovery.LastRespawnDistance, Track.Project(Respawn->Location).LateralOffset);
 }
 
+void UHoverMovementComponent::StepPlayerCornerLog(const FVehicleInputState& StepInput, float SimTime, float DeltaTime)
+{
+#if !UE_BUILD_SHIPPING
+	URaceTrackerComponent* Tracker = RaceTracker.Get();
+	if (!Tracker || !RecoveryTrack.IsValid())
+	{
+		return;
+	}
+	// Where the car was after its previous step, like everything else the log reads (SimState is of that step too).
+	const FRaceStepView& Race = Tracker->GetViewForStep(SimTime);
+	if (!Race.Racers.IsValidIndex(RaceRacerId))
+	{
+		return;
+	}
+	const FRaceStepRacer& Self = Race.Racers[RaceRacerId];
+	if (!Self.bHuman || !Self.bInRace || !Self.bStarted || Self.bFinished)
+	{
+		return;
+	}
+	const FDriftBoostState& DriftBoost = SimState.DriftBoost;
+	FCornerLogStep Step;
+	Step.RaceTime = Race.RaceTime;
+	Step.Lap = Self.LapsCompleted + 1;
+	Step.TrackDistance = Self.TrackDistance;
+	Step.Curvature = RecoveryTrack->GetCurvatureAtDistance(Self.TrackDistance);
+	Step.Speed = SimState.Velocity.Size();
+	Step.DeltaTime = DeltaTime;
+	Step.bDrifting = DriftBoost.bDrifting;
+	Step.bStrongDrift = DriftBoost.bDriftStrong;
+	Step.bBoosting = DriftBoost.bBoosting;
+	Step.bBraking = StepInput.Brake > 0.f;
+	Step.Steer = StepInput.Steer;
+	Step.DriftDirection = DriftBoost.DriftDirection;
+	Step.WallGapLeft = SimState.WallProbes[0].Clearance;
+	Step.WallGapRight = SimState.WallProbes[1].Clearance;
+	// The lockout and the overslide time only count down: a jump up is a new touch / a new overslide.
+	Step.bTouch = DriftBoost.ClosePassLockoutRemaining > CornerLogLockout;
+	Step.bOverslide = DriftBoost.OverslideTimeRemaining > CornerLogOverslide;
+	Step.bBoostStarted = DriftBoost.BoostCount != CornerLogBoostCount;
+	CornerLogLockout = DriftBoost.ClosePassLockoutRemaining;
+	CornerLogOverslide = DriftBoost.OverslideTimeRemaining;
+	CornerLogBoostCount = DriftBoost.BoostCount;
+
+	const TOptional<FCornerRecord> Corner = PlayerCornerLog.Step(Step);
+	if (!Corner.IsSet())
+	{
+		return;
+	}
+	const float SteerInto = Corner->DriftSeconds > 0.f ? Corner->SteerIntoSum / Corner->DriftSeconds : 0.f;
+	UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_CORNER %s t=%.3f lap=%d dist=%.0f side=%s time=%.2fs radius=%.0f entryKmh=%.1f minKmh=%.1f exitKmh=%.1f drift=%.2fs strong=%.2fs boost=%.2fs brake=%.2fs drifts=%d boostsFromDrift=%d steerInto=%.2fs steerAgainst=%.2fs steerAvg=%.2f wallGap=%.0f wallGapDrifting=%.0f wallGapAtDriftEnd=%.0f touches=%d overslides=%d"),
+		*GetNameSafe(GetOwner()), Corner->StartTime, Corner->Lap, Corner->StartDistance, Corner->Side > 0.f ? TEXT("R") : TEXT("L"), Corner->Seconds,
+		1.f / FMath::Max(Corner->MaxCurvature, UE_SMALL_NUMBER), Corner->EntrySpeed * CmPerSecondToKmh, Corner->MinSpeed * CmPerSecondToKmh,
+		Corner->ExitSpeed * CmPerSecondToKmh, Corner->DriftSeconds, Corner->StrongDriftSeconds, Corner->BoostSeconds, Corner->BrakeSeconds,
+		Corner->Drifts, Corner->BoostsFromDrift, Corner->SteerIntoSeconds, Corner->SteerAgainstSeconds, SteerInto,
+		Corner->MinWallGap, Corner->MinWallGapDrifting, Corner->WallGapAtDriftEnd, Corner->Touches, Corner->Overslides);
+#endif
+}
+
 void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 {
 	URaceTrackerComponent* Tracker = RaceTracker.Get();
@@ -1120,6 +1178,7 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 	if (!bStepDriver && !bRaceLocked)
 	{
 		StepPlayerRecovery(*Body, StepInput, SimTime, DeltaTime);
+		StepPlayerCornerLog(StepInput, SimTime, DeltaTime);
 	}
 	if (bStepDriver)
 	{

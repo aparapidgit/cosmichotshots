@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Race/CornerLog.h"
 #include "Race/TrackRecovery.h"
 #include "Vehicle/HoverSim.h"
 #include "Vehicle/StartBoost.h"
@@ -239,6 +240,17 @@ private:
 	 * rate. Not for a car a step driver (the AI) drives: that driver has its own recovery.
 	 */
 	void StepPlayerRecovery(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleInputState& StepInput, float SimTime, float DeltaTime);
+
+	/**
+	 * Dev log: one PLAYER_CORNER line for every corner a human drives (how long, speeds, drift, the stick in
+	 * the drift, wall gaps, touches), the same record computer drivers write as AI_CORNER, to compare them.
+	 */
+	void StepPlayerCornerLog(const FVehicleInputState& StepInput, float SimTime, float DeltaTime);
+
+	FCornerLog PlayerCornerLog;
+	float CornerLogLockout = 0.f;
+	float CornerLogOverslide = 0.f;
+	int32 CornerLogBoostCount = 0;
 
 	/** Moves the car to a new place in this step. bGhost = put back on the track: it then passes through other cars for a moment. */
 	void ApplyRespawn(Chaos::FRigidBodyHandle_Internal& Body, const FVehicleRespawn& Respawn, bool bGhost = true);
