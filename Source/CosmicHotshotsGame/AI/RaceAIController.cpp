@@ -155,6 +155,50 @@ namespace
 		TEXT("ch.AI.DriftMinCurvature"), -1.f,
 		TEXT("Test helper: >= 0 makes every computer driver drift corners at least this curved (1/cm), whatever its difficulty. Negative = the difficulty's own value."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarTopSpeedFactor(
+		TEXT("ch.AI.TopSpeedFactor"), -1.f,
+		TEXT("Override every computer driver's TopSpeedFactor (share of the car's top speed it drives at). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarMistakeChance(
+		TEXT("ch.AI.MistakeChance"), -1.f,
+		TEXT("Override every computer driver's MistakeChance (chance of a slip per corner; 0 = none). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarWallHugClearance(
+		TEXT("ch.AI.WallHugClearance"), -1.f,
+		TEXT("Override every computer driver's WallHugClearance (cm from the wall it runs along for boost; 0 = does not). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarWallHugShare(
+		TEXT("ch.AI.WallHugShare"), -1.f,
+		TEXT("Override every computer driver's WallHugShare (share of the drivers that run along the wall for boost). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarCornerAcceleration(
+		TEXT("ch.AI.CornerAcceleration"), -1.f,
+		TEXT("Override every computer driver's CornerAcceleration (cm/s2 of sideways acceleration it allows itself in a corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarCornerSteeringShare(
+		TEXT("ch.AI.CornerSteeringShare"), -1.f,
+		TEXT("Override every computer driver's CornerSteeringShare (share of the car's turn rate it plans a corner with). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarPlannedBraking(
+		TEXT("ch.AI.PlannedBraking"), -1.f,
+		TEXT("Override every computer driver's PlannedBraking (cm/s2 it counts on when braking for a corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarApexOffset(
+		TEXT("ch.AI.ApexOffset"), -1.f,
+		TEXT("Override every computer driver's ApexOffset (cm towards the inside of a corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarApexFullCurvature(
+		TEXT("ch.AI.ApexFullCurvature"), -1.f,
+		TEXT("Override every computer driver's ApexFullCurvature (1/cm, curvature from which the whole apex offset is used). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostMaxCurvature(
+		TEXT("ch.AI.BoostMaxCurvature"), -1.f,
+		TEXT("Override every computer driver's BoostMaxCurvature (1/cm, the tightest bend it boosts in). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarBoostMinCharge(
+		TEXT("ch.AI.BoostMinCharge"), -1.f,
+		TEXT("Override every computer driver's BoostMinCharge (meter it waits for before a boost). Negative = the difficulty's own value."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarDebugAI(
 		TEXT("ch.Debug.AI"), 0,
 		TEXT("1 = draw every computer driver's aim point, target speed, state and rubber-band factor."), ECVF_Cheat);
@@ -423,13 +467,17 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	}
 
 	// Difficulty, bent by this driver's personality.
+	const auto OverrideOr = [](const TAutoConsoleVariable<float>& Override, float Value)
+	{
+		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
+	};
 	const float Courage = 1.f + Personality.Courage * Data->CornerCourageSpread;
-	Params.TopSpeedFactor = FMath::Max(Data->TopSpeedFactor - Personality.Pace * Data->TopSpeedSpread, MinTopSpeedFactor);
-	Params.CornerAcceleration = Data->CornerAcceleration * Courage;
-	Params.CornerSteeringShare = FMath::Clamp(Data->CornerSteeringShare * Courage, MinCornerSteeringShare, 1.f);
-	Params.PlannedBraking = Data->PlannedBraking * Courage;
-	Params.ApexOffset = Data->ApexOffset;
-	Params.ApexFullCurvature = Data->ApexFullCurvature;
+	Params.TopSpeedFactor = FMath::Max(OverrideOr(CVarTopSpeedFactor, Data->TopSpeedFactor) - Personality.Pace * Data->TopSpeedSpread, MinTopSpeedFactor);
+	Params.CornerAcceleration = OverrideOr(CVarCornerAcceleration, Data->CornerAcceleration) * Courage;
+	Params.CornerSteeringShare = FMath::Clamp(OverrideOr(CVarCornerSteeringShare, Data->CornerSteeringShare) * Courage, MinCornerSteeringShare, 1.f);
+	Params.PlannedBraking = OverrideOr(CVarPlannedBraking, Data->PlannedBraking) * Courage;
+	Params.ApexOffset = OverrideOr(CVarApexOffset, Data->ApexOffset);
+	Params.ApexFullCurvature = OverrideOr(CVarApexFullCurvature, Data->ApexFullCurvature);
 	Params.PersonalOffset = Personality.LineBias * Data->PersonalLineSpread;
 	Params.LineChangeSpeed = Data->LineChangeSpeed;
 	Params.SteeringSpeed = Data->SteeringSpeed;
@@ -453,18 +501,15 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.SlipstreamSeekRange = Data->SlipstreamSeekRange;
 	Params.DriftMaxSlipAngle = CVarDriftMaxSlip.GetValueOnAnyThread() >= 0.f ? CVarDriftMaxSlip.GetValueOnAnyThread() : Data->DriftMaxSlipAngle;
 	Params.DriftMinCornerTime = CVarDriftMinCornerTime.GetValueOnAnyThread() >= 0.f ? CVarDriftMinCornerTime.GetValueOnAnyThread() : Data->DriftMinCornerTime;
-	Params.BoostMaxCurvature = Data->BoostMaxCurvature;
-	const bool bHugsWalls = Data->WallHugClearance > 0.f && Personality.WallHugDraw < Data->WallHugShare;
-	Params.WallHugClearance = bHugsWalls ? Data->WallHugClearance + Personality.WallCaution * Data->WallHugClearanceSpread : 0.f;
+	Params.BoostMaxCurvature = OverrideOr(CVarBoostMaxCurvature, Data->BoostMaxCurvature);
+	const float HugClearance = OverrideOr(CVarWallHugClearance, Data->WallHugClearance);
+	const bool bHugsWalls = HugClearance > 0.f && Personality.WallHugDraw < OverrideOr(CVarWallHugShare, Data->WallHugShare);
+	Params.WallHugClearance = bHugsWalls ? HugClearance + Personality.WallCaution * Data->WallHugClearanceSpread : 0.f;
 	Params.DefendShift = Data->DefendMaxShift * Personality.Aggression;
 	Params.InsidePassShare = 1.f - Personality.Aggression;
 	Params.OvertakeBoostCharge = Data->OvertakeBoostCharge;
 	Params.OvertakePatience = (CVarOvertakePatience.GetValueOnAnyThread() >= 0.f ? CVarOvertakePatience.GetValueOnAnyThread() : Data->OvertakePatience)
 		* FMath::Lerp(OvertakePatienceCareful, OvertakePatienceAggressive, Personality.Aggression);
-	const auto OverrideOr = [](const TAutoConsoleVariable<float>& Override, float Value)
-	{
-		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
-	};
 	// The reserve differs a little from driver to driver, like the meter they start a boost with.
 	const float Reserve = OverrideOr(CVarBoostReserve, Data->BoostReserve);
 	Params.BoostReserve = Reserve > 0.f ? FMath::Clamp(Reserve + Personality.BoostPatience * Data->BoostChargeSpread * BoostReserveSpreadShare, 0.f, MaxBoostReserve) : 0.f;
@@ -476,7 +521,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.OvertakeMinSlipstream = OverrideOr(CVarOvertakeMinSlipstream, Data->OvertakeMinSlipstream);
 	Params.OvertakePullOutGap = OverrideOr(CVarOvertakePullOutGap, Data->OvertakePullOutGap);
 	Params.OvertakeGiveUpTime = OverrideOr(CVarOvertakeGiveUpTime, Data->OvertakeGiveUpTime);
-	Params.MistakeChance = Data->MistakeChance;
+	Params.MistakeChance = OverrideOr(CVarMistakeChance, Data->MistakeChance);
 	Params.MistakeLiftTime = Data->MistakeLiftTime;
 	Params.MistakeWideOffset = Data->MistakeWideOffset;
 	Params.MistakeSeed = Personality.MistakeSeed;
@@ -484,7 +529,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.ZoneLookAheadTime = CVarZoneAwareness.GetValueOnAnyThread() != 0 ? Data->ZoneLookAheadTime : 0.f;
 	Params.ZoneMaxSidestep = Data->ZoneMaxSidestep;
 	Params.bUseBoost = Data->bUseBoost;
-	Params.BoostMinCharge = FMath::Clamp(Data->BoostMinCharge + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
+	Params.BoostMinCharge = FMath::Clamp(OverrideOr(CVarBoostMinCharge, Data->BoostMinCharge) + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
 	return Params;
 }
 

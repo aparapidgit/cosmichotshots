@@ -38,24 +38,25 @@ AI_DIFFICULTIES = {
         "mistake_chance": 0.1, "mistake_lift_time": 0.9, "mistake_wide_offset": 500.0,
         "rubber_band_catch_up": 0.05, "rubber_band_slow_down": 0.06,
     },
-    # About the pace of a car driven flat out along the middle: nearly full speed, a proper inside line,
-    # half of the drivers run along the wall (at a safe distance) for boost, boost on straights and gentle bends,
-    # drifts the corners a human drifts.
+    # Between a human who does not drift and one who does: full speed, a proper inside line, most of the drivers
+    # run along the wall (at a safe distance) for boost, boost on straights and bends, drifts the corners a human
+    # drifts. Corners a little more careful than Hard (corner acceleration 3800 against 4500, braking 2300 against
+    # 2600); Track_Corners winner about 165 s (Hard about 160 s). Was 0.99 / 2400 / 0.9 / 2000, boost only in
+    # bends up to 0.00006 and slips at 0.05 (about 167.6 s): the developer found that too easy when drifting.
     "DA_AIDifficulty_Normal": {
-        "top_speed_factor": 0.99, "corner_acceleration": 2400.0, "corner_steering_share": 0.9, "planned_braking": 2000.0,
+        "top_speed_factor": 1.0, "corner_acceleration": 3800.0, "corner_steering_share": 1.0, "planned_braking": 2300.0,
         "apex_offset": 800.0, "apex_full_curvature": 0.00005, "wall_margin": 250.0, "wall_hug_clearance": 90.0,
         "item_box_max_sidestep": 600.0, "steering_speed": 6.0,
         # Zones: goes around what is not too far off its line, reaches helpful ones nearby.
         "zone_look_ahead_time": 1.2, "zone_max_sidestep": 900.0,
         # Ability: waits a while for a good moment.
         "ability_patience": 15.0,
-        # Drifts like Hard (the human-style drift, CLAUDE.md "AI drift rework"); its careful corners and rarer
-        # boost keep it well behind Hard (Track_Corners: winner about 168 s, Hard about 160 s).
+        # Drifts like Hard (the human-style drift, CLAUDE.md "AI drift rework").
         "use_drift": True, "drift_min_curvature": 0.000095, "drift_min_corner_time": 0.5, "drift_max_slip_angle": 22.0,
         "drift_tightness_margin": 1.0, "drift_without_braking": True, "drift_wall_release": 250.0,
         # A drift starts only with 4 m of room to the inside edge (keeps the car off the inside wall).
         "drift_inside_room": 400.0,
-        "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00006,
+        "use_boost": True, "boost_min_charge": 0.4, "boost_max_curvature": 0.00012,
         # Slipstream seeking off (it made the drivers queue up; see UAIDifficultyData::SlipstreamSeek).
         "use_strong_drift": False, "slipstream_seek": 0.0,
         # Start boost: every other start.
@@ -63,7 +64,7 @@ AI_DIFFICULTIES = {
         "top_speed_spread": 0.02, "corner_courage_spread": 0.15, "personal_line_spread": 400.0,
         "wall_hug_share": 0.7, "wall_hug_clearance_spread": 40.0, "boost_charge_spread": 0.15,
         "defend_max_shift": 200.0, "overtake_boost_charge": 0.3,
-        "mistake_chance": 0.05, "mistake_lift_time": 0.6, "mistake_wide_offset": 400.0,
+        "mistake_chance": 0.03, "mistake_lift_time": 0.6, "mistake_wide_offset": 400.0,
         "rubber_band_catch_up": 0.04, "rubber_band_slow_down": 0.04,
     },
     # Faster than a flat-out car: full speed, everybody runs right along the inside wall and boosts anywhere,
