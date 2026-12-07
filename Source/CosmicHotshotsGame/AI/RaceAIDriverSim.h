@@ -130,6 +130,12 @@ struct FRaceAIDriverParams
 	 * wall with it. With less than half of it left, a running drift is let go. 0 = does not look.
 	 */
 	float DriftInsideRoom = 0.f;
+	/**
+	 * Extra room (as seconds of the car's own sideways speed) kept to the wall the car is moving towards:
+	 * a car crossing the track quickly overshoots its line, and a line that ends at the wall margin puts it
+	 * into the wall. 0 = the wall margin alone.
+	 */
+	float WallApproachTime = 0.f;
 	bool bUseBoost = true;
 	float BoostMinCharge = 0.3f;
 	float BoostMaxCurvature = 0.00002f;

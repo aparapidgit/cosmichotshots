@@ -140,6 +140,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.0"))
 	float DriftInsideRoom = 0.f;
 
+	/**
+	 * Extra room to the wall the car is moving towards, as seconds of its own sideways speed (at 11 m/s
+	 * sideways, 0.2 s keeps 2.2 m more than WallMargin). A car crossing the track quickly overshoots its line
+	 * by about that much. 0 = WallMargin alone.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WallApproachTime = 0.f;
+
 	/** Uses the strong drift (turns faster, slides harder, fills the meter faster) in long corners. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift"))
 	bool bUseStrongDrift = false;

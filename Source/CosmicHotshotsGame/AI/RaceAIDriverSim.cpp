@@ -701,7 +701,16 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const float TargetSpeed = FMath::Min(TopTarget, HazardSpeed);
 	if (!bHug && !(bAtWall && State.Mode != ERaceAIDriverMode::Avoiding))
 	{
-		DesiredLateral = FMath::Clamp(DesiredLateral, -Params.UsableHalfWidth, Params.UsableHalfWidth);
+		// A car crossing the track quickly overshoots its line: more room to the wall it is moving towards.
+		float LeftWallLimit = -Params.UsableHalfWidth;
+		float RightWallLimit = Params.UsableHalfWidth;
+		if (Params.WallApproachTime > 0.f)
+		{
+			const float SidewaysSpeed = static_cast<float>(FVector::DotProduct(Input.Velocity, Track.GetFrameAtDistance(Distance).Right));
+			const float Reserve = FMath::Min(FMath::Abs(SidewaysSpeed) * Params.WallApproachTime, Params.UsableHalfWidth);
+			(SidewaysSpeed > 0.f ? RightWallLimit : LeftWallLimit) -= FMath::Sign(SidewaysSpeed) * Reserve;
+		}
+		DesiredLateral = FMath::Clamp(DesiredLateral, LeftWallLimit, RightWallLimit);
 	}
 	State.bHuggingWall = bHug;
 	const bool bFinalApproach = bHug && FMath::Abs(DesiredLateral - State.TargetLateral) < WallHugApproachDistance;

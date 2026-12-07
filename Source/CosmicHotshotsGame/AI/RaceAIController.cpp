@@ -135,6 +135,10 @@ namespace
 		TEXT("ch.AI.DriftInsideRoom"), -1.f,
 		TEXT("Override every computer driver's DriftInsideRoom (cm of room to the inside edge of the track a drift needs to start; 0 = does not look). Negative = the difficulty's own value."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarWallApproachTime(
+		TEXT("ch.AI.WallApproachTime"), -1.f,
+		TEXT("Override every computer driver's WallApproachTime (s of its own sideways speed kept as extra room to the wall it moves towards; 0 = none). Negative = the difficulty's own value."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> CVarDriftWallRelease(
 		TEXT("ch.AI.DriftWallRelease"), -1.f,
 		TEXT("Override every computer driver's DriftWallRelease (cm to a wall at which it lets go of a drift; 0 = does not look). Negative = the difficulty's own value."), ECVF_Cheat);
@@ -493,6 +497,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 #endif
 	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= MinDriftTightnessOverride ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
 	Params.bDriftWithoutBraking = CVarDriftNoBrake.GetValueOnAnyThread() >= 0 ? CVarDriftNoBrake.GetValueOnAnyThread() != 0 : Data->bDriftWithoutBraking;
+	Params.WallApproachTime = CVarWallApproachTime.GetValueOnAnyThread() >= 0.f ? CVarWallApproachTime.GetValueOnAnyThread() : Data->WallApproachTime;
 	Params.DriftInsideRoom = CVarDriftInsideRoom.GetValueOnAnyThread() >= 0.f ? CVarDriftInsideRoom.GetValueOnAnyThread() : Data->DriftInsideRoom;
 	Params.DriftWallRelease = CVarDriftWallRelease.GetValueOnAnyThread() >= 0.f ? CVarDriftWallRelease.GetValueOnAnyThread() : Data->DriftWallRelease;
 	Params.bUseStrongDrift = CVarStrongDrift.GetValueOnAnyThread() >= 0 ? CVarStrongDrift.GetValueOnAnyThread() != 0 : Data->bUseStrongDrift;
