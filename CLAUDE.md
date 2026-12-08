@@ -183,7 +183,7 @@ Button rules (developer decisions, built):
 - A press fires the ability only when it is off cooldown, the meter holds one whole segment and the ability's condition is met. Only then is the segment spent; a press that fires nothing costs nothing.
 - After it fired, the ability runs for its `ActiveTime` and can be used again 2 s (`Cooldown`, data) after it ended. A double press never spends two segments in a row.
 - HUD: the ability's line shows READY, ACTIVE (bright, pulsing), the cooldown (grey, coming back to the character's colour as it runs out), "needs 1 segment" or "not now". While a character's active ability runs, or its passive is giving the car something, the character's NAME in the standings glows in the character's colour (later: the portrait).
-- Computer drivers use a simple rule for now (fire 1 to 4 s after it becomes possible); using abilities well is part of the second AI pass.
+- Computer drivers use their ability in a good moment (built in the second AI pass): every ability says when a segment buys something (a rival in reach, a straight for the burst, more cars held back than helped); a driver takes such a moment quickly and fires anyway once its patience (`UAIDifficultyData::AbilityPatience`) has run out. `ch.AI.AbilityRules 0` restores the first rule (fire 1 to 4 s after it becomes possible).
 - Code: `UActiveAbilityDefinition` / `UActiveAbilityBase` per ability (`Ability/ActiveAbility.*`), `UVehicleAbilityComponent` on the car (cost, cooldown, button, effects from other cars), assets `/Game/Data/Abilities/DA_Ability_<Character>` written by `Scripts/create_ability_assets.py`.
 
 Notes for implementation:
@@ -329,7 +329,7 @@ Rules:
 - A zone's effect is decided in each car's own fixed physics step (`UVehicleZoneComponent`), from the zone table the race builds once (`FTrackZoneTable`). Never from overlap events. Humans and computer drivers are treated alike.
 - Effects go through the systems that exist: modifier stack, Energy Core, control loss. Anything that depends on other cars or on time (tower wave, meteors) reads the race state after the previous step.
 - A new zone type = one enum value, one case in `UVehicleZoneComponent::StepZones`, one asset. Every number lives in the definition asset.
-- Computer drivers do not know about zones yet (second AI pass).
+- Computer drivers know the zones (built in the second AI pass): a driver goes around harmful zones when it can get there in time with room to the wall, lines up for helpful ones near its line, moves away from a pull it cannot avoid and boosts through a dust vortex. How early it notices a zone and how far it moves are per difficulty (`UAIDifficultyData::ZoneLookAheadTime`, `ZoneMaxSidestep`); `ch.AI.ZoneAwareness 0` switches it off.
 
 ## Energy Core and active abilities (the abilities are Phase 3)
 - The Energy Core is the shared reservoir of boost fluid: ONE meter for both boost and the active ability, not a separate resource or a second bar. Its rules are in "Energy Core: boost and active abilities" and "Energy Core: boost loss on impact". The reservoir, its segments, hold-to-boost and the ability button (which spends one segment) already exist from Phase 1.
@@ -383,6 +383,8 @@ Singleplayer only.
 - Speed lines and motion effects must be cheap (Niagara or a simple post-process material); budget per viewport.
 - No Experimental features for core gameplay or tracks. Tracks use spline meshes/modular kits and Landscape or static geometry.
 - Profile (stat unit, Unreal Insights) after every visual feature. Target 60 FPS on mid-range PC, in 1-player and in split-screen.
+- **No volumetric clouds on a track.** The `VolumetricCloud` actor that TestTrack had cost about 6.8 ms a frame on the developer's GTX 970 at every quality level, and once per viewport in split-screen (2 players 19.9 ms with it, 9.4 ms without); it was removed from the map (2026-12-08).
+- Measured on the GTX 970 after that (1080p window, Auto resolution, 8 cars, frame time over 20 s of a race; how to run it is in the comments of `Scripts/run_hover_test.ps1`, `ch.Test.FrameStats`): one player on TestTrack / Track_Corners: Epic 25.1 / 24.9 ms, High 14.8 / 14.5 ms, Medium 10.8 / 10.5 ms, Low 5.9 / 5.6 ms; split-screen at High with its presets: 2 players 9.4 / 9.1 ms, 4 players 12.3 / 12.1 ms. So High (the first-run quality) holds 60 FPS, Epic does not (about 40 FPS: Lumen at Epic and TSR, 8.5 ms at Epic and 4.7 ms at High; TAA would be about 0.5 ms with a softer picture, not used for one player). Two Epic runs on TestTrack once gave 114 ms a frame and three later ones did not; the cause was not found.
 
 ## Architecture rules
 1. `ARaceVehicle` does not know if a human or an AI drives it. Control comes through a small input struct (throttle, brake, steer, drift, boost, use item). PlayerController and AIController write into it.
