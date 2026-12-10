@@ -210,6 +210,14 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Test.AutopilotLateral"), 0.f,
 		TEXT("Test helper: the scripted autopilot (ch.Test.ScriptedInput 6 or 9) drives this far (cm) to the right of the track line; negative = to the left. Past the road's half width it drives on the slow ground beside the road."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> AutopilotOffOpenEdge(
+		TEXT("ch.Test.AutopilotOffOpenEdge"), 0,
+		TEXT("Test helper: 1 = ch.Test.AutopilotLateral is not held back where the track's edge on that side has no wall, so the autopilot drives off it (the test of a fall)."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> AutopilotMaxKmh(
+		TEXT("ch.Test.AutopilotMaxKmh"), 0.f,
+		TEXT("Test helper: the scripted autopilot drives no faster than this (km/h). 0 = no limit."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> AutopilotBoostAt(
 		TEXT("ch.Test.AutopilotBoostAt"), 0.f,
 		TEXT("Test helper: the scripted autopilot holds the boost button from this simulation time (s) for ch.Test.AutopilotBoostFor seconds. 0 = off."), ECVF_Cheat);

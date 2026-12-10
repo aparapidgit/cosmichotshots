@@ -72,6 +72,21 @@ TSharedPtr<const FTrackSplineTable> ATrackSplineActor::GetTable()
 		NewTable->SetRoadShape(MoveTemp(HalfWidths), MoveTemp(Open[0]), MoveTemp(Open[1]));
 	}
 
+	// Chasms, in the table's own distances.
+	if (Gaps.Num() > 0 && Length > 0.f)
+	{
+		const float ToTable = NewTable->GetLapLength() / Length;
+		TArray<FTrackGap> TableGaps;
+		for (const FTrackGapSpan& Span : Gaps)
+		{
+			FTrackGap& Gap = TableGaps.AddDefaulted_GetRef();
+			Gap.Start = Span.StartDistance * ToTable;
+			Gap.End = Span.EndDistance * ToTable;
+			Gap.RunUp = Span.RunUpDistance;
+		}
+		NewTable->SetGaps(MoveTemp(TableGaps));
+	}
+
 	// Slow ground beside the road: baked per table point, with a plain copy of each surface's values.
 	if (Strips.Num() > 0)
 	{
@@ -194,6 +209,20 @@ float ATrackSplineActor::GetHalfWidthAtSplineDistance(float SplineDistance) cons
 		return FMath::Lerp(TrackHalfWidth, Span.HalfWidth, Share);
 	}
 	return TrackHalfWidth;
+}
+
+bool ATrackSplineActor::IsGapAtSplineDistance(float SplineDistance) const
+{
+	const float Length = Spline->GetSplineLength();
+	for (const FTrackGapSpan& Span : Gaps)
+	{
+		float SpanLength = 0.f;
+		if (Length > 0.f && AlongSpan(SplineDistance, Span.StartDistance, Span.EndDistance, Length, SpanLength) >= 0.f)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool ATrackSplineActor::IsEdgeOpenAtSplineDistance(float SplineDistance, bool bRightSide) const

@@ -44,6 +44,16 @@ struct FTrackStripPoint
 	int32 Surface = INDEX_NONE;
 };
 
+/** A chasm: a stretch where the track has no road at all. A car that falls into it is put back RunUp before it. */
+struct FTrackGap
+{
+	/** Where the hole begins and ends (cm along the track line). End before Start = across the start line. */
+	float Start = 0.f;
+	float End = 0.f;
+	/** How far before the hole (cm) a fallen car is put back, so it can take a run-up. */
+	float RunUp = 0.f;
+};
+
 /** Track line point at a distance. */
 struct FTrackFrame
 {
@@ -94,6 +104,8 @@ public:
 	/** One half width per table point, and per side whether the edge is open there. Empty arrays = none of it. */
 	void SetRoadShape(TArray<float> InHalfWidths, TArray<bool> InOpenLeft, TArray<bool> InOpenRight);
 
+	bool HasRoadShape() const { return RoadHalfWidths.Num() > 0; }
+
 	/** Half of the road's width (cm) at a distance. */
 	float GetHalfWidthAt(float Distance) const;
 
@@ -102,6 +114,16 @@ public:
 
 	/** True where the edge on that side has no wall (the car can drive off it). */
 	bool IsEdgeOpen(float Distance, bool bRightSide) const;
+
+	/** The chasms of the track. */
+	void SetGaps(TArray<FTrackGap> InGaps) { Gaps = MoveTemp(InGaps); }
+	const TArray<FTrackGap>& GetGaps() const { return Gaps; }
+
+	/**
+	 * The chasm a distance belongs to: from Before cm ahead of its start (bRunUp: from its run-up on) to
+	 * After cm past its end. nullptr = none.
+	 */
+	const FTrackGap* FindGap(float Distance, float Before, float After, bool bRunUp = false) const;
 
 	// Slow ground beside the road. The half width above is the ROAD (the fast ground); where a track has
 	// a strip, the wall stands at the strip's outer edge instead of the road's. A track without strips
@@ -156,4 +178,5 @@ private:
 	TArray<float> RoadHalfWidths;
 	/** [0] = left, [1] = right. Empty, or per point whether the edge is open. */
 	TArray<bool> OpenEdges[2];
+	TArray<FTrackGap> Gaps;
 };

@@ -10,6 +10,8 @@ seen is what the race reads. The other tracks are not touched.
 Step 1 (road width and kind of edge along the track), on the layout of Track_Terrain:
   bridge        390 to 560 m: the road is 12 m wide instead of 24 m, walls on both sides
   open area     1100 to 1400 m: the road is 48 m wide
+  chasm         240 to 248 m: no road (a test fixture for the rule for a fall; the real jump over a
+                chasm, with a ramp, comes with the elements with height)
   open edge     1790 to 2130 m: no wall on the LEFT (the car can drive off the road; the rule for a
                 fall is step 2, until then the off-track rule puts the car back)
   grass         650 to 900 m on the left, 8 m: one strip of slow ground, beside a road of normal width
@@ -81,6 +83,11 @@ WIDTHS = [
 # Open edges, no wall: (from m, to m, side).
 OPEN_EDGES = [
     (1790.0, 2130.0, "L"),
+]
+# Chasms, no road: (from m, to m, run-up m). A car that falls in is put back the run-up before the chasm.
+# Whole road pieces are left out (SAMPLE_STEP_M each); their neighbours reach 1 m into the hole.
+GAPS = [
+    (240.0, 248.0, 150.0),
 ]
 # The floor of a strip reaches this far (m) past its wall, so no gap shows where the wall is slanted.
 STRIP_FLOOR_EXTRA_M = 1.0
@@ -173,6 +180,15 @@ def set_strips(actor, spline, point_count, lap_length_m):
         edges.append(span)
     actor.set_editor_property("open_edges", edges)
 
+    gaps = []
+    for start_m, end_m, run_up_m in GAPS:
+        span = unreal.TrackGapSpan()
+        span.set_editor_property("start_distance", spline_distance(start_m))
+        span.set_editor_property("end_distance", spline_distance(end_m))
+        span.set_editor_property("run_up_distance", run_up_m * track.UU)
+        gaps.append(span)
+    actor.set_editor_property("gaps", gaps)
+
 
 def surface_material_at(metres, side, lap_length_m, materials):
     """Material of the strip that covers a spot (the widest one there, as the race picks it)."""
@@ -235,10 +251,12 @@ def build_terrain(sub):
         ha, hb = half_at(i), half_at(i + 1)
         half = max(ha, hb)
 
-        # The road, as wide as the wider end of this piece.
-        track._spawn_box(sub, mesh, (mid[0], mid[1], mid[2] - track.ROAD_THICK_M * 0.5 + lift),
-                         seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, 2.0 * half, track.ROAD_THICK_M),
-                         "Road_%03d" % i, FOLDER + "/Road")
+        # The road, as wide as the wider end of this piece. A chasm has none.
+        in_gap = actor.is_gap_at_spline_distance(spline_at(i) + spline_length / count * 0.5)
+        if not in_gap:
+            track._spawn_box(sub, mesh, (mid[0], mid[1], mid[2] - track.ROAD_THICK_M * 0.5 + lift),
+                             seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, 2.0 * half, track.ROAD_THICK_M),
+                             "Road_%03d" % i, FOLDER + "/Road")
 
         for sign, name, right_side in ((1.0, "R", True), (-1.0, "L", False)):
             wa, wb = width_at(i, right_side), width_at(i + 1, right_side)

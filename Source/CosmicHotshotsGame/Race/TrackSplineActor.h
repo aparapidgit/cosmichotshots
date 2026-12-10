@@ -62,6 +62,23 @@ struct FTrackOpenEdgeSpan
 	bool bRightSide = true;
 };
 
+/** A chasm: a stretch with no road. A car that falls into it is put back RunUpDistance before it. */
+USTRUCT(BlueprintType)
+struct FTrackGapSpan
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gap")
+	float StartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gap")
+	float EndDistance = 0.f;
+
+	/** How far before the chasm (cm) a fallen car is put back, so it can take a run-up. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gap", meta = (ClampMin = "0.0"))
+	float RunUpDistance = 15000.f;
+};
+
 USTRUCT(BlueprintType)
 struct FTrackStripSpan
 {
@@ -115,6 +132,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Track")
 	float GetHalfWidthAtSplineDistance(float SplineDistance) const;
 
+	/** True where a chasm is (no road), at a distance along the spline. */
+	UFUNCTION(BlueprintCallable, Category = "Track")
+	bool IsGapAtSplineDistance(float SplineDistance) const;
+
 	/** True where the edge on that side has no wall, at a distance along the spline. */
 	UFUNCTION(BlueprintCallable, Category = "Track")
 	bool IsEdgeOpenAtSplineDistance(float SplineDistance, bool bRightSide) const;
@@ -145,6 +166,10 @@ protected:
 	/** Stretches where an edge has no wall. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
 	TArray<FTrackOpenEdgeSpan> OpenEdges;
+
+	/** Chasms: stretches with no road. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackGapSpan> Gaps;
 
 	/** Strips of slow ground beside the road. Where a side has none, the wall stands at the road edge. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")

@@ -10,6 +10,95 @@ namespace
 	constexpr float UpsideDownUpZ = 0.3f;
 }
 
+const TCHAR* FTrackRecovery::GetReasonName(EReason Reason)
+{
+	static const TCHAR* Names[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown"), TEXT("button"), TEXT("fallSide"), TEXT("fallChasm") };
+	return Names[static_cast<int32>(Reason)];
+}
+
+TOptional<FVehicleRespawn> FTrackRecovery::StepFall(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
+	float TrackDistance, float LateralOffset, TFunctionRef<bool(float, float)> IsSpotTaken, float DeltaTime)
+{
+	if (Params.QuickFallDepth <= 0.f)
+	{
+		return {};
+	}
+	const FTrackFrame Here = Track.GetFrameAtDistance(TrackDistance);
+	const bool bBelow = Location.Z < Here.Location.Z - Params.QuickFallDepth;
+	const bool bWithinEdges = FMath::Abs(LateralOffset) <= Track.GetEdgeHalfWidth(TrackDistance, LateralOffset);
+	if (!bBelow)
+	{
+		FallSeconds = 0.f;
+		// Over the road (not over a chasm, not past an edge): remember the place for a sideways fall.
+		if (bWithinEdges && Location.Z >= Here.Location.Z && !Track.FindGap(TrackDistance, 0.f, 0.f))
+		{
+			LastRoadDistance = TrackDistance;
+			LastRoadLateral = LateralOffset;
+		}
+		return {};
+	}
+	FallSeconds += DeltaTime;
+	if (FallSeconds < Params.QuickFallTime)
+	{
+		return {};
+	}
+
+	// Below the road between its edges = fell into a chasm. Past an edge = fell sideways: level with where
+	// it left the road, unless that place is a chasm's run-up (then it needs the whole run-up).
+	EReason Reason = EReason::FallSide;
+	float SpotDistance = LastRoadDistance >= 0.f ? LastRoadDistance : TrackDistance;
+	const FTrackGap* Gap = bWithinEdges ? Track.FindGap(TrackDistance, 0.f, Params.FallGapReach) : nullptr;
+	if (!Gap)
+	{
+		Gap = Track.FindGap(SpotDistance, 0.f, 0.f, true);
+	}
+	float Preferred = 0.f;
+	if (Gap)
+	{
+		Reason = EReason::FallChasm;
+		SpotDistance = Track.WrapDistance(Gap->Start - Gap->RunUp);
+	}
+	else
+	{
+		const float Side = LateralOffset >= 0.f ? 1.f : -1.f;
+		Preferred = Side * FMath::Max(Track.GetHalfWidthAt(SpotDistance) - Params.FallEdgeInset, 0.f);
+	}
+
+	// The preferred lane, else another free one; with none free the preferred one anyway (the car is a
+	// ghost after a put-back, and a falling car cannot wait).
+	const float SpotHalfWidth = Track.GetHalfWidthAt(SpotDistance);
+	float Lateral = Preferred;
+	if (IsSpotTaken(SpotDistance, Lateral))
+	{
+		for (const float Share : RespawnLaneShares)
+		{
+			if (!IsSpotTaken(SpotDistance, Share * SpotHalfWidth))
+			{
+				Lateral = Share * SpotHalfWidth;
+				break;
+			}
+		}
+	}
+
+	const FTrackFrame Frame = Track.GetFrameAtDistance(SpotDistance);
+	FVehicleRespawn Respawn;
+	Respawn.Location = Frame.Location + Frame.Right * Lateral + FVector::UpVector * Params.Height;
+	Respawn.Rotation = FRotationMatrix::MakeFromXZ(Frame.Direction, FVector::UpVector).ToQuat();
+	Respawn.Velocity = Frame.Direction * Params.Speed;
+
+	LastReason = Reason;
+	LastRespawnDistance = SpotDistance;
+	++RespawnCount;
+	AnchorDistance = SpotDistance;
+	SinceProgress = 0.f;
+	OffTrackSeconds = 0.f;
+	UpsideDownSeconds = 0.f;
+	FallSeconds = 0.f;
+	LastRoadDistance = SpotDistance;
+	LastRoadLateral = Lateral;
+	return Respawn;
+}
+
 TOptional<FVehicleRespawn> FTrackRecovery::Step(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
 	const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, TFunctionRef<bool(float, float)> IsSpotTaken,
 	float DeltaTime, bool bRequested)
@@ -32,6 +121,12 @@ TOptional<FVehicleRespawn> FTrackRecovery::Step(const FTrackSplineTable& Track, 
 	else
 	{
 		SinceProgress += DeltaTime;
+	}
+
+	// A fall is put right at once, before the slower off-track rule.
+	if (TOptional<FVehicleRespawn> Fall = StepFall(Track, Params, Location, TrackDistance, LateralOffset, IsSpotTaken, DeltaTime))
+	{
+		return Fall;
 	}
 
 	const FTrackFrame Here = Track.GetFrameAtDistance(TrackDistance);
@@ -66,9 +161,11 @@ TOptional<FVehicleRespawn> FTrackRecovery::Step(const FTrackSplineTable& Track, 
 
 	// A spot behind the last progress, in the first lane without another car near it. None free: wait.
 	const float SpotDistance = Track.WrapDistance(AnchorDistance - Params.BackDistance);
+	// The lanes of the road where the car comes back (HalfWidth is the road where the car is now).
+	const float SpotHalfWidth = Track.HasRoadShape() ? Track.GetHalfWidthAt(SpotDistance) : HalfWidth;
 	for (const float Share : RespawnLaneShares)
 	{
-		const float Lateral = Share * HalfWidth;
+		const float Lateral = Share * SpotHalfWidth;
 		if (IsSpotTaken(SpotDistance, Lateral))
 		{
 			continue;

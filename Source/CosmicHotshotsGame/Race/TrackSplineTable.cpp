@@ -126,6 +126,24 @@ float FTrackSplineTable::GetNarrowestHalfWidth(float Distance, float Length) con
 	return Narrowest;
 }
 
+const FTrackGap* FTrackSplineTable::FindGap(float Distance, float Before, float After, bool bRunUp) const
+{
+	if (!IsValid())
+	{
+		return nullptr;
+	}
+	for (const FTrackGap& Gap : Gaps)
+	{
+		const float From = Gap.Start - (bRunUp ? Gap.RunUp : Before);
+		const float Span = WrapDistance(Gap.End - Gap.Start) + (bRunUp ? Gap.RunUp : Before) + After;
+		if (WrapDistance(Distance - From) <= Span)
+		{
+			return &Gap;
+		}
+	}
+	return nullptr;
+}
+
 bool FTrackSplineTable::IsEdgeOpen(float Distance, bool bRightSide) const
 {
 	const TArray<bool>& Side = OpenEdges[bRightSide ? 1 : 0];

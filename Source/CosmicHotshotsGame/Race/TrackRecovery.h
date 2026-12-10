@@ -29,6 +29,15 @@ struct FTrackRecoveryParams
 	float BackDistance = 500.f;
 	float Height = 150.f;
 	float Speed = 1100.f;
+	// A fall (off an open edge, off a platform, into a chasm): put back quickly, with no wait for a free lane.
+	/** This far (cm) below the track for this long (s) is a fall. Depth 0 = no fall rule. */
+	float QuickFallDepth = 0.f;
+	float QuickFallTime = 0.3f;
+	/** A car that fell sideways comes back level with where it left the road, this far (cm) in from that edge. */
+	float FallEdgeInset = 300.f;
+	/** A car below the road up to this far (cm) past a chasm's end fell into that chasm. */
+	float FallGapReach = 10000.f;
+
 	/** No other car within this distance along the track (cm) and sideways (cm) of the spot. */
 	float ClearAlong = 1500.f;
 	float ClearSide = 350.f;
@@ -36,7 +45,10 @@ struct FTrackRecoveryParams
 
 struct FTrackRecovery
 {
-	enum class EReason : uint8 { None, NoProgress, OffTrack, UpsideDown, Requested };
+	enum class EReason : uint8 { None, NoProgress, OffTrack, UpsideDown, Requested, FallSide, FallChasm };
+
+	/** Names of the reasons for the log, in the enum's order. */
+	static const TCHAR* GetReasonName(EReason Reason);
 
 	/**
 	 * One physics step. TrackDistance / LateralOffset = where the car is on the track this step.
@@ -62,4 +74,12 @@ private:
 	float SinceProgress = 0.f;
 	float OffTrackSeconds = 0.f;
 	float UpsideDownSeconds = 0.f;
+	/** Seconds below the track, and the last place where the car was over the road (negative = none yet). */
+	float FallSeconds = 0.f;
+	float LastRoadDistance = -1.f;
+	float LastRoadLateral = 0.f;
+
+	/** Where a fallen car comes back: before the chasm with a run-up, or level with where it left the road. */
+	TOptional<FVehicleRespawn> StepFall(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
+		float TrackDistance, float LateralOffset, TFunctionRef<bool(float, float)> IsSpotTaken, float DeltaTime);
 };

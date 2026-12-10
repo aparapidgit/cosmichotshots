@@ -110,6 +110,11 @@ private:
 	FRaceAIDriverState DriverState;
 	/** Puts the car back on the track when it is stuck; the new place waits here until the vehicle takes it. */
 	FTrackRecovery Recovery;
+	/** The race's rule for a fall (URaceTuningData "Fall"), read when the driver takes its car. */
+	float FallDepth = 0.f;
+	float FallTime = 0.f;
+	float FallEdgeInset = 0.f;
+	float FallGapReach = 0.f;
 	TOptional<FVehicleRespawn> PendingRespawn;
 	/** Test helper ch.Test.StrandAIAt already threw this driver off the track. */
 	bool bStranded = false;

@@ -351,6 +351,10 @@ void UHoverMovementComponent::BeginPlay()
 	PlayerRecoveryParams.OffTrackTime = RaceTuning->PlayerOffTrackTime > 0.f ? RaceTuning->PlayerOffTrackTime : TNumericLimits<float>::Max();
 	PlayerRecoveryParams.BackDistance = RaceTuning->PlayerRecoveryBackDistance;
 	PlayerRecoveryParams.Speed = RaceTuning->PlayerRecoverySpeedKmh * KmhToCmPerSecond;
+	PlayerRecoveryParams.QuickFallDepth = RaceTuning->FallDepth;
+	PlayerRecoveryParams.QuickFallTime = RaceTuning->FallTime;
+	PlayerRecoveryParams.FallEdgeInset = RaceTuning->FallEdgeInset;
+	PlayerRecoveryParams.FallGapReach = RaceTuning->FallGapReach;
 	RespawnGhostTime = RaceTuning->RespawnGhostTime;
 	MalwareCarrierSpeedBonus = RaceTuning->MalwareCarrierSpeedBonus;
 	MalwareCarrierAccelerationBonus = RaceTuning->MalwareCarrierAccelerationBonus;
@@ -589,13 +593,14 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 
 	ApplyRespawn(Body, *Respawn);
 	ResetHeldSeconds = 0.f;
-	bResetNeedsRelease = true;
-	ResetCooldownRemaining = PlayerResetCooldown;
+	// A fall is not the button's put-back: it does not start the button's cooldown.
+	const bool bFall = PlayerRecovery.LastReason == FTrackRecovery::EReason::FallSide || PlayerRecovery.LastReason == FTrackRecovery::EReason::FallChasm;
+	bResetNeedsRelease = bResetNeedsRelease || !bFall;
+	ResetCooldownRemaining = bFall ? ResetCooldownRemaining : PlayerResetCooldown;
 	SimState.ResetHoldProgress = 0.f;
 	++SimState.PlayerRespawnCount;
-	static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown"), TEXT("button") };
 	UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_RESPAWN %s t=%.3f reason=%s from=%.0f to=%.0f lateral=%.0f"),
-		*GetNameSafe(GetOwner()), ElapsedSimTime, ReasonNames[static_cast<int32>(PlayerRecovery.LastReason)], Self.TrackDistance,
+		*GetNameSafe(GetOwner()), ElapsedSimTime, FTrackRecovery::GetReasonName(PlayerRecovery.LastReason), Self.TrackDistance,
 		PlayerRecovery.LastRespawnDistance, Track.Project(Respawn->Location).LateralOffset);
 }
 
@@ -1272,10 +1277,15 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 			if (AutopilotLateral != 0.f && AutopilotTrack.IsValid() && AutopilotDistance >= 0.f)
 			{
 				const float Limit = FMath::Max(AutopilotTrack->GetEdgeHalfWidth(AutopilotDistance, AutopilotLateral) - AutopilotWallRoom, 0.f);
-				AutopilotLateral = FMath::Clamp(AutopilotLateral, -Limit, Limit);
+				// Off an open edge on purpose (the test of a fall): no limit where that side has no wall.
+				if (CosmicHotshots::VehicleCVars::AutopilotOffOpenEdge.GetValueOnAnyThread() == 0
+					|| !AutopilotTrack->IsEdgeOpen(AutopilotDistance, AutopilotLateral > 0.f))
+				{
+					AutopilotLateral = FMath::Clamp(AutopilotLateral, -Limit, Limit);
+				}
 			}
 			StepInput = bAutopilot
-				? GetAutopilotInput(*Body, AutopilotLateral, 1.f, DeltaTime, 0.f)
+				? GetAutopilotInput(*Body, AutopilotLateral, 1.f, DeltaTime, CosmicHotshots::VehicleCVars::AutopilotMaxKmh.GetValueOnAnyThread() * KmhToCmPerSecond)
 				: GetScriptedTestInput(ScriptedMode, ElapsedSimTime);
 			const float BoostAt = CosmicHotshots::VehicleCVars::AutopilotBoostAt.GetValueOnAnyThread();
 			if (bAutopilot && BoostAt > 0.f && ElapsedSimTime >= BoostAt

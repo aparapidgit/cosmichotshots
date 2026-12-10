@@ -139,6 +139,24 @@ public:
 	float PlayerRecoverySpeedKmh = 40.f;
 
 	/**
+	 * A fall (off an open edge, off a platform, into a chasm; human and computer drivers alike): a car this
+	 * far (cm) below the track for FallTime seconds is put back at once. Depth 0 = no fall rule.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fall", meta = (ClampMin = "0.0"))
+	float FallDepth = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fall", meta = (ClampMin = "0.0"))
+	float FallTime = 0.3f;
+
+	/** A car that fell sideways comes back level with where it left the road, this far (cm) in from that edge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fall", meta = (ClampMin = "0.0"))
+	float FallEdgeInset = 300.f;
+
+	/** A car below the road up to this far (cm) past a chasm's end counts as fallen into that chasm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fall", meta = (ClampMin = "0.0"))
+	float FallGapReach = 10000.f;
+
+	/**
 	 * Seconds a car put back on the track (a human's or a computer driver's) passes through other cars, so
 	 * nobody rams it while it is slow. It lasts longer while the car still overlaps another one. 0 = no ghost.
 	 */

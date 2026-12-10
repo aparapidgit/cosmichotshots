@@ -1,4 +1,6 @@
 #include "AI/RaceAIController.h"
+#include "Game/CosmicHotshotsSettings.h"
+#include "Race/RaceTuningData.h"
 
 #include "Character/CharacterDefinition.h"
 #include "AI/AIDifficultyData.h"
@@ -356,6 +358,16 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	}
 
 	Track = ATrackSplineActor::FindTable(GetWorld());
+	// The rule for a fall is the race's, the same as for a human's car.
+	const URaceTuningData* RaceTuning = GetDefault<UCosmicHotshotsSettings>()->RaceTuning.LoadSynchronous();
+	if (!RaceTuning)
+	{
+		RaceTuning = GetDefault<URaceTuningData>();
+	}
+	FallDepth = RaceTuning->FallDepth;
+	FallTime = RaceTuning->FallTime;
+	FallEdgeInset = RaceTuning->FallEdgeInset;
+	FallGapReach = RaceTuning->FallGapReach;
 
 	// Where the item boxes are along the track. They exist by now: boxes are placed before the drivers.
 	BoxSpots.Reset();
@@ -788,6 +800,10 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	RecoveryParams.OffTrackTime = Data->RecoveryOffTrackTime;
 	RecoveryParams.BackDistance = Data->RecoveryBackDistance;
 	RecoveryParams.Speed = Data->RecoverySpeedKmh * AIKmhToCmPerSecond;
+	RecoveryParams.QuickFallDepth = FallDepth;
+	RecoveryParams.QuickFallTime = FallTime;
+	RecoveryParams.FallEdgeInset = FallEdgeInset;
+	RecoveryParams.FallGapReach = FallGapReach;
 	PendingRespawn = Recovery.Step(*Track, RecoveryParams, Context.Location, Context.Rotation, DriverState.TrackDistance, DriverState.LateralOffset,
 		Track->GetHalfWidthAt(DriverState.TrackDistance),
 		[this, &RecoveryParams](float SpotDistance, float Lateral)
@@ -821,9 +837,8 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 #endif
 	if (PendingRespawn.IsSet())
 	{
-		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("noProgress"), TEXT("offTrack"), TEXT("upsideDown"), TEXT("requested") };
 		UE_LOG(LogCosmicRace, Log, TEXT("AI_RESPAWN %s t=%.3f reason=%s from=%.0f to=%.0f lateral=%.0f"),
-			*VehicleName, Context.ElapsedSimTime, ReasonNames[static_cast<int32>(Recovery.LastReason)], DriverState.TrackDistance,
+			*VehicleName, Context.ElapsedSimTime, FTrackRecovery::GetReasonName(Recovery.LastReason), DriverState.TrackDistance,
 			Recovery.LastRespawnDistance, Track->Project(PendingRespawn->Location).LateralOffset);
 		DriverState.TrackDistance = Recovery.LastRespawnDistance;
 		DriverState.StuckTime = 0.f;
