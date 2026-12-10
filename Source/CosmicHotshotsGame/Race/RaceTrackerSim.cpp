@@ -122,7 +122,9 @@ namespace
 				{
 					Racer.bFinished = true;
 					Racer.FinishTime = CrossTime;
-					Racer.FinishPlace = ++State.FinishedCount;
+					// Whoever carries the Malware over the line is last and takes no place away from the others.
+					Racer.bMalwareLoss = State.MalwareCarrier == Racer.Id;
+					Racer.FinishPlace = Racer.bMalwareLoss ? State.Racers.Num() : ++State.FinishedCount;
 
 					FRaceEvent& Finish = OutEvents.AddDefaulted_GetRef();
 					Finish.Type = ERaceEventType::RacerFinished;
@@ -150,6 +152,11 @@ namespace
 		{
 			const FRacerSimState& A = Racers[IdA];
 			const FRacerSimState& B = Racers[IdB];
+			// The car that lost to the Malware is behind everybody, also behind cars still driving.
+			if (A.bMalwareLoss != B.bMalwareLoss)
+			{
+				return B.bMalwareLoss;
+			}
 			if (A.bFinished != B.bFinished)
 			{
 				return A.bFinished;
@@ -316,9 +323,92 @@ namespace
 		if (bAllFinished || bTimedOut)
 		{
 			State.bRaceFinished = true;
+			// A car still carrying the Malware when the race ends has lost as well.
+			if (State.Racers.IsValidIndex(State.MalwareCarrier) && !State.Racers[State.MalwareCarrier].bMalwareLoss)
+			{
+				State.Racers[State.MalwareCarrier].bMalwareLoss = true;
+				UpdateRanking(State);
+			}
 			FRaceEvent& Event = OutEvents.AddDefaulted_GetRef();
 			Event.Type = ERaceEventType::RaceFinished;
 			Event.Time = State.RaceTime;
+		}
+	}
+
+	/** Can this driver get or pass on the Malware? */
+	bool CanCarryMalware(const FRaceTrackerState& State, int32 Id)
+	{
+		return State.Racers.IsValidIndex(Id) && State.Racers[Id].bActive && State.Racers[Id].bInitialised && !State.Racers[Id].bFinished;
+	}
+
+	/**
+	 * Malware race: hands the Malware out once, then passes it between cars that touched in the previous step.
+	 * Decided here, in one place and in driver order, so both cars of a contact agree and every frame rate gets
+	 * the same carrier.
+	 */
+	void StepMalware(FRaceTrackerState& State, const FRaceTrackerParams& Params, TConstArrayView<FIntPoint> ContactPairs, TArray<FRaceEvent>& OutEvents)
+	{
+		if (!Params.bMalware || State.bRaceFinished)
+		{
+			return;
+		}
+
+		if (State.MalwareCarrier == INDEX_NONE)
+		{
+			if (State.RaceTime < Params.MalwareGiveTime)
+			{
+				return;
+			}
+			// A random car among the leading and middle places (ranks of the previous step).
+			int32 NumRacing = 0;
+			for (const FRacerSimState& Racer : State.Racers)
+			{
+				NumRacing += CanCarryMalware(State, Racer.Id) ? 1 : 0;
+			}
+			const int32 MaxRank = FMath::Max(FMath::CeilToInt32(NumRacing * Params.MalwareMaxRankShare), 1);
+			TArray<int32, TInlineAllocator<8>> Candidates;
+			for (const int32 Id : State.RankOrder)
+			{
+				if (CanCarryMalware(State, Id) && Candidates.Num() < MaxRank)
+				{
+					Candidates.Add(Id);
+				}
+			}
+			if (Candidates.IsEmpty())
+			{
+				return;
+			}
+			const FRandomStream Random(Params.MalwareSeed);
+			State.MalwareCarrier = CanCarryMalware(State, Params.MalwareForcedRacer) ? Params.MalwareForcedRacer
+				: Candidates[Random.RandRange(0, Candidates.Num() - 1)];
+			State.MalwarePassTime = State.RaceTime;
+
+			FRaceEvent& Event = OutEvents.AddDefaulted_GetRef();
+			Event.Type = ERaceEventType::MalwareGiven;
+			Event.Racer = State.MalwareCarrier;
+			Event.Time = State.RaceTime;
+			return;
+		}
+
+		if (!CanCarryMalware(State, State.MalwareCarrier) || State.RaceTime - State.MalwarePassTime < Params.MalwarePassCooldown)
+		{
+			return;
+		}
+		for (const FIntPoint& Pair : ContactPairs)
+		{
+			const int32 Other = Pair.X == State.MalwareCarrier ? Pair.Y : Pair.Y == State.MalwareCarrier ? Pair.X : INDEX_NONE;
+			if (!CanCarryMalware(State, Other))
+			{
+				continue;
+			}
+			FRaceEvent& Event = OutEvents.AddDefaulted_GetRef();
+			Event.Type = ERaceEventType::MalwarePassed;
+			Event.Racer = Other;
+			Event.Other = State.MalwareCarrier;
+			Event.Time = State.RaceTime;
+			State.MalwareCarrier = Other;
+			State.MalwarePassTime = State.RaceTime;
+			break;
 		}
 	}
 }
@@ -346,10 +436,14 @@ int32 FRaceTrackerSim::AddRacer(FRaceTrackerState& State, bool bHuman)
 }
 
 void FRaceTrackerSim::Step(FRaceTrackerState& State, const FTrackSplineTable& Track, const FRaceTrackerParams& Params,
-	TConstArrayView<TOptional<FVector>> Locations, double StepSeconds, TArray<FRaceEvent>& OutEvents)
+	TConstArrayView<TOptional<FVector>> Locations, double StepSeconds, TArray<FRaceEvent>& OutEvents,
+	TConstArrayView<FIntPoint> ContactPairs)
 {
 	State.RaceTime = State.StepCount * StepSeconds;
 	const float LapLength = Track.GetLapLength();
+
+	// Before anybody crosses the line in this step: the contacts are from the step before.
+	StepMalware(State, Params, ContactPairs, OutEvents);
 
 	for (FRacerSimState& Racer : State.Racers)
 	{

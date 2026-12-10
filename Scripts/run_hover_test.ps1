@@ -75,9 +75,48 @@
 #   One character as the player, button pressed every 6 s (roster index: 2 Spark, 3 Sulgwen, 4 Freya, 5 Killjoke, 6 Glick, 7 Wilqis):
 #                        -Seconds 45 -LogInterval 60 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.Laps 1,ch.Race.AIOpponents 3,ch.Race.AIDifficulty 0,ch.Test.PlayerGridSlot 7,ch.Test.PlayerCharacter 4,ch.Test.StartBoostCharge 1,ch.Test.UseAbilityEvery 6"
 #   (fires while a whole segment is in the meter and the condition is met; "not fired ... kept" lines must show the meter unchanged)
-# Item boxes (placeholder item "Empty": ITEM PICKUP / ROLL_DONE / USE / REPLACE / RESPAWN lines; scripted mode 9 presses use every 8 s):
+# Item boxes (ITEM PICKUP / ROLL_DONE / USE / USE_BLOCKED / REPLACE / RESPAWN lines; scripted mode 9 presses use every 8 s;
+#   "ch.Item.Force <id>" makes every box give one item: JetBoost, EnergyCell; items are written by Scripts/create_item_assets.py):
+#   Jet Boost:   add "ch.Item.Force JetBoost" and -LogInterval 2: "EFFECT ... jet boost for 4.00 s", the car at about 205 km/h, charge unchanged
+#   Energy Cell: add "ch.Item.Force EnergyCell,ch.Test.StartBoostCharge 1": the player's full meter gives USE_BLOCKED (item kept),
+#                the computer drivers' "EFFECT ... meter 0.000 -> 0.333"
+#   Shield:      add "ch.Item.Force Shield": SHIELD on / off (absorbed a hit | time ran out) lines, IMPACT lines with reaction=shielded
+#     Walls and cars do not end it; a meteor, a zone or a rival's item does ("ch.Test.StartShieldTime N" = the player starts shielded, without the Ram bonus):
+#       wall:   -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 3,ch.Test.StartBoostCharge 1,ch.Test.StartShieldTime 20"
+#               (IMPACT reaction=shielded speedChange=0 boostLost=0.000 and no SHIELD off line; without the shield: wobble, boostLost=0.138)
+#       meteor: -Seconds 30 -LogInterval 20 -ExtraCmds "ch.Test.StartBoostCharge 1,ch.Test.SpawnZones MeteorCluster@-8:0,ch.Test.StartShieldTime 60"
+#               ("meteor N absorbed by the shield", then SHIELD off)
+#   Laser Pulse: add "ch.Item.Force LaserPulse": LASER hit <car> / missed lines; a hit car gets "EFFECT ... control lost ... spin 2.0 turns"
+#     One shot at a parked car ("ch.Test.StartItem <id>" = the humans start with the item, "ch.Test.UseItemAt N" = they use it at race time N):
+#       -Seconds 6 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 5,ch.Test.SpawnDummyAhead 6000,ch.Test.DummyLateralOffset 100,ch.Test.StartItem LaserPulse,ch.Test.UseItemAt 2"
+#       (LASER hit at reach=4955; with ch.Test.DummyLateralOffset 300 the car is outside the 150 cm tolerance: missed)
+#   Mine:        add "ch.Item.Force Mine": OBJECT Mine#N placed by <car> / hit <car> lines; the hit car gets "EFFECT ... control lost for 3.00 s ... thrust x0.20"
+#   Wallmesh:    add "ch.Item.Force Wallmesh": OBJECT Wallmesh#N placed by / passed by <car> through a hole / hit <car> lines;
+#                the hit car gets "EFFECT ... control lost for 2.00 s". A mine and a wall stay until the first car sets them off.
+#   Buzznuka:    add "ch.Item.Force Buzznuka": PROJECTILE Buzznuka#N fired by <car> at <car> gap=, then hit <car> or why it ended
+#                (hit the wall / stopped by a Wallmesh / set off a mine / ran out of time); it locks only on a car at least 6 m ahead,
+#                else "fired by <car> at nothing (no car ahead)": it flies straight and the first bend takes it into the wall
+#                ("ch.Item.Buzznuka.TurnRadius 30000" on Track_Corners: 5 of 23 hit the wall; with the asset's 5000 none did)
+#   Malware race: add "ch.Race.Malware 1" to the standard race: MALWARE given to <car> t= place=, MALWARE passed <car> -> <car> t=,
+#                the carrier at the line "FINISH <car> ... (carried the Malware: classified last)" and "RESULT place=8 ... malware=1".
+#                "ch.Race.Malware.GiveTime 122,ch.Test.MalwareTo 2" hands it to the car in grid slot 2 late in the race (the winner of
+#                the standard race): it crosses the line first and is still last, the next car gets place 1.
+#                Computer drivers: the carrier goes for the nearest car ahead, the others keep clear of it; "ch.AI.MalwareAwareness 0"
+#                switches that off for comparing. The carrier also boosts to catch that car and slows down for a car close behind;
+#                a car with the carrier close behind boosts away. The carrier has +10 % top speed ("ch.Race.Malware.SpeedBonus 0" = none).
+#                3 races, "ch.AI.TestSeed 0/1/2": 8, 11, 15 passes (7, 11, 10 without the speed bonus; 3 with drivers that do not react).
+#   Dark Stratus / Timeless Speed: "ch.Item.Force DarkStratus" (PROJECTILE DarkStratus#N fired by <car> along the track / passed <car> / passed the leader)
+#                and "ch.Item.Force TimelessSpeed" (EFFECT <car> slowed for ...; with it from every box a 2-lap race does not finish in 150 s).
+#   Options > Debug (temporary; needs a window): from the main menu "ch.Test.MenuKeys 5@Down:Down:Enter/6.5@Down:Down:Down:Down:Enter/8@Right" opens it
+#                and switches "Malware in every race" on; each change writes DEBUG_OPTION <console variable> = "<value>". The switches are console
+#                variables the next race reads (ch.Race.Malware, ch.Test.SpawnZones, ch.Item.Force, ...), so headless tests pass those directly.
+#   Computer drivers go around mines and aim for a hole in a wall; "ch.AI.TrapAwareness 0" switches that off for comparing
+#   (2 laps, 8 cars, one race each: mines 10 hits on computer drivers instead of 18; walls 24 passes through a hole instead of 7,
+#   but 20 hits instead of 18, most of them within about a second of the wall being left).
+#   Items, like abilities, work only once the car has crossed the start line.
 #   -Seconds 135 -LogInterval 20 -TimeoutSeconds 900 -ExtraCmds "ch.Test.ScriptedInput 9,ch.Race.Laps 2,ch.Race.AIOpponents 7,ch.Test.PlayerGridSlot 7"
 #   "ch.Race.ItemBoxes 0" removes the boxes. Loot table check: -ExecOnly "ch.Item.PrintLoot 8"
+#   ("ch.Item.PrintLoot <place> [cars] [1 = shielded]": the last car never gets a Mine, a car with a shield never a Shield)
 # Race flow (countdown, race end timer, character select -> race -> results):
 #   Countdown:        -Countdown 3 -Seconds 8 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 6,ch.Race.AIOpponents 3"   (nobody moves before t=3)
 #   Stuck computer driver put back (racer id 1 thrown off the track at 20 s: AI_STRAND, then AI_RESPAWN reason=offTrack about 2 s later):

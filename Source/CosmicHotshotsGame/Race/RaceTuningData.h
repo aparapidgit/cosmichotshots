@@ -57,9 +57,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gaps", meta = (ClampMin = "1.0"))
 	float MinGapSpeed = 1000.f;
 
-	/** Seconds before a collected item box comes back. */
+	/**
+	 * Seconds before a collected item box comes back. Short (developer decision): at 5 s the cars in front
+	 * broke the boxes and the back of the field found them gone (winner 9 boxes a race, the last two about 2).
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.1"))
-	float ItemBoxRespawnTime = 5.f;
+	float ItemBoxRespawnTime = 1.5f;
 
 	/** Seconds the item roulette runs before the item can be used. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.0"))
@@ -69,9 +72,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "10.0"))
 	float ItemPickupRadius = 250.f;
 
-	/** Seconds a computer driver keeps a ready item before using it. */
+	/** Seconds a computer driver needs to take a good moment for its ready item (its reaction time). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.0"))
 	float AIItemUseDelay = 1.f;
+
+	/** Seconds (on top of the reaction time) a computer driver waits for a good moment before it uses the item anyway. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.0"))
+	float AIItemUsePatience = 6.f;
 
 	/** Seconds of countdown (3-2-1) before the cars may move. 0 = the race starts at once. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race", meta = (ClampMin = "0.0"))
@@ -80,6 +87,34 @@ public:
 	/** Seconds after the first human finishes before the race ends for everybody still driving. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race", meta = (ClampMin = "0.0"))
 	float FinishTimeout = 30.f;
+
+	// Malware race (ERaceType::Malware): one car carries the Malware; it passes to the car it touches, and whoever
+	// carries it over the finish line is classified last.
+
+	/** Seconds after GO before the race hands out the Malware. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareGiveTime = 10.f;
+
+	/**
+	 * The Malware goes to a random car among the leading and middle places: places 1 to this share of the cars
+	 * racing, rounded up (0.75 = places 1 to 6 of 8). The cars at the back never get it from the race.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float MalwareMaxRankShare = 0.75f;
+
+	/** Seconds after the Malware changed cars before it can change again, so two cars rubbing do not swap it back and forth. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwarePassCooldown = 1.f;
+
+	/**
+	 * The car that carries the Malware gets this much more top speed and acceleration (0.1 = +10 %), so a
+	 * carrier left behind can catch somebody to pass it on to (developer decision). Human and computer drivers alike.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareCarrierSpeedBonus = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareCarrierAccelerationBonus = 0.1f;
 
 	// Player recovery: a human driver is put back on the track like a stuck computer driver (FTrackRecovery),
 	// by holding the reset button or, off the track or upside down, by itself.

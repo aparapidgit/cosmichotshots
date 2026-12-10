@@ -113,6 +113,17 @@ public:
 	int32 GetUseItemPressCount() const { return UseItemPressCount; }
 	float GetUseItemPressSimTime() const { return UseItemPressSimTime; }
 
+	/**
+	 * The boost meter after the PREVIOUS physics step, for code inside another component's physics step (items).
+	 * The same answer whether this car has already run its part of the current step or not.
+	 */
+	float GetBoostChargeForStep(float SimTime) const { return NewestBoostChargeSimTime == SimTime ? OlderBoostCharge : NewestBoostCharge; }
+	/** Whether a shield was running after the PREVIOUS physics step: the same pattern as GetBoostChargeForStep. */
+	bool IsShieldedForStep(float SimTime) const { return NewestBoostChargeSimTime == SimTime ? bOlderShielded : bNewestShielded; }
+
+	/** Size of one Energy Core segment, in the units of the boost meter. */
+	float GetBoostSegmentSize() const;
+
 	/** State of the last physics step (for debug display and, later, HUD/VFX). */
 	const FHoverSimState& GetSimState() const { return SimState; }
 
@@ -230,6 +241,11 @@ private:
 	/** Slipstream: builds while this car is in another car's wake and drives a top speed / acceleration bonus. */
 	void StepSlipstream(const struct FRaceStepView& Race, float DeltaTime);
 
+	/** Malware race: the carrier's speed bonus (URaceTuningData "Malware"), from the race view of the previous step. */
+	void StepMalwareBonus(const struct FRaceStepView& Race);
+	float MalwareCarrierSpeedBonus = 0.f;
+	float MalwareCarrierAccelerationBonus = 0.f;
+
 	/** This car's driver id in the race tracker (found on the first race step). */
 	int32 RaceRacerId = INDEX_NONE;
 
@@ -290,6 +306,12 @@ private:
 	bool bScriptedItemInput = false;
 	/** Use-item presses so far and the SimTime of the physics step that counted the latest one. */
 	int32 UseItemPressCount = 0;
+	/** The boost meter after the two newest physics steps (see GetBoostChargeForStep). */
+	float NewestBoostCharge = 0.f;
+	float OlderBoostCharge = 0.f;
+	bool bNewestShielded = false;
+	bool bOlderShielded = false;
+	float NewestBoostChargeSimTime = -1.f;
 	float UseItemPressSimTime = 0.f;
 	FHoverSimState SimState;
 
@@ -338,6 +360,13 @@ private:
 	bool bTestBoostChargeApplied = false;
 	/** Test helper (ch.Test.StartGhostTime): the starting ghost time has been applied. */
 	bool bTestGhostApplied = false;
+	bool bTestShieldApplied = false;
+
+	// Display only (game thread): the aim lines of a held item fired straight ahead, and its beam after use.
+	bool bHeldAimItem = false;
+	float ShownAimRange = 0.f;
+	float ShownAimHalfWidth = 0.f;
+	float AimFiredRemaining = 0.f;
 
 	/** Simulation time since this component started ticking physics. */
 	double ElapsedSimTime = 0.0;

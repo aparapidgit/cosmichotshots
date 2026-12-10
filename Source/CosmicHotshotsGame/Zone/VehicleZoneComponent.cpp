@@ -160,7 +160,11 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 			if (bReady)
 			{
 				Mine.Cooldown = Def->Cooldown;
-				if (Boost.BoostCharge > ZoneEmptyCharge)
+				if (State.AbsorbHit())
+				{
+					UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: absorbed by the shield"), *VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name);
+				}
+				else if (Boost.BoostCharge > ZoneEmptyCharge)
 				{
 					// Everything that was saved up is gone (a running boost ends with the empty meter).
 					UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: meter %.3f -> 0"),
@@ -189,17 +193,24 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 				if (Def->Type == ETrackZoneType::DustVortex)
 				{
 					// The dust slows the car; a car that is boosting powers through it at its boost speed.
-					if (!Boost.bBoosting)
+					if (!Boost.IsBoosting())
 					{
 						AddZoneModifier(Modifiers, Source, EVehicleStat::MaxSpeed, Def->SpeedMultiplier, Def->Duration, Def->FadeOut);
 					}
 					// Dragged into the eye: a short loss of control.
 					if (FromCentre <= Def->CoreRadius && Mine.Cooldown <= 0.f)
 					{
-						State.ControlLossTimeRemaining = FMath::Max(State.ControlLossTimeRemaining, Def->ControlLossTime);
 						Mine.Cooldown = Def->Cooldown;
-						UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: in the eye, control loss %.2f s"),
-							*VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name, Def->ControlLossTime);
+						if (State.AbsorbHit())
+						{
+							UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: in the eye, absorbed by the shield"), *VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name);
+						}
+						else
+						{
+							State.ControlLossTimeRemaining = FMath::Max(State.ControlLossTimeRemaining, Def->ControlLossTime);
+							UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: in the eye, control loss %.2f s"),
+								*VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name, Def->ControlLossTime);
+						}
 					}
 				}
 			}
@@ -258,7 +269,15 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 				float SpotAhead = 0.f;
 				float SpotSide = 0.f;
 				FTrackZoneTable::GetMeteorSpot(Zone, Impact, SpotAhead, SpotSide);
-				if (FMath::Sqrt(FMath::Square(Ahead - SpotAhead) + FMath::Square(Side - SpotSide)) <= Def->MeteorRadius)
+				if (FMath::Sqrt(FMath::Square(Ahead - SpotAhead) + FMath::Square(Side - SpotSide)) > Def->MeteorRadius)
+				{
+					// missed
+				}
+				else if (State.AbsorbHit())
+				{
+					UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: meteor %d absorbed by the shield"), *VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name, Impact);
+				}
+				else
 				{
 					const float Before = Boost.BoostCharge;
 					Boost.BoostCharge = FMath::Max(Boost.BoostCharge - Def->Segments * SegmentSize, 0.f);

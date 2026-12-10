@@ -47,6 +47,25 @@ namespace CosmicHotshots::RaceCVars
 
 namespace CosmicHotshots::RaceCVars
 {
+	TAutoConsoleVariable<int32> Malware(
+		TEXT("ch.Race.Malware"), 0,
+		TEXT("1 = every race is a Malware race, whatever the race setup says: one car carries the Malware, passes it by touching another car, and is classified last if it carries it over the line. Read when the race starts."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> MalwareGiveTime(
+		TEXT("ch.Race.Malware.GiveTime"), -1.f,
+		TEXT("Seconds after GO before the Malware is handed out. Negative = the race tuning data asset."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> MalwareSpeedBonus(
+		TEXT("ch.Race.Malware.SpeedBonus"), -1.f,
+		TEXT("Top speed bonus of the car that carries the Malware (0.06 = +6 %). Negative = the race tuning data asset; 0 = no bonus."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> MalwareTo(
+		TEXT("ch.Test.MalwareTo"), -1,
+		TEXT("Test helper: the Malware goes to the car in this grid slot (0 = first) instead of a random leading or middle car. Negative = random."), ECVF_Cheat);
+}
+
+namespace CosmicHotshots::RaceCVars
+{
 	TAutoConsoleVariable<int32> ItemBoxes(
 		TEXT("ch.Race.ItemBoxes"), 1,
 		TEXT("1 = item boxes are in the race, 0 = no boxes. Read when the race starts; stands in for the race setup option."), ECVF_Cheat);

@@ -183,8 +183,17 @@ struct FDriftBoostState
 	 * one whole segment.
 	 */
 	float BoostCharge = 0.f;
-	/** True while the boost is running (button held and meter not empty). */
+	/** True while the boost from the meter is running (button held and meter not empty). */
 	bool bBoosting = false;
+	/**
+	 * Seconds of Jet Boost (item) left. It drives the car like the boost but is separate from the meter:
+	 * nothing is drained, and the boost from the meter does not run meanwhile (a new press starts it afterwards).
+	 */
+	float JetBoostTimeRemaining = 0.f;
+	/** A Jet Boost was just started: the next step gives its starting kick. */
+	bool bJetBoostKickPending = false;
+	/** Number of Jet Boosts started so far. Lets camera/VFX/audio notice a new one. */
+	int32 JetBoostCount = 0;
 	/** Number of boosts started so far. Lets camera/VFX/audio notice a new boost. */
 	int32 BoostCount = 0;
 	/** Number of times the active ability button spent a segment. An ability system reacts to this. */
@@ -206,7 +215,9 @@ struct FDriftBoostState
 	/** True when the last step charged the meter from a close pass. */
 	bool bClosePassCharging = false;
 
-	bool IsBoosting() const { return bBoosting; }
+	bool IsJetBoosting() const { return JetBoostTimeRemaining > 0.f; }
+	/** The car drives boosted, from the meter or from a Jet Boost. */
+	bool IsBoosting() const { return bBoosting || IsJetBoosting(); }
 	bool IsOversliding() const { return OverslideTimeRemaining > 0.f; }
 };
 
@@ -233,6 +244,44 @@ struct FHoverSimState
 
 	/** Seconds of reduced grip and steering left after a strong hit. Carries over between steps like DriftBoost. */
 	float ControlLossTimeRemaining = 0.f;
+
+	/**
+	 * Spin-out from an item hit: the car turns around its own axis on the track while control is lost, then
+	 * straightens. The turn is display only (the body keeps its heading, so the car comes out pointing the
+	 * way it went in); SpinYawTotal is the whole turn in degrees (positive = to the right) over SpinDuration.
+	 */
+	float SpinTimeRemaining = 0.f;
+	float SpinDuration = 0.f;
+	float SpinYawTotal = 0.f;
+	/** Share of its thrust the car has while the spin lasts. */
+	float SpinThrustShare = 1.f;
+	/** Number of spin-outs so far. Lets HUD/VFX/audio notice a new one. */
+	int32 SpinCount = 0;
+
+	/**
+	 * Seconds of Shield (item) left. A shielded car loses no control and no boost to a hit. Walls and cars
+	 * do not end the shield (see FVehicleImpactSim); the first thing aimed at the car does (a meteor, a zone
+	 * that unsettles it or takes its boost, a rival's item): it is absorbed whole and the shield is gone.
+	 * Such things ask AbsorbHit() first.
+	 */
+	float ShieldTimeRemaining = 0.f;
+	/** Number of shields started and of hits a shield absorbed. Let HUD/VFX/audio notice them. */
+	int32 ShieldCount = 0;
+	int32 ShieldAbsorbCount = 0;
+
+	bool IsShielded() const { return ShieldTimeRemaining > 0.f; }
+
+	/** True when a running shield takes the hit instead of the car; the shield is gone afterwards. */
+	bool AbsorbHit()
+	{
+		if (!IsShielded())
+		{
+			return false;
+		}
+		ShieldTimeRemaining = 0.f;
+		++ShieldAbsorbCount;
+		return true;
+	}
 	TArray<FHoverPointState, TInlineAllocator<8>> Points;
 	int32 PointsOverGround = 0;
 	bool bGrounded = false;

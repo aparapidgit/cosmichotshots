@@ -660,10 +660,11 @@ void URaceResultsWidget::BuildScreen()
 		const FString TimeText = Entry.bFinished
 			? FString::Printf(TEXT("%s   best lap %s"), *CosmicHotshots::RaceUI::FormatRaceTime(Entry.TotalTime), *CosmicHotshots::RaceUI::FormatRaceTime(Entry.BestLapTime))
 			: FString(TEXT("did not finish"));
+		const FString MalwareMark = Entry.bMalwareLoss ? FString(TEXT("   MALWARE")) : FString();
 		// One human is "YOU"; several are told apart by their player number.
 		const int32 PlayerNumber = CosmicHotshots::RaceUI::GetLocalPlayerNumber(Entry.Vehicle);
 		const FString HumanMark = !Entry.bHuman ? FString() : PlayerNumber > 0 ? FString::Printf(TEXT("  (P%d)"), PlayerNumber) : FString(TEXT("  (YOU)"));
-		AddLine(FText::FromString(FString::Printf(TEXT("%d.  %s%s   %s"), Entry.Place, *Name.ToString(), *HumanMark, *TimeText)),
+		AddLine(FText::FromString(FString::Printf(TEXT("%d.  %s%s   %s%s"), Entry.Place, *Name.ToString(), *HumanMark, *TimeText, *MalwareMark)),
 			Entry.bHuman ? ScreenOwnRowColour : FLinearColor::White);
 	}
 
@@ -785,7 +786,9 @@ void URaceOverlayWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		const FRacerStanding* Standing = RaceState->FindStanding(Cast<ARaceVehicle>(GetOwningPlayerPawn()));
 		if (Standing && Standing->bFinished)
 		{
-			Text = FText::Format(LOCTEXT("Finish", "FINISH\nPlace {0}"), FText::AsNumber(Standing->Rank));
+			Text = Standing->bMalwareLoss
+				? FText::Format(LOCTEXT("FinishMalware", "FINISH\nMALWARE: place {0}"), FText::AsNumber(Standing->Rank))
+				: FText::Format(LOCTEXT("Finish", "FINISH\nPlace {0}"), FText::AsNumber(Standing->Rank));
 		}
 	}
 	BigText->SetText(Text);

@@ -103,6 +103,8 @@ namespace
 	/** Squeezed between a car and a wall, the driver keeps this gap (cm) to the wall and eases off by this much speed (cm/s) to drop back. */
 	constexpr float AlongsideWallGap = 40.f;
 	constexpr float AlongsideYieldSpeed = 250.f;
+	// Malware race: a boost to catch a car or to get away from the carrier starts with this much in the meter.
+	constexpr float MalwareBoostMinCharge = 0.08f;
 
 	// Defending: a car behind within this distance (cm, plus its closing speed x time) that closes in by at
 	// least this much (cm/s) is an attacker. The defending line is held this long (s) after the threat is gone.
@@ -123,6 +125,8 @@ namespace
 	// this much room (cm) between the car's side and the zone's edge.
 	constexpr float ZoneNoticeBase = 1000.f;
 	constexpr float ZoneAvoidMargin = 100.f;
+	/** A driver aims this far (cm) inside the edge of a hole in a wall, not at the edge itself. */
+	constexpr float GateMargin = 40.f;
 	/** Of the sideways distance the line could move before a zone starts, the driver counts on this share (the car lags its line). */
 	constexpr float ZoneReachableShare = 0.7f;
 	/** A way around a zone counts only when it leaves this much (cm) between the car's line and the usable edge of the track. */
@@ -398,7 +402,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		for (const FRaceAIZoneSpot& Zone : Input.Zones)
 		{
 			float EntryAhead = 0.f;
-			const float Reach = Zone.HalfWidth + Params.BodyHalfWidth + ZoneAvoidMargin;
+			const float Reach = Zone.HalfWidth + (Zone.bCentreOnly ? 0.f : Params.BodyHalfWidth) + ZoneAvoidMargin;
 			if (Zone.Kind != ERaceAIZoneKind::Avoid || !IsZoneAhead(Zone, EntryAhead) || FMath::Abs(DesiredLateral - Zone.LateralOffset) >= Reach)
 			{
 				continue;
@@ -438,6 +442,35 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// (A line that was clear of the zone already is left as it was, wall hugging included.)
 			bHug = bHug && DesiredLateral == LineBefore;
 			State.bAvoidingZone = true;
+		}
+
+		// A wall with holes ahead: the line goes through the hole that needs the smallest move from where the car is.
+		for (const FRaceAIGate& Gate : Input.Gates)
+		{
+			const float Ahead = Track.WrappedDelta(Distance, Gate.TrackDistance);
+			if (Ahead <= 0.f || Ahead >= ZoneRange)
+			{
+				continue;
+			}
+			float BestMove = TNumericLimits<float>::Max();
+			float BestLateral = DesiredLateral;
+			for (const FRaceAIGate::FHole& Hole : Gate.Holes)
+			{
+				const float Room = FMath::Max(Hole.HalfRoom - GateMargin, 0.f);
+				const float Through = FMath::Clamp(DesiredLateral, Hole.Centre - Room, Hole.Centre + Room);
+				const float Move = FMath::Abs(Through - State.LateralOffset);
+				if (FMath::Abs(Through) <= Params.UsableHalfWidth && Move < BestMove)
+				{
+					BestMove = Move;
+					BestLateral = Through;
+				}
+			}
+			if (BestLateral != DesiredLateral)
+			{
+				DesiredLateral = BestLateral;
+				bHug = false;
+				State.bAvoidingZone = true;
+			}
 		}
 	};
 	if (Params.ZoneLookAheadTime > 0.f)
@@ -560,11 +593,51 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	// --- Other cars: the nearest slower car ahead that sits on this line (any car ahead on it when forcing a pass).
 	const float AvoidRange = AvoidAheadBase + Speed * AvoidAheadTime;
+	// Malware race: carrying the Malware, the driver goes for the nearest car ahead (or alongside) that can take
+	// it, and drives into it: that car is neither driven around nor kept clear of.
+	// The nearest such car counts, ahead or behind: one behind is waited for by slowing down.
+	const FRaceAIOtherCar* ChaseCar = nullptr;
+	float ChaseAhead = 0.f;
+	if (Input.bCarriesMalware && Params.MalwareChaseRange > 0.f)
+	{
+		const float BehindRange = FMath::Max(Params.MalwareBrakeRange, AlongsideLength);
+		float Nearest = TNumericLimits<float>::Max();
+		for (const FRaceAIOtherCar& Other : Input.Others)
+		{
+			const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+			if (Other.bCanTakeMalware && Ahead > -BehindRange && Ahead < Params.MalwareChaseRange && FMath::Abs(Ahead) < Nearest)
+			{
+				ChaseCar = &Other;
+				ChaseAhead = Ahead;
+				Nearest = FMath::Abs(Ahead);
+			}
+		}
+		if (ChaseCar && ChaseAhead < -AlongsideLength && Params.MalwareBrakeRange > 0.f)
+		{
+			// It is behind: brake until it arrives.
+			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(ChaseCar->Speed - Params.MalwareBrakeSpeedDrop, Params.MalwareBrakeMinSpeed));
+		}
+	}
+	// Malware race: the carrier is close behind this car: get away from it.
+	bool bFleeMalware = false;
+	if (Params.MalwareFleeRange > 0.f)
+	{
+		for (const FRaceAIOtherCar& Other : Input.Others)
+		{
+			const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+			bFleeMalware = bFleeMalware || (Other.bMalware && Ahead < 0.f && -Ahead < Params.MalwareFleeRange);
+		}
+	}
+
 	const FRaceAIOtherCar* Blocker = nullptr;
 	float BlockerAhead = AvoidRange;
 	for (const FRaceAIOtherCar& Other : Input.Others)
 	{
 		const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
+		if (&Other == ChaseCar)
+		{
+			continue;
+		}
 		if (Ahead <= 0.f || Ahead >= BlockerAhead || (!bForcePass && Other.Speed > Speed - AvoidMinClosingSpeed))
 		{
 			continue;
@@ -657,25 +730,40 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// The line may have moved for another car: it still must not run through a harmful zone.
 	AvoidZones();
 
+	if (ChaseCar)
+	{
+		// Onto the line of the car to pass the Malware to.
+		DesiredLateral = FMath::Clamp(ChaseCar->LateralOffset, -Params.UsableHalfWidth, Params.UsableHalfWidth);
+		bHug = false;
+	}
+
 	// --- Cars alongside: stay on this side of them (they do the same if they are computer drivers).
+	// The car that carries the Malware is kept clear of from further away and by more.
 	float LeftLimit = -TNumericLimits<float>::Max();
 	float RightLimit = TNumericLimits<float>::Max();
 	// One of them is level with this car or ahead of it (not behind).
 	bool bAlongsideNotBehind = false;
 	for (const FRaceAIOtherCar& Other : Input.Others)
 	{
+		if (&Other == ChaseCar)
+		{
+			continue;
+		}
+		const bool bKeepAway = Other.bMalware && Params.MalwareClearance > 0.f;
 		const float Sideways = Other.LateralOffset - State.LateralOffset;
 		const float AheadOfThis = Track.WrappedDelta(Distance, Other.TrackDistance);
-		if (FMath::Abs(AheadOfThis) < AlongsideLength && FMath::Abs(Sideways) < AlongsideWidth)
+		if (FMath::Abs(AheadOfThis) < (bKeepAway ? Params.MalwareAvoidLength : AlongsideLength)
+			&& FMath::Abs(Sideways) < (bKeepAway ? Params.MalwareAvoidWidth : AlongsideWidth))
 		{
+			const float Clearance = bKeepAway ? Params.MalwareClearance : AlongsideClearance;
 			bAlongsideNotBehind = bAlongsideNotBehind || AheadOfThis >= 0.f;
 			if (Sideways >= 0.f)
 			{
-				RightLimit = FMath::Min(RightLimit, Other.LateralOffset - AlongsideClearance);
+				RightLimit = FMath::Min(RightLimit, Other.LateralOffset - Clearance);
 			}
 			else
 			{
-				LeftLimit = FMath::Max(LeftLimit, Other.LateralOffset + AlongsideClearance);
+				LeftLimit = FMath::Max(LeftLimit, Other.LateralOffset + Clearance);
 			}
 		}
 	}
@@ -945,6 +1033,16 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		{
 			// A pass forced after queueing: what is in the meter is enough.
 			StartReason = Input.BoostCharge >= BoostStopCharge ? ERaceAIBoostReason::Pass : ERaceAIBoostReason::None;
+		}
+		else if (ChaseCar && ChaseAhead > 0.f)
+		{
+			// Malware race: catch the car to pass the Malware to, with whatever is in the meter.
+			StartReason = Input.BoostCharge >= MalwareBoostMinCharge ? ERaceAIBoostReason::Pass : ERaceAIBoostReason::None;
+		}
+		else if (bFleeMalware)
+		{
+			// Malware race: away from the carrier behind.
+			StartReason = Input.BoostCharge >= MalwareBoostMinCharge ? ERaceAIBoostReason::Defend : ERaceAIBoostReason::None;
 		}
 		else if (Speed + BoostHazardMargin + Params.BoostStartHeadroom <= HazardSpeed)
 		{

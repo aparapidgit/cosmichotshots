@@ -148,7 +148,15 @@ void FVehicleImpactSim::Apply(
 		Info.ClosingSpeed = ClosingSpeed;
 		Info.SimTime = static_cast<float>(SimTime);
 
-		if (Contact->bOtherIsVehicle)
+		// A shielded car is not hurt by walls or cars, and they do not end the shield (only what is aimed at
+		// the car does: meteors, zones, rivals' items).
+		const bool bShielded = SimState.IsShielded();
+		if (bShielded && !Contact->bOtherIsVehicle)
+		{
+			// The solver has kept the car out of the wall; no bounce, no loss of speed, control or boost.
+			Info.Reaction = EImpactReaction::Shielded;
+		}
+		else if (Contact->bOtherIsVehicle)
 		{
 			// Knock-back this car receives: the attacker's RamPower pushes it up, this car's Stability
 			// pulls it down, and the reduced mass makes the heavier car move less.
@@ -163,7 +171,15 @@ void FVehicleImpactSim::Apply(
 			Body.SetV(Body.V() + Normal * SpeedChange);
 
 			Info.SpeedChange = SpeedChange;
-			ApplyReaction(Body, Params, Info, /*bAllowSpinOut=*/true, SimState);
+			if (bShielded)
+			{
+				// Pushed like any car (less, with the shield's Ram bonus), but never unsettled.
+				Info.Reaction = EImpactReaction::Shielded;
+			}
+			else
+			{
+				ApplyReaction(Body, Params, Info, /*bAllowSpinOut=*/true, SimState);
+			}
 		}
 		else
 		{

@@ -9,8 +9,9 @@
 //    after that (a double press never spends two segments in a row).
 //  - computer drivers use a simple rule for now: fire a little after it becomes possible.
 // A car whose character has no ability keeps the old placeholder behaviour (the physics spends the
-// segment). It also applies what other cars' abilities do to this car: a pull for a while (Glick)
-// or a move to another place on the track (Wilqis' swap; Spark moves himself the same way).
+// segment). It also applies what other cars' abilities and items do to this car: a pull for a
+// while (Glick), a move to another place on the track (Wilqis' swap; Spark moves himself the same
+// way), a change of its Energy Core or a loss of control (items).
 
 #pragma once
 
@@ -107,6 +108,9 @@ private:
 	/** Test helper (ch.Test.UseAbilityEvery): race time of the next automatic press. */
 	double NextTestPress = 0.0;
 	TArray<FAbilityRemoteEffect> QueuedEffects;
+	/** A shield was running after the last step (its end is noticed, logged and its Ram bonus removed). */
+	bool bShieldWasOn = false;
+	int32 SeenShieldAbsorbs = 0;
 	TArray<FActivePull> Pulls;
 
 	mutable FCriticalSection HudLock;

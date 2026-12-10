@@ -37,6 +37,16 @@ struct FRaceTrackerParams
 
 	/** Distance of each checkpoint in the lap, ascending; [0] = 0 = start/finish line. */
 	TArray<float> CheckpointDistances;
+
+	// Malware race (see ERaceType::Malware and URaceTuningData "Malware").
+	bool bMalware = false;
+	float MalwareGiveTime = 10.f;
+	float MalwareMaxRankShare = 0.75f;
+	float MalwarePassCooldown = 1.f;
+	/** Decides which car gets it. */
+	int32 MalwareSeed = 0;
+	/** Test helper: this driver gets it instead of a random one; INDEX_NONE = random. */
+	int32 MalwareForcedRacer = INDEX_NONE;
 };
 
 struct FRacerSimState
@@ -67,6 +77,8 @@ struct FRacerSimState
 	bool bFinished = false;
 	double FinishTime = 0.0;
 	int32 FinishPlace = 0;
+	/** Malware race: carried the Malware over the line, or still carried it when the race ended. Ranked last. */
+	bool bMalwareLoss = false;
 
 	int32 Rank = 0;
 	FRaceGap GapToCarAhead;
@@ -101,7 +113,11 @@ enum class ERaceEventType : uint8
 	LapCompleted,
 	RacerFinished,
 	Overtake,
-	RaceFinished
+	RaceFinished,
+	/** Malware race: Racer got the Malware from the race. */
+	MalwareGiven,
+	/** Malware race: Racer got the Malware from Other by touching it. */
+	MalwarePassed
 };
 
 struct FRaceEvent
@@ -135,6 +151,11 @@ struct FRaceTrackerState
 	/** Race time when the first human finished (the first driver, in a race without humans); negative = nobody yet. */
 	double FirstFinishTime = -1.0;
 	FRaceGap LeaderToSecondGap;
+
+	/** Malware race: the driver carrying the Malware, INDEX_NONE before it is handed out. */
+	int32 MalwareCarrier = INDEX_NONE;
+	/** Race time when the Malware last changed cars. */
+	double MalwarePassTime = -1.0e9;
 };
 
 struct COSMICHOTSHOTSGAME_API FRaceTrackerSim
@@ -145,9 +166,12 @@ struct COSMICHOTSHOTSGAME_API FRaceTrackerSim
 	/**
 	 * One fixed step. Locations[i] is driver i's position at the start of the step,
 	 * unset when it has no body. Appends what happened to OutEvents.
+	 * ContactPairs: the pairs of drivers (lower id in X) whose cars touched in the previous step, in ascending
+	 * order; only a Malware race reads them.
 	 */
 	static void Step(FRaceTrackerState& State, const FTrackSplineTable& Track, const FRaceTrackerParams& Params,
-		TConstArrayView<TOptional<FVector>> Locations, double StepSeconds, TArray<FRaceEvent>& OutEvents);
+		TConstArrayView<TOptional<FVector>> Locations, double StepSeconds, TArray<FRaceEvent>& OutEvents,
+		TConstArrayView<FIntPoint> ContactPairs = TConstArrayView<FIntPoint>());
 
 	/** Gap from Ahead to Behind along the track (distance and time). */
 	static FRaceGap ComputeGap(const FRaceTrackerState& State, const FRaceTrackerParams& Params, float LapLength, int32 Ahead, int32 Behind);

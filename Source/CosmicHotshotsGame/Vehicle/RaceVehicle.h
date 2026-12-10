@@ -47,6 +47,27 @@ public:
 
 	/** Shows or hides the car's mesh (a ghost just put back on the track blinks). Display only. */
 	void SetVisualShown(bool bShown);
+
+	/** Shows or hides the Shield item's circling plates and keeps them turning. Display only. */
+	void SetShieldShown(bool bShown);
+
+	/** Turns the car's mesh around its up axis against the body (the spin of an item hit). Display only. */
+	void SetVisualYaw(float YawDegrees);
+
+	/**
+	 * Aim lines of an item fired straight ahead: where the beam runs and how far to each side it still hits.
+	 * bAim shows them to the car's own player only; bFired shows the beam itself to everybody. Display only.
+	 */
+	void SetAimLines(bool bAim, bool bFired, float Range, float HalfWidth);
+
+	/**
+	 * The red X on the back of a car a projectile is chasing, seen by everybody. GapShare: 1 = the projectile
+	 * was just fired (biggest X), 0 = it is at the car (smallest). Display only.
+	 */
+	void SetChaseMarker(bool bShown, float GapShare);
+
+	/** Malware race: the warning sign (an exclamation mark in a triangle) above the car that carries the Malware. Display only. */
+	void SetMalwareMarker(bool bShown);
 	URaceCameraComponent* GetRaceCamera() const { return RaceCamera; }
 	UVehicleImpactComponent* GetImpact() const { return Impact; }
 	UVehicleStatsComponent* GetStats() const { return Stats; }
@@ -91,6 +112,28 @@ protected:
 	/** Visual: the character's hovercar mesh, or a grey box. No collision. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
 	TObjectPtr<UStaticMeshComponent> VisualMesh;
+
+	/** Placeholder look of the Shield item: three plates circling the car. Hidden while no shield runs. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TObjectPtr<USceneComponent> ShieldPivot;
+
+	/** Placeholder aim lines of an item fired straight ahead: [0] the beam, [1] and [2] the edges of what it still hits. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TArray<TObjectPtr<UStaticMeshComponent>> AimLines;
+
+	/** Placeholder chase marker: two crossed red bars behind the car. Hidden while no projectile chases it. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TObjectPtr<USceneComponent> ChasePivot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ChaseMaterial;
+
+	/** Placeholder Malware marker: a triangle of three bars with an exclamation mark, above the car, turning. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TObjectPtr<USceneComponent> MalwarePivot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MalwareMaterial;
 
 	/** Final values of this vehicle (base tuning x character modifiers). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")

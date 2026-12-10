@@ -43,6 +43,18 @@ namespace CosmicHotshots::RaceCVars
 
 namespace CosmicHotshots::RaceCVars
 {
+	/** 1 = every race is a Malware race, whatever the race setup says. Read when the race starts. */
+	extern TAutoConsoleVariable<int32> Malware;
+	/** Seconds after GO before the Malware is handed out; negative = the race tuning. */
+	extern TAutoConsoleVariable<float> MalwareGiveTime;
+	/** Test helper: the Malware goes to the car in this grid slot instead of a random one; negative = random. */
+	extern TAutoConsoleVariable<int32> MalwareTo;
+	/** Top speed bonus of the car that carries the Malware (0.06 = +6 %); negative = the race tuning. */
+	extern TAutoConsoleVariable<float> MalwareSpeedBonus;
+}
+
+namespace CosmicHotshots::RaceCVars
+{
 	/** 1 = item boxes are in the race, 0 = no boxes (stands in for the race setup option). Read when the race starts. */
 	extern TAutoConsoleVariable<int32> ItemBoxes;
 }

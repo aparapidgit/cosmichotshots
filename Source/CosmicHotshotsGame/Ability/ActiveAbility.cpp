@@ -15,7 +15,7 @@ namespace
 	const FName KilljokeAbilitySource(TEXT("Ability.Killjoke"));
 
 	const int32 LeaderRank = 1;
-	/** Computer drivers: "is the track straight" is sampled this often (cm). */
+	/** "Is the track straight" is sampled this often (cm). */
 	constexpr float AIStraightSampleStep = 500.f;
 
 	FVehicleModifierSpec MakeAbilityModifier(FName Source, EVehicleStat Stat, float Value, float Duration, float FadeOut)
@@ -65,6 +65,22 @@ int32 FAbilityContext::FindNearestRivalAhead(float MaxDistance) const
 		}
 	}
 	return Nearest;
+}
+
+bool FAbilityContext::IsTrackStraight(float FromDistance, float Length, float MaxCurvature) const
+{
+	if (!Track)
+	{
+		return true;
+	}
+	for (float Ahead = 0.f; Ahead <= Length; Ahead += AIStraightSampleStep)
+	{
+		if (FMath::Abs(Track->GetCurvatureAtDistance(FromDistance + Ahead)) > MaxCurvature)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool FAbilityContext::QueueModifierOn(int32 OtherId, const FVehicleModifierSpec& Spec) const
@@ -326,18 +342,7 @@ void UWilqisSwapAbility::Activate(const FAbilityContext& Context)
 bool UActiveAbilityBase::IsTrackStraightFrom(const FAbilityContext& Context, float TrackDistance) const
 {
 	const UActiveAbilityDefinition* Def = GetDefinition();
-	if (!Context.Track || !Def)
-	{
-		return true;
-	}
-	for (float Ahead = 0.f; Ahead <= Def->AIStraightLength; Ahead += AIStraightSampleStep)
-	{
-		if (FMath::Abs(Context.Track->GetCurvatureAtDistance(TrackDistance + Ahead)) > Def->AIStraightCurvature)
-		{
-			return false;
-		}
-	}
-	return true;
+	return !Def || Context.IsTrackStraight(TrackDistance, Def->AIStraightLength, Def->AIStraightCurvature);
 }
 
 bool UFreyaSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const

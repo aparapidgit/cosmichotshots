@@ -108,6 +108,7 @@ private:
 	int32 LapsRow = INDEX_NONE;
 	int32 DifficultyRow = INDEX_NONE;
 	int32 ItemBoxesRow = INDEX_NONE;
+	int32 RaceTypeRow = INDEX_NONE;
 	int32 NextButton = INDEX_NONE;
 };
 
@@ -144,6 +145,22 @@ private:
 	int32 FovRow = INDEX_NONE;
 	int32 ShakeRow = INDEX_NONE;
 	int32 SpeedLinesRow = INDEX_NONE;
+};
+
+/**
+ * Options > Debug (TEMPORARY, for testing; not in shipping builds): switches for what is being tested, each
+ * one a console variable the next race reads when it starts (Malware race, test zones, a forced item,
+ * passives, character stats, AI helpers). They last until the game is closed and are not saved.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API UDebugOptionsWidget : public URaceScreenWidget
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void BuildScreen() override;
+	virtual void HandleButton(int32 ButtonIndex) override;
+	virtual void HandleOptionChanged(int32 ButtonIndex, int32 Value) override;
 };
 
 /**

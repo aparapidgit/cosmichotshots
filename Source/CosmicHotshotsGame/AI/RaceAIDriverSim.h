@@ -90,6 +90,15 @@ struct FRaceAIDriverParams
 	/** Track zones: how far ahead the driver notices one (seconds of travel; 0 = not at all) and how far it leaves its line for one (cm). */
 	float ZoneLookAheadTime = 0.f;
 	float ZoneMaxSidestep = 0.f;
+	/** Malware race (see UAIDifficultyData "Malware"); 0 = the driver does not react to the Malware. */
+	float MalwareChaseRange = 0.f;
+	float MalwareClearance = 0.f;
+	float MalwareAvoidLength = 0.f;
+	float MalwareAvoidWidth = 0.f;
+	float MalwareBrakeRange = 0.f;
+	float MalwareBrakeSpeedDrop = 0.f;
+	float MalwareBrakeMinSpeed = 0.f;
+	float MalwareFleeRange = 0.f;
 	/** Centre line to wall (cm) and half the width of the car's body (cm). */
 	float TrackHalfWidth = 1500.f;
 	float BodyHalfWidth = 100.f;
@@ -184,6 +193,10 @@ struct FRaceAIOtherCar
 	float LateralOffset = 0.f;
 	/** Speed along the track (cm/s). */
 	float Speed = 0.f;
+	/** Malware race: this car carries the Malware. */
+	bool bMalware = false;
+	/** Malware race: the Malware can be passed on to this car (it is still racing). */
+	bool bCanTakeMalware = false;
 };
 
 /** Where an item box sits on the track. */
@@ -217,6 +230,24 @@ struct FRaceAIZoneSpot
 	bool bBoostThrough = false;
 	/** The zone is weaker further from its centre (a pull): a driver that cannot go around it still moves away. */
 	bool bWeakerFurtherOut = false;
+	/** The spot acts on the car's centre, not on its whole body (a mine): the body's width is not added to its reach. */
+	bool bCentreOnly = false;
+};
+
+/**
+ * A wall across the whole track with holes (a Wallmesh), as the driver sees it: where each hole will be
+ * when the car gets there.
+ */
+struct FRaceAIGate
+{
+	struct FHole
+	{
+		/** Centre of the hole sideways from the track line (cm), and how far from it the car's centre may be (cm). */
+		float Centre = 0.f;
+		float HalfRoom = 0.f;
+	};
+	float TrackDistance = 0.f;
+	TArray<FHole, TInlineAllocator<4>> Holes;
 };
 
 /** What the driver sees in one step. */
@@ -230,6 +261,8 @@ struct FRaceAIDriverInput
 	double ElapsedSimTime = 0.0;
 	/** Boost meter 0..1. */
 	float BoostCharge = 0.f;
+	/** Malware race: this driver's car carries the Malware. */
+	bool bCarriesMalware = false;
 	/** The boost was running after the car's previous step. */
 	bool bBoosting = false;
 	/** Slipstream built up behind another car, 0..1, after the car's previous step. */
@@ -246,6 +279,8 @@ struct FRaceAIDriverInput
 	TConstArrayView<FRaceAIBoxSpot> Boxes;
 	/** Track zones that matter to this driver now. */
 	TConstArrayView<FRaceAIZoneSpot> Zones;
+	/** Walls with holes ahead (items left by other cars); the driver aims for the hole it can reach. */
+	TConstArrayView<FRaceAIGate> Gates;
 };
 
 /** A small slip-up that lasts for one stretch of track. */

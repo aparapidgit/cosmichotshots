@@ -102,6 +102,9 @@ namespace CosmicHotshots::VehicleCVars
 	/** Test helper: the player's car starts as a ghost for this many seconds (it passes through other cars). 0 = off. */
 	extern TAutoConsoleVariable<float> StartGhostTime;
 
+	/** Test helper: the player's car starts with a Shield (item) for this many seconds, without its Ram bonus. 0 = off. */
+	extern TAutoConsoleVariable<float> StartShieldTime;
+
 	/** Test helper: from this simulation time (s) the scripted player holds the reset button for HoldResetFor seconds. 0 = off. */
 	extern TAutoConsoleVariable<float> HoldResetAt;
 	extern TAutoConsoleVariable<float> HoldResetFor;

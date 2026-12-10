@@ -8,6 +8,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -33,6 +34,8 @@ namespace
 	// Temporary look. Sizes in Slate units.
 	constexpr float HudMargin = 24.f;
 	constexpr int32 HudStandingFontSize = 16;
+	// Malware race: colour of the line shown to the car that carries the Malware.
+	const FLinearColor HudMalwareColour(1.f, 0.75f, 0.f);
 	constexpr int32 HudPlaceFontSize = 54;
 	constexpr int32 HudLapFontSize = 22;
 	constexpr int32 HudInfoFontSize = 16;
@@ -82,6 +85,16 @@ namespace
 	const FLinearColor HudSegmentBoostColour(1.f, 0.35f, 0.1f, 1.f);
 
 	constexpr float HudPercentScale = 100.f;
+
+	// Chase warning (a projectile is after this player's car): red bands along the screen's edges, this thick
+	// (share of the screen), from this opacity when it was just fired to this one when it arrives, pulsing.
+	// A real vignette needs a material: final art.
+	constexpr float HudChaseEdgeShare = 0.07f;
+	constexpr float HudChaseOpacityFar = 0.25f;
+	constexpr float HudChaseOpacityNear = 0.7f;
+	constexpr float HudChasePulseRate = 12.f;
+	constexpr float HudChasePulseShare = 0.3f;
+	const FLinearColor HudChaseColour(1.f, 0.f, 0.f, 1.f);
 
 	/** 1 -> "1st", 2 -> "2nd", 11 -> "11th". */
 	FText MakePlaceText(int32 Place)
@@ -176,6 +189,8 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 		StatusBox->AddChildToVerticalBox(AbilityText)->SetHorizontalAlignment(HAlign_Right);
 		ResetText = MakeText(HudInfoFontSize);
 		StatusBox->AddChildToVerticalBox(ResetText)->SetHorizontalAlignment(HAlign_Right);
+		MalwareText = MakeText(HudInfoFontSize);
+		StatusBox->AddChildToVerticalBox(MalwareText)->SetHorizontalAlignment(HAlign_Right);
 		StatusSlot = Root->AddChildToCanvas(StatusBox);
 		StatusSlot->SetAnchors(FAnchors(1.f, 1.f));
 		StatusSlot->SetAlignment(FVector2D(1.0, 1.0));
@@ -183,6 +198,21 @@ TSharedRef<SWidget> URaceHudWidget::RebuildWidget()
 		StatusSlot->SetAutoSize(true);
 		RegisterElement(EHudElement::ActiveEffects, EffectsText);
 		RegisterElement(EHudElement::PassiveIndicator, PassiveText);
+
+		// --- chase warning: four red bands along the edges. Not a HUD element: the show/hide button and Options
+		// never hide it (it is feedback of the game, like the speed lines).
+		const FAnchors EdgeAnchors[] = {
+			FAnchors(0.f, 0.f, 1.f, HudChaseEdgeShare), FAnchors(0.f, 1.f - HudChaseEdgeShare, 1.f, 1.f),
+			FAnchors(0.f, HudChaseEdgeShare, HudChaseEdgeShare, 1.f - HudChaseEdgeShare), FAnchors(1.f - HudChaseEdgeShare, HudChaseEdgeShare, 1.f, 1.f - HudChaseEdgeShare) };
+		for (const FAnchors& Anchors : EdgeAnchors)
+		{
+			UImage* Edge = WidgetTree->ConstructWidget<UImage>();
+			Edge->SetVisibility(ESlateVisibility::Collapsed);
+			UCanvasPanelSlot* EdgeSlot = Root->AddChildToCanvas(Edge);
+			EdgeSlot->SetAnchors(Anchors);
+			EdgeSlot->SetOffsets(FMargin(0.f));
+			ChaseEdges.Add(Edge);
+		}
 
 		// Display only: never in the way of the game or of a menu.
 		SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -211,7 +241,7 @@ void URaceHudWidget::ApplyLayout(bool bCompact)
 	SetFontSize(PlaceText, bCompact ? HudCompactPlaceFontSize : HudPlaceFontSize);
 	SetFontSize(LapText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
 	SetFontSize(ItemSlotText, bCompact ? HudCompactLapFontSize : HudLapFontSize);
-	for (UTextBlock* Info : { EffectsText.Get(), PassiveText.Get(), AbilityText.Get(), ResetText.Get() })
+	for (UTextBlock* Info : { EffectsText.Get(), PassiveText.Get(), AbilityText.Get(), ResetText.Get(), MalwareText.Get() })
 	{
 		SetFontSize(Info, bCompact ? HudCompactInfoFontSize : HudInfoFontSize);
 	}
@@ -275,8 +305,38 @@ void URaceHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateItemSlot(*RaceState, *OwnVehicle);
 	UpdatePassiveAndEffects(*OwnVehicle);
 	HudTime += InDeltaTime;
+	UpdateChaseWarning(*RaceState, *OwnVehicle);
+	UpdateMalware(*RaceState, *OwnVehicle);
 	UpdateAbility(*OwnVehicle);
 	UpdateReset(*OwnVehicle, InDeltaTime);
+}
+
+void URaceHudWidget::UpdateChaseWarning(const ARaceGameState& RaceState, const ARaceVehicle& OwnVehicle)
+{
+	float GapShare = 1.f;
+	const bool bChased = RaceState.GetItemSystem() && RaceState.GetItemSystem()->GetChase(&OwnVehicle, GapShare);
+	const float Pulse = 1.f - HudChasePulseShare * (0.5f + 0.5f * FMath::Sin(HudTime * HudChasePulseRate));
+	FLinearColor Colour = HudChaseColour;
+	Colour.A = FMath::Lerp(HudChaseOpacityNear, HudChaseOpacityFar, GapShare) * Pulse;
+	for (UImage* Edge : ChaseEdges)
+	{
+		if (Edge)
+		{
+			Edge->SetVisibility(bChased ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			Edge->SetColorAndOpacity(Colour);
+		}
+	}
+}
+
+void URaceHudWidget::UpdateMalware(const ARaceGameState& RaceState, const ARaceVehicle& OwnVehicle)
+{
+	// Like the reset line next to it, this has no Options toggle of its own; the marker above the car is what everybody sees.
+	const FRacerStanding* Standing = RaceState.FindStanding(&OwnVehicle);
+	const bool bCarrier = Standing && Standing->bMalware && !Standing->bFinished;
+	MalwareText->SetText(bCarrier ? LOCTEXT("MalwareCarrier", "[!] MALWARE: touch a rival to pass it on") : FText::GetEmpty());
+	FLinearColor Colour = HudMalwareColour;
+	Colour.A = 1.f - HudChasePulseShare * (0.5f + 0.5f * FMath::Sin(HudTime * HudChasePulseRate));
+	MalwareText->SetColorAndOpacity(FSlateColor(Colour));
 }
 
 void URaceHudWidget::UpdateReset(const ARaceVehicle& OwnVehicle, float DeltaSeconds)
@@ -385,7 +445,8 @@ void URaceHudWidget::UpdateStandings(const ARaceGameState& RaceState, const ARac
 		// generic "holds an item" mark; a finished driver is ticked off.
 		const int32 PlayerNumber = CosmicHotshots::RaceUI::GetLocalPlayerNumber(Standing.Vehicle);
 		const FString PlayerMark = PlayerNumber > 0 ? FString::Printf(TEXT("  P%d"), PlayerNumber) : FString();
-		Line->SetText(FText::FromString(FString::Printf(TEXT("%s%d  %s%s%s%s"), bOwn ? TEXT("> ") : TEXT("   "), Standing.Rank, *Name, *PlayerMark,
+		Line->SetText(FText::FromString(FString::Printf(TEXT("%s%d  %s%s%s%s%s"), bOwn ? TEXT("> ") : TEXT("   "), Standing.Rank, *Name, *PlayerMark,
+			Standing.bMalware || Standing.bMalwareLoss ? TEXT("  [!]") : TEXT(""),
 			bHoldsItem ? TEXT("  [item]") : TEXT(""), Standing.bFinished ? TEXT("  (finished)") : TEXT(""))));
 		// While the character's ability runs or its passive is giving the car something, the name glows in
 		// the character's colour: bright pulsing text with an outline of that colour.
@@ -456,7 +517,7 @@ void URaceHudWidget::UpdateEnergyCore(const ARaceVehicle& OwnVehicle)
 		// How full this segment is: the meter fills segment by segment from the left.
 		const float Fill = FMath::Clamp(Charge * NumSegments - Index, 0.f, 1.f);
 		EnergyCoreSegments[Index]->SetPercent(Fill);
-		EnergyCoreSegments[Index]->SetFillColorAndOpacity(DriftBoost.IsBoosting() ? HudSegmentBoostColour
+		EnergyCoreSegments[Index]->SetFillColorAndOpacity(DriftBoost.bBoosting ? HudSegmentBoostColour
 			: Fill >= 1.f - UE_KINDA_SMALL_NUMBER ? HudSegmentFullColour : HudSegmentPartColour);
 	}
 }
@@ -468,7 +529,8 @@ void URaceHudWidget::UpdateItemSlot(const ARaceGameState& RaceState, const ARace
 	{
 	case EItemSlotState::Ready:
 		ItemSlotText->SetText(FText::Format(LOCTEXT("ItemReady", "ITEM  [ {0} ]"), HeldSlot.Item ? HeldSlot.Item->DisplayName : LOCTEXT("ItemUnknown", "?")));
-		ItemSlotText->SetColorAndOpacity(FSlateColor(HudOwnColour));
+		// Dimmed while the item cannot be used right now (a press keeps it in the slot).
+		ItemSlotText->SetColorAndOpacity(FSlateColor(HeldSlot.bUsable ? HudOwnColour : HudDimColour));
 		break;
 
 	case EItemSlotState::Rolling:

@@ -68,6 +68,20 @@ public:
 		return bTouching;
 	}
 
+	/** The vehicle pairs that touched in the last solve; the list is emptied. */
+	void TakeVehiclePairs(TArray<TPair<ARaceVehicle*, ARaceVehicle*>>& OutPairs)
+	{
+		FScopeLock Lock(&Mutex);
+		for (const TPair<TWeakObjectPtr<ARaceVehicle>, TWeakObjectPtr<ARaceVehicle>>& Pair : VehiclePairs)
+		{
+			if (Pair.Key.IsValid() && Pair.Value.IsValid())
+			{
+				OutPairs.Emplace(Pair.Key.Get(), Pair.Value.Get());
+			}
+		}
+		VehiclePairs.Reset();
+	}
+
 	ARaceVehicle* Find(const Chaos::FGeometryParticleHandle* Particle) const
 	{
 		FScopeLock Lock(&Mutex);
@@ -120,6 +134,8 @@ private:
 	{
 		FScopeLock Lock(&Mutex);
 
+		// Only the newest solve counts here as well.
+		VehiclePairs.Reset();
 		for (TPair<const Chaos::FGeometryParticleHandle*, FVehicleEntry>& Entry : Vehicles)
 		{
 			// Only the newest step counts: contacts nobody took are stale.
@@ -147,6 +163,11 @@ private:
 					continue;
 				}
 				const int32 PointIndex = Pair.GetDeepestContactIndex();
+				if (const FVehicleEntry* TouchedVehicle = Vehicles.Find(Other))
+				{
+					// Seen from each side; whoever reads the list sorts it and drops the double.
+					VehiclePairs.Emplace(Entry.Value.Vehicle, TouchedVehicle->Vehicle);
+				}
 
 				// The engine's normal points away from the SECOND body; flip it so it points from the other body to us.
 				FVector Normal = FVector(Pair.GetWorldNormal(PointIndex));
@@ -184,6 +205,8 @@ private:
 	mutable FCriticalSection Mutex;
 	TMap<const Chaos::FGeometryParticleHandle*, FVehicleEntry> Vehicles;
 	TMap<const Chaos::FGeometryParticleHandle*, TArray<FVehicleRawContact>> Contacts;
+	/** Vehicle pairs with a real contact (not a ghost's) in the newest solve. */
+	TArray<TPair<TWeakObjectPtr<ARaceVehicle>, TWeakObjectPtr<ARaceVehicle>>> VehiclePairs;
 };
 
 bool UVehicleContactSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -254,6 +277,15 @@ void UVehicleContactSubsystem::TakeContacts(const Chaos::FGeometryParticleHandle
 	if (Callback && Particle)
 	{
 		Callback->Take(Particle, OutContacts);
+	}
+}
+
+void UVehicleContactSubsystem::TakeVehiclePairs(TArray<TPair<ARaceVehicle*, ARaceVehicle*>>& OutPairs)
+{
+	OutPairs.Reset();
+	if (Callback)
+	{
+		Callback->TakeVehiclePairs(OutPairs);
 	}
 }
 

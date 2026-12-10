@@ -125,6 +125,10 @@ private:
 	/** Per zone of the table: how much its arrows point along the driving direction (-1..1). Used by Arrows Pads. */
 	TArray<float> ZoneArrowAlong;
 	TArray<FRaceAIZoneSpot> ZoneSpots;
+
+	/** Adds what items left on the track to what the driver sees: mines as spots to drive around (ZoneSpots), Wallmesh walls as GateSpots. */
+	void UpdateTrapSpots(float SimTime, float Speed);
+	TArray<FRaceAIGate> GateSpots;
 	/** The car's steering-by-speed curve, sampled once (the physics step must not touch the asset's curve). */
 	TArray<float> SteeringBySpeedSamples;
 

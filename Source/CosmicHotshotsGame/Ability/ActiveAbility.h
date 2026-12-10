@@ -31,10 +31,37 @@ struct FRaceStepRacer;
 struct FRaceStepView;
 struct FVehicleModifierSpec;
 
-/** Something an ability does to a car that is applied by THAT car, in its next physics step. */
+/** Something an ability or an item does to a car that is applied by THAT car, in its next physics step. */
 struct FAbilityRemoteEffect
 {
 	float QueuedAtSimTime = 0.f;
+	/** Change of the car's Energy Core, in segments (positive gives, negative takes), applied once. The meter stays between empty and full. */
+	float BoostSegmentsDelta = 0.f;
+	/** Seconds of lost control (reduced grip and steering), applied once. A longer loss already running is kept. */
+	float ControlLossTime = 0.f;
+	/**
+	 * With ControlLossTime: the car spins around its own axis this many turns while control is lost
+	 * (positive = to the right; 0 = no spin), keeps this share of its speed and is pushed sideways at this
+	 * speed (cm/s, positive = to the right of the track).
+	 */
+	float SpinTurns = 0.f;
+	float SpeedKeep = 1.f;
+	float SlideSpeed = 0.f;
+	/** With a spin: share of its thrust the car has while it spins. */
+	float SpinThrustShare = 1.f;
+	/**
+	 * A slow-down: multipliers on top speed and on acceleration for SlowTime seconds, fading out over SlowFadeOut.
+	 * A running shield takes it instead, like a hit.
+	 */
+	float SlowTime = 0.f;
+	float SlowMaxSpeed = 1.f;
+	float SlowAcceleration = 1.f;
+	float SlowFadeOut = 0.f;
+	/** Seconds of Jet Boost to start (see FDriftBoostState::JetBoostTimeRemaining). A longer one already running is kept. */
+	float JetBoostTime = 0.f;
+	/** Longest time (s) of a Shield to start (see FHoverSimState::ShieldTimeRemaining), and its multiplier on RamPower and Stability while it lasts. */
+	float ShieldTime = 0.f;
+	float ShieldRamMultiplier = 1.f;
 	/** Move the car to this place on the track (distance along the line, sideways offset), aligned with the track, speed kept. */
 	bool bRelocate = false;
 	float TrackDistance = 0.f;
@@ -67,10 +94,13 @@ struct FAbilityContext
 	/** Nearest rival ahead along the track within MaxDistance (cm), or INDEX_NONE. */
 	int32 FindNearestRivalAhead(float MaxDistance) const;
 
+	/** Does the track turn no more than MaxCurvature (radians per cm) over Length (cm) from this distance along it? */
+	bool IsTrackStraight(float FromDistance, float Length, float MaxCurvature) const;
+
 	/** Puts a modifier on another driver's car; it starts in that car's next step. */
 	bool QueueModifierOn(int32 OtherId, const FVehicleModifierSpec& Spec) const;
 
-	/** A pull, push or move for a car (this one included); that car applies it in its next step. */
+	/** A pull, push, move, meter change or loss of control for a car (this one included); that car applies it in its next step. */
 	bool QueueEffectOn(int32 OtherId, FAbilityRemoteEffect Effect) const;
 };
 

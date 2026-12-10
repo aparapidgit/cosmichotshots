@@ -316,7 +316,21 @@ void FHoverSim::Step(
 	// ---------------------------------------------------------- Boost state
 	// Boost runs while the button is held and drains the meter continuously.
 	double BoostKickAcceleration = 0.0;
-	if (!DriftBoost.bBoosting)
+	const bool bJetBoosting = DriftBoost.IsJetBoosting();
+	if (bJetBoosting)
+	{
+		// Jet Boost (item): the same push as the boost, for its own time and without touching the meter.
+		// The boost from the meter does not run on top of it; it needs a new press afterwards.
+		DriftBoost.bBoosting = false;
+		if (DriftBoost.bJetBoostKickPending)
+		{
+			DriftBoost.bJetBoostKickPending = false;
+			++DriftBoost.JetBoostCount;
+			BoostKickAcceleration = DeltaTime > UE_SMALL_NUMBER ? Params.BoostImpulse / DeltaTime : 0.0;
+		}
+		DriftBoost.JetBoostTimeRemaining = FMath::Max(DriftBoost.JetBoostTimeRemaining - DeltaTime, 0.f);
+	}
+	else if (!DriftBoost.bBoosting)
 	{
 		// Starting costs a little and needs a minimum charge, so tapping the button cannot farm the kick.
 		// Only a new press starts a boost: a button kept held after the meter ran dry (or pressed while
@@ -358,8 +372,8 @@ void FHoverSim::Step(
 		DriftBoost.bBoosting = false;
 	}
 
-	const bool bBoosting = DriftBoost.bBoosting;
-	if (bBoosting && !Params.bInfiniteBoost)
+	const bool bBoosting = DriftBoost.bBoosting || bJetBoosting;
+	if (DriftBoost.bBoosting && !Params.bInfiniteBoost)
 	{
 		DriftBoost.BoostCharge = FMath::Max(DriftBoost.BoostCharge - Params.BoostDrainRate * DeltaTime, 0.f);
 	}
@@ -368,7 +382,9 @@ void FHoverSim::Step(
 	const double MaxSpeed = bBoosting ? FMath::Max(Params.BoostMaxSpeed, Params.MaxSpeed) : Params.MaxSpeed;
 	const double Acceleration = bBoosting ? Params.Acceleration * Params.BoostAccelMultiplier : Params.Acceleration;
 
-	const double Throttle = bBoosting ? 1.0 : FMath::Clamp(Input.Throttle, 0.f, 1.f);
+	// A car spinning from an item hit has little thrust: it wins its speed back only once it has straightened.
+	const double ThrustShare = OutState.SpinTimeRemaining > 0.f ? OutState.SpinThrustShare : 1.0;
+	const double Throttle = (bBoosting ? 1.0 : FMath::Clamp(Input.Throttle, 0.f, 1.f)) * ThrustShare;
 	const double Brake = FMath::Clamp(Input.Brake, 0.f, 1.f);
 
 	double DriveAcceleration = 0.0;

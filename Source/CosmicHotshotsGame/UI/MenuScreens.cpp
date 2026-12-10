@@ -40,6 +40,44 @@ namespace
 	constexpr int32 OptionsHudButton = 1;
 	constexpr int32 OptionsControlsButton = 2;
 	constexpr int32 OptionsGraphicsButton = 3;
+	// Only in builds that have the test helpers (not shipping).
+	constexpr int32 OptionsDebugButton = 4;
+
+	// Options > Debug: one row = one console variable and the values the row steps through.
+	struct FDebugOptionValue
+	{
+		const TCHAR* Label;
+		/** What the console variable is set to. */
+		const TCHAR* Value;
+	};
+	struct FDebugOptionRow
+	{
+		const TCHAR* Label;
+		const TCHAR* CVar;
+		TArray<FDebugOptionValue> Values;
+	};
+	// One zone of every type along the lap (type @ metres along the track : metres to the right), for ch.Test.SpawnZones.
+	const TCHAR* DebugTestZones = TEXT("TurboHub@300:0/EnergyDock@550:-4/DustVortex@800:3/ArrowsPad@1050:0/Magnetonium@1300:6/SpectralTower@1550:0/GravityAbyss@1800:-4/WarpGate@2050:0/MeteorCluster@2300:0");
+	const TArray<FDebugOptionRow>& GetDebugOptionRows()
+	{
+		static const TArray<FDebugOptionValue> OffOn = { { TEXT("Off"), TEXT("0") }, { TEXT("On"), TEXT("1") } };
+		static const TArray<FDebugOptionRow> Rows = {
+			{ TEXT("Malware in every race"), TEXT("ch.Race.Malware"), OffOn },
+			{ TEXT("AI reacts to the Malware"), TEXT("ch.AI.MalwareAwareness"), OffOn },
+			{ TEXT("Test zones on the track"), TEXT("ch.Test.SpawnZones"), { { TEXT("Off"), TEXT("") }, { TEXT("On"), DebugTestZones } } },
+			{ TEXT("Zone outlines"), TEXT("ch.Debug.Zones"), OffOn },
+			{ TEXT("Item from every box"), TEXT("ch.Item.Force"), {
+				{ TEXT("Loot table"), TEXT("") }, { TEXT("Jet Boost"), TEXT("JetBoost") }, { TEXT("Energy Core"), TEXT("EnergyCell") },
+				{ TEXT("Shield"), TEXT("Shield") }, { TEXT("Laser Pulse"), TEXT("LaserPulse") }, { TEXT("Mine"), TEXT("Mine") },
+				{ TEXT("Wallmesh"), TEXT("Wallmesh") }, { TEXT("Buzznuka"), TEXT("Buzznuka") },
+				{ TEXT("Dark Stratus"), TEXT("DarkStratus") }, { TEXT("Timeless Speed"), TEXT("TimelessSpeed") } } },
+			{ TEXT("AI sees mines and Wallmesh"), TEXT("ch.AI.TrapAwareness"), OffOn },
+			{ TEXT("Passives"), TEXT("ch.Passives.Enabled"), OffOn },
+			{ TEXT("Character stats"), TEXT("ch.Stats.Enabled"), OffOn },
+			{ TEXT("AI rubber banding"), TEXT("ch.AI.RubberBanding"), OffOn },
+		};
+		return Rows;
+	}
 
 	// Options > Graphics. Frame rate limits offered (0 = no limit) and the step of the resolution row (percent).
 	constexpr int32 GraphicsFrameLimits[] = { 0, 30, 60, 90, 120, 144 };
@@ -300,8 +338,12 @@ void URaceSetupWidget::BuildScreen()
 	// Value 0 = off, 1 = on.
 	ItemBoxesRow = AddOptionRow(LOCTEXT("SetupItemBoxes", "Item boxes"), { LOCTEXT("SetupOff", "Off"), LOCTEXT("SetupOn", "On") }, Setup.bItemBoxes ? 1 : 0);
 
+	// Value = ERaceType.
+	RaceTypeRow = AddOptionRow(LOCTEXT("SetupRaceType", "Race type"), { LOCTEXT("SetupTypeStandard", "Standard"), LOCTEXT("SetupTypeMalware", "Malware") },
+		static_cast<int32>(Setup.RaceType));
+
 	AddButton(LOCTEXT("SetupNext", "Next"));
-	NextButton = ItemBoxesRow + 1;
+	NextButton = RaceTypeRow + 1;
 	HintLine = AddLine(FText::GetEmpty(), JoinWaitingColour);
 	InitialFocusButton = RivalsRow;
 	RefreshPlayers();
@@ -438,6 +480,7 @@ void URaceSetupWidget::HandleButton(int32 ButtonIndex)
 	Setup.NumLaps = GetOptionValue(LapsRow);
 	Setup.AIDifficulty = GetOptionValue(DifficultyRow);
 	Setup.bItemBoxes = GetOptionValue(ItemBoxesRow) != 0;
+	Setup.RaceType = GetOptionValue(RaceTypeRow) == static_cast<int32>(ERaceType::Malware) ? ERaceType::Malware : ERaceType::Standard;
 
 	UCharacterSelectWidget* CharacterSelect = CreateScreen<UCharacterSelectWidget>();
 	CharacterSelect->SetPartOfRaceSetup(true);
@@ -454,6 +497,9 @@ void UOptionsWidget::BuildScreen()
 	AddButton(LOCTEXT("OptionsHud", "HUD"));
 	AddButton(LOCTEXT("OptionsControls", "Controls"));
 	AddButton(LOCTEXT("OptionsGraphics", "Graphics"));
+#if !UE_BUILD_SHIPPING
+	AddButton(LOCTEXT("OptionsDebug", "Debug (temporary)"));
+#endif
 	AddButton(LOCTEXT("OptionsBack", "Back"));
 }
 
@@ -475,10 +521,65 @@ void UOptionsWidget::HandleButton(int32 ButtonIndex)
 	{
 		OpenChildScreen(CreateScreen<UGraphicsOptionsWidget>());
 	}
+#if !UE_BUILD_SHIPPING
+	else if (ButtonIndex == OptionsDebugButton)
+	{
+		OpenChildScreen(CreateScreen<UDebugOptionsWidget>());
+	}
+#endif
 	else
 	{
 		GoBack();
 	}
+}
+
+// --- UDebugOptionsWidget
+
+void UDebugOptionsWidget::BuildScreen()
+{
+	AddTitle(LOCTEXT("DebugTitle", "DEBUG (TEMPORARY)"));
+
+	// One row per entry of the table: the row's button index is the entry's index. The value shown is the one
+	// the console variable has now (the first value when it has something else).
+	for (const FDebugOptionRow& Row : GetDebugOptionRows())
+	{
+		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Row.CVar);
+		const FString Current = Variable ? Variable->GetString() : FString();
+		TArray<FText> Texts;
+		int32 Selected = 0;
+		for (int32 Index = 0; Index < Row.Values.Num(); ++Index)
+		{
+			Texts.Add(FText::FromString(Row.Values[Index].Label));
+			if (Current == Row.Values[Index].Value)
+			{
+				Selected = Index;
+			}
+		}
+		AddOptionRow(FText::FromString(Row.Label), Texts, Selected);
+	}
+
+	AddLine(LOCTEXT("DebugHint", "For testing. Each switch counts from the next race on and lasts until the game is closed."), FLinearColor(0.7f, 0.7f, 0.7f, 1.f));
+	AddButton(LOCTEXT("DebugBack", "Back"));
+}
+
+void UDebugOptionsWidget::HandleOptionChanged(int32 ButtonIndex, int32 Value)
+{
+	const TArray<FDebugOptionRow>& Rows = GetDebugOptionRows();
+	if (!Rows.IsValidIndex(ButtonIndex) || !Rows[ButtonIndex].Values.IsValidIndex(Value))
+	{
+		return;
+	}
+	if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Rows[ButtonIndex].CVar))
+	{
+		Variable->Set(Rows[ButtonIndex].Values[Value].Value, ECVF_SetByConsole);
+		UE_LOG(LogCosmicRace, Log, TEXT("DEBUG_OPTION %s = \"%s\""), Rows[ButtonIndex].CVar, Rows[ButtonIndex].Values[Value].Value);
+	}
+}
+
+void UDebugOptionsWidget::HandleButton(int32 ButtonIndex)
+{
+	// The only plain button is Back.
+	GoBack();
 }
 
 // --- UCameraOptionsWidget

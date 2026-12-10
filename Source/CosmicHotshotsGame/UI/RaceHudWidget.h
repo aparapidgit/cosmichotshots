@@ -16,6 +16,7 @@
 
 class UCanvasPanel;
 class UHorizontalBox;
+class UImage;
 class UProgressBar;
 class UTextBlock;
 class UVerticalBox;
@@ -43,6 +44,9 @@ private:
 	void UpdatePassiveAndEffects(const ARaceVehicle& OwnVehicle);
 	void UpdateAbility(const ARaceVehicle& OwnVehicle);
 	void UpdateReset(const ARaceVehicle& OwnVehicle, float DeltaSeconds);
+	/** Red bands along the screen's edges while a projectile chases this player's car. */
+	void UpdateChaseWarning(const class ARaceGameState& RaceState, const ARaceVehicle& OwnVehicle);
+	void UpdateMalware(const class ARaceGameState& RaceState, const ARaceVehicle& OwnVehicle);
 
 	/** Small viewports (split-screen): smaller text, a narrower Energy Core meter, and the status lines above it. */
 	void ApplyLayout(bool bCompact);
@@ -96,6 +100,13 @@ private:
 	/** Reset: how far the held reset button has got, and "back on track" for a moment after the car was put back. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ResetText;
+
+	/** Malware race: the line telling the player that their car carries the Malware. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MalwareText;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> ChaseEdges;
 	int32 SeenRespawnCount = 0;
 	float ResetMessageRemaining = 0.f;
 

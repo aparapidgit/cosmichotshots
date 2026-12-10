@@ -19,6 +19,18 @@ enum class ERacePhase : uint8
 	Finished
 };
 
+/** What kind of race is driven. */
+UENUM(BlueprintType)
+enum class ERaceType : uint8
+{
+	Standard,
+	/**
+	 * One car carries the Malware. It passes to the car it touches; whoever carries it over the finish line
+	 * (or still carries it when the race ends) is classified last.
+	 */
+	Malware
+};
+
 /** Gap between two cars, measured along the track. */
 USTRUCT(BlueprintType)
 struct FRaceGap
@@ -125,6 +137,14 @@ struct FRacerStanding
 
 	UPROPERTY(BlueprintReadOnly, Category = "Race")
 	bool bHuman = false;
+
+	/** Malware race: this car carries the Malware now. */
+	UPROPERTY(BlueprintReadOnly, Category = "Race")
+	bool bMalware = false;
+
+	/** Malware race: it carried the Malware at the finish and is classified last. */
+	UPROPERTY(BlueprintReadOnly, Category = "Race")
+	bool bMalwareLoss = false;
 };
 
 /** One line of the race results. */
@@ -162,6 +182,10 @@ struct FRaceResultEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "Race")
 	bool bHuman = false;
+
+	/** Malware race: carried the Malware at the finish, so it is last whatever its time. */
+	UPROPERTY(BlueprintReadOnly, Category = "Race")
+	bool bMalwareLoss = false;
 };
 
 /** Everything a results screen or the Adventure unlock logic needs. */

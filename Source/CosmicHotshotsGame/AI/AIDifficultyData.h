@@ -88,6 +88,46 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boost", meta = (ClampMin = "0.0"))
 	float AbilityPatience = 15.f;
 
+	/**
+	 * Malware race: a driver that carries the Malware goes for the nearest car at most this far ahead (cm) and
+	 * drives into it instead of around it. 0 = it drives its race and passes the Malware on only by chance.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareChaseRange = 3000.f;
+
+	/**
+	 * Malware race: the other drivers keep this far (cm) to the side of the car that carries the Malware while it
+	 * is within MalwareAvoidLength (cm) ahead of or behind them and within MalwareAvoidWidth (cm) sideways; with no
+	 * room for that they drop back. 0 = they treat it like any other car.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareClearance = 500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareAvoidLength = 1200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareAvoidWidth = 900.f;
+
+	/**
+	 * Malware race: a driver that carries the Malware and has a car at most this far behind it (cm), nearer than
+	 * any car ahead, slows down to MalwareBrakeSpeedDrop (cm/s) below that car's speed so it runs into it.
+	 * 0 = it never waits for a car behind. The carrier also boosts to catch the car it goes for.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareBrakeRange = 1500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareBrakeSpeedDrop = 500.f;
+
+	/** Malware race: waiting for a car behind, the carrier never slows below this speed (cm/s), so it does not stop on the track. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareBrakeMinSpeed = 2000.f;
+
+	/** Malware race: a driver with the carrier at most this far behind it (cm) boosts away from it. 0 = it does not. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Malware", meta = (ClampMin = "0.0"))
+	float MalwareFleeRange = 2500.f;
+
 	/** Track zones: the driver leaves its line by at most this much (cm) to go around a harmful zone or to reach a helpful one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "0.0"))
 	float ZoneMaxSidestep = 900.f;

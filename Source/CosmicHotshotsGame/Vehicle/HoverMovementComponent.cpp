@@ -9,11 +9,14 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Game/CosmicHotshotsSettings.h"
+#include "Item/ItemDefinition.h"
+#include "Item/ItemSystemComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Vehicle/RaceVehicle.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Race/RaceGameState.h"
 #include "Race/RaceTrackerComponent.h"
+#include "Race/RaceDebug.h"
 #include "Race/RaceTuningData.h"
 #include "Race/TrackSplineActor.h"
 #include "Race/TrackSplineTable.h"
@@ -36,6 +39,9 @@ namespace
 
 	/** A ghost car blinks with this period (s): shown for the first half, hidden for the second. */
 	constexpr double GhostBlinkPeriod = 0.2;
+
+	/** Seconds the beam of an item fired straight ahead stays visible. Display only. */
+	constexpr float AimFiredShowTime = 0.25f;
 
 	/** Test helper ch.Test.StrandPlayerAt: how far past the track edge (cm) the player's car is thrown. */
 	constexpr float PlayerStrandSideDistance = 3000.f;
@@ -343,6 +349,8 @@ void UHoverMovementComponent::BeginPlay()
 	PlayerRecoveryParams.BackDistance = RaceTuning->PlayerRecoveryBackDistance;
 	PlayerRecoveryParams.Speed = RaceTuning->PlayerRecoverySpeedKmh * KmhToCmPerSecond;
 	RespawnGhostTime = RaceTuning->RespawnGhostTime;
+	MalwareCarrierSpeedBonus = RaceTuning->MalwareCarrierSpeedBonus;
+	MalwareCarrierAccelerationBonus = RaceTuning->MalwareCarrierAccelerationBonus;
 
 	// Enabled here, not in the constructor, so the physics step never sees a component that is not active yet.
 	SetAsyncPhysicsTickEnabled(true);
@@ -689,6 +697,7 @@ void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 	}
 
 	StepSlipstream(Race, DeltaTime);
+	StepMalwareBonus(Race);
 }
 
 void UHoverMovementComponent::StepSlipstream(const FRaceStepView& Race, float DeltaTime)
@@ -758,6 +767,35 @@ void UHoverMovementComponent::StepSlipstream(const FRaceStepView& Race, float De
 			*GetNameSafe(GetOwner()), DriftBoost.bInSlipstream ? TEXT("in") : TEXT("out"), Race.RaceTime, DriftBoost.SlipstreamLevel);
 	}
 #endif
+}
+
+void UHoverMovementComponent::StepMalwareBonus(const FRaceStepView& Race)
+{
+	FVehicleModifierStack* Stack = Modifiers ? &Modifiers->GetStack() : nullptr;
+	if (!Stack)
+	{
+		return;
+	}
+	static const FName MalwareSource(TEXT("Malware"));
+	const float SpeedOverride = CosmicHotshots::RaceCVars::MalwareSpeedBonus.GetValueOnAnyThread();
+	const float SpeedBonus = SpeedOverride >= 0.f ? SpeedOverride : MalwareCarrierSpeedBonus;
+	const bool bCarrier = Race.Racers.IsValidIndex(RaceRacerId) && Race.Racers[RaceRacerId].bMalware && !Race.Racers[RaceRacerId].bFinished;
+	if (bCarrier && (SpeedBonus > 0.f || MalwareCarrierAccelerationBonus > 0.f))
+	{
+		FVehicleModifierSpec Spec;
+		Spec.SourceId = MalwareSource;
+		Spec.Op = EVehicleModifierOp::Multiply;
+		Spec.Stat = EVehicleStat::MaxSpeed;
+		Spec.Value = 1.f + SpeedBonus;
+		Stack->AddOrRefresh(Spec);
+		Spec.Stat = EVehicleStat::Acceleration;
+		Spec.Value = 1.f + MalwareCarrierAccelerationBonus;
+		Stack->AddOrRefresh(Spec);
+	}
+	else if (Stack->HasSource(MalwareSource))
+	{
+		Stack->Remove(MalwareSource, 0.f);
+	}
 }
 
 FVehicleImpactParams UHoverMovementComponent::BuildImpactParams() const
@@ -893,6 +931,11 @@ UHoverMovementComponent::FDriftModel UHoverMovementComponent::GetDriftModel() co
 		Model.YawMultiplier /= FMath::Max(Stats->GetModifiers().Steering, UE_KINDA_SMALL_NUMBER);
 	}
 	return Model;
+}
+
+float UHoverMovementComponent::GetBoostSegmentSize() const
+{
+	return FDriftBoostState::MaxBoostCharge / FMath::Max(Tuning ? Tuning->BoostSegments : 1, 1);
 }
 
 FHoverSimParams UHoverMovementComponent::BuildSimParams() const
@@ -1287,6 +1330,10 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 			SimState, Modifiers ? &Modifiers->GetStack() : nullptr, StepParams.BoostSegments, bLegacyPress);
 		bAbilityPressed = bLegacyPress;
 		StepParams.ExternalAcceleration += AbilityStep.Acceleration;
+		if (AbilityStep.VelocityScale != 1.f)
+		{
+			Body->SetV(Body->V() * AbilityStep.VelocityScale);
+		}
 		if (AbilityStep.bTeleport)
 		{
 			Body->SetX(AbilityStep.TeleportLocation);
@@ -1298,6 +1345,11 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 
 	FHoverSim::Step(*Body, StepParams, StepInput, bBoostPressed, bAbilityPressed, Trace, DeltaTime, SimState);
 	LastStepInput = StepInput;
+	OlderBoostCharge = NewestBoostCharge;
+	NewestBoostCharge = SimState.DriftBoost.BoostCharge;
+	bOlderShielded = bNewestShielded;
+	bNewestShielded = SimState.IsShielded();
+	NewestBoostChargeSimTime = SimTime;
 
 #if !UE_BUILD_SHIPPING
 	// Driving summary of a human's car, so a "my car feels slow" report can be checked against numbers:
@@ -1467,6 +1519,13 @@ void UHoverMovementComponent::RunTestHelpers()
 		SimState.GhostTimeRemaining = StartGhostTime;
 	}
 
+	const float StartShieldTime = VehicleCVars::StartShieldTime.GetValueOnGameThread();
+	if (StartShieldTime > 0.f && !bTestShieldApplied)
+	{
+		bTestShieldApplied = true;
+		SimState.ShieldTimeRemaining = StartShieldTime;
+	}
+
 	const int32 PlayerCharacterIndex = VehicleCVars::PlayerCharacter.GetValueOnGameThread();
 	if (PlayerCharacterIndex >= 0 && !bTestCharacterApplied)
 	{
@@ -1508,6 +1567,44 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	{
 		const bool bShown = !SimState.bGhost || FMath::Fmod(GetWorld()->GetTimeSeconds(), GhostBlinkPeriod) < GhostBlinkPeriod * 0.5;
 		Vehicle->SetVisualShown(bShown);
+		Vehicle->SetShieldShown(SimState.IsShielded());
+
+		// The spin of an item hit: the mesh turns fast at first and settles into the car's real heading.
+		float SpinYaw = 0.f;
+		if (SimState.SpinTimeRemaining > 0.f && SimState.SpinDuration > 0.f)
+		{
+			const float Left = SimState.SpinTimeRemaining / SimState.SpinDuration;
+			SpinYaw = SimState.SpinYawTotal * (1.f - Left * Left);
+		}
+		Vehicle->SetVisualYaw(SpinYaw);
+
+		// Aim lines while the car's player holds an item fired straight ahead, and its beam for a moment after it was used.
+		const ARaceGameState* RaceState = GetWorld()->GetGameState<ARaceGameState>();
+		const FItemSlot HeldSlot = RaceState && RaceState->GetItemSystem() ? RaceState->GetItemSystem()->GetSlot(Vehicle) : FItemSlot();
+		float AimRange = 0.f;
+		float AimHalfWidth = 0.f;
+		const bool bAimItem = HeldSlot.State == EItemSlotState::Ready && HeldSlot.Item && HeldSlot.Item->GetAimIndicator(AimRange, AimHalfWidth);
+
+		// A projectile chasing this car: the red X on its back, smaller as the projectile closes in.
+		float ChaseGapShare = 1.f;
+		const bool bChased = RaceState && RaceState->GetItemSystem() && RaceState->GetItemSystem()->GetChase(Vehicle, ChaseGapShare);
+		Vehicle->SetChaseMarker(bChased, ChaseGapShare);
+
+		// Malware race: the warning sign above the car that carries the Malware.
+		const FRacerStanding* MalwareStanding = RaceState ? RaceState->FindStanding(Vehicle) : nullptr;
+		Vehicle->SetMalwareMarker(MalwareStanding && MalwareStanding->bMalware && !MalwareStanding->bFinished);
+		if (bAimItem)
+		{
+			ShownAimRange = AimRange;
+			ShownAimHalfWidth = AimHalfWidth;
+		}
+		else if (bHeldAimItem && HeldSlot.State == EItemSlotState::Empty)
+		{
+			AimFiredRemaining = AimFiredShowTime;
+		}
+		bHeldAimItem = bAimItem;
+		AimFiredRemaining = FMath::Max(AimFiredRemaining - DeltaTime, 0.f);
+		Vehicle->SetAimLines(bAimItem && Vehicle->IsPlayerControlled(), AimFiredRemaining > 0.f, ShownAimRange, ShownAimHalfWidth);
 	}
 
 #if !UE_BUILD_SHIPPING

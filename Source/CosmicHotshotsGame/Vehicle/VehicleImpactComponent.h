@@ -27,6 +27,8 @@ enum class EImpactReaction : uint8
 	Wobble,
 	/** Short spin with loss of control. */
 	SpinOut,
+	/** The car is shielded: no loss of control or boost (a car still pushes it, a wall does nothing more). */
+	Shielded,
 };
 
 /** What one impact did to this vehicle. */

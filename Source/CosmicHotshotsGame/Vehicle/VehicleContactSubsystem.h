@@ -80,6 +80,12 @@ public:
 	 */
 	bool TakeGhostTouching(const Chaos::FGeometryParticleHandle* Particle);
 
+	/**
+	 * The pairs of vehicles that touched in the last physics step (each pair may appear twice, in either order;
+	 * a ghost's pairs are not in it). Taken once per step by the race tracker (Malware race); the list is emptied.
+	 */
+	void TakeVehiclePairs(TArray<TPair<ARaceVehicle*, ARaceVehicle*>>& OutPairs);
+
 	/** The vehicle that owns this particle, or null when it is not a registered vehicle. Game thread. */
 	ARaceVehicle* FindVehicle(const Chaos::FGeometryParticleHandle* Particle) const;
 

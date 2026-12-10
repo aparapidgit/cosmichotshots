@@ -78,6 +78,10 @@ struct FRaceSessionConfig
 	UPROPERTY(BlueprintReadWrite, Category = "Race")
 	bool bItemBoxes = true;
 
+	/** Standard race or a Malware race (see ERaceType). Adventure levels are standard races. */
+	UPROPERTY(BlueprintReadWrite, Category = "Race")
+	ERaceType RaceType = ERaceType::Standard;
+
 	/** Null = stay on the current map (dev). */
 	UPROPERTY(BlueprintReadWrite, Category = "Race")
 	TObjectPtr<const UTrackDefinition> Track;

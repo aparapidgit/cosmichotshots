@@ -27,7 +27,7 @@ struct FVehicleZoneStep
 {
 	/** Pull or push (cm/s^2, world space), applied while the car is on the ground. */
 	FVector Acceleration = FVector::ZeroVector;
-	/** Multiplier on the car's velocity, applied once (a meteor hit). 1 = none. */
+	/** Multiplier on the car's velocity, applied once (a meteor hit, an item hit). 1 = none. */
 	float VelocityScale = 1.f;
 	/** Warp Gate: put the car here, facing and moving this way. */
 	bool bTeleport = false;

@@ -78,6 +78,8 @@ void ARaceGameState::BroadcastEvents()
 			Standing.BestLapTime = Racer.BestLapTime;
 			Standing.LapTimes = Racer.LapTimes;
 			Standing.bHuman = Racer.bHuman;
+			Standing.bMalware = Snapshot.MalwareCarrier == Id;
+			Standing.bMalwareLoss = Racer.bMalwareLoss;
 		}
 		MirrorToPlayerStates();
 	}
@@ -103,6 +105,10 @@ void ARaceGameState::BroadcastEvents()
 			OnOvertake.Broadcast(Vehicle, Overtaken, Event.Closeness);
 			break;
 		}
+		case ERaceEventType::MalwareGiven:
+		case ERaceEventType::MalwarePassed:
+			// Shown from the standings (the marker above the car, the HUD); nothing to broadcast.
+			break;
 		case ERaceEventType::RaceFinished:
 			if (!bResultsBroadcast)
 			{
@@ -113,9 +119,9 @@ void ARaceGameState::BroadcastEvents()
 #if !UE_BUILD_SHIPPING
 				for (const FRaceResultEntry& Entry : Results.Entries)
 				{
-					UE_LOG(LogCosmicRace, Log, TEXT("RESULT place=%d %s finished=%d time=%.4f bestLap=%.4f laps=%d human=%d playerState=%d"),
+					UE_LOG(LogCosmicRace, Log, TEXT("RESULT place=%d %s finished=%d time=%.4f bestLap=%.4f laps=%d human=%d playerState=%d%s"),
 						Entry.Place, *GetNameSafe(Entry.Vehicle), Entry.bFinished ? 1 : 0, Entry.TotalTime, Entry.BestLapTime,
-						Entry.LapTimes.Num(), Entry.bHuman ? 1 : 0, Entry.PlayerState ? 1 : 0);
+						Entry.LapTimes.Num(), Entry.bHuman ? 1 : 0, Entry.PlayerState ? 1 : 0, Entry.bMalwareLoss ? TEXT(" malware=1") : TEXT(""));
 				}
 #endif
 				OnRaceFinished.Broadcast(Results);
@@ -143,6 +149,7 @@ void ARaceGameState::BuildResults()
 		Entry.BestLapTime = Standing.BestLapTime;
 		Entry.LapTimes = Standing.LapTimes;
 		Entry.bHuman = Standing.bHuman;
+		Entry.bMalwareLoss = Standing.bMalwareLoss;
 	}
 }
 

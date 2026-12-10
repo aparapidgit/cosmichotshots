@@ -274,9 +274,9 @@ void UGameFlowSubsystem::StartSingleRace(const UObject* WorldContext)
 		Adventure->ClearCurrentLevel();
 	}
 
-	UE_LOG(LogCosmicRace, Log, TEXT("FLOW single race: players=%d keyboardP1=%d player=%s rivals=%d laps=%d difficulty=%d items=%d track=%s seed=%d ai=[%s]"),
+	UE_LOG(LogCosmicRace, Log, TEXT("FLOW single race: players=%d keyboardP1=%d player=%s rivals=%d laps=%d difficulty=%d items=%d type=%d track=%s seed=%d ai=[%s]"),
 		NewConfig.HumanCharacters.Num(), NewConfig.bKeyboardForPlayerOne ? 1 : 0, *GetNameSafe(NewConfig.HumanCharacters[0]), NewConfig.NumAIOpponents, NewConfig.NumLaps, NewConfig.AIDifficulty,
-		NewConfig.bItemBoxes ? 1 : 0, *GetNameSafe(NewConfig.Track), Seed, *RivalNames);
+		NewConfig.bItemBoxes ? 1 : 0, static_cast<int32>(NewConfig.RaceType), *GetNameSafe(NewConfig.Track), Seed, *RivalNames);
 
 	SetRaceConfig(NewConfig);
 	StartRace(WorldContext);

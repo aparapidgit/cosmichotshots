@@ -1,31 +1,84 @@
 // Item definition and item effect: what an item box can give and what using it does.
 //
-// The real power-ups do not exist yet. The whole item loop (box, roulette, slot, use) runs
-// with one placeholder item, "Empty", that has no effect class. Adding a real power-up later
-// needs only: a new UItemDefinition asset, a UItemEffect subclass, and an entry in the loot
-// table. Boxes, HUD and vehicle code stay untouched.
+// The placeholder item "Empty" has no effect class: using it does nothing. A real power-up
+// needs only: a UItemDefinition asset (a subclass of UItemDefinition when the item has values
+// of its own), a UItemEffect subclass, and an entry in the loot table. Boxes, HUD and vehicle
+// code stay untouched.
+//
+// An effect is asked three things inside the item system's fixed physics step, like an active
+// ability: "can you be used now?" (CanUse; an item that cannot stays in the slot), "do it"
+// (Use), and for computer drivers "is NOW a good moment?" (IsWorthUsing). It sees the race as
+// it was after the previous step and acts on cars only through what they apply in their own
+// next step: the modifier stack's queue and the remote effects of UVehicleAbilityComponent
+// (pull, move, Energy Core change, loss of control). That holds for the user's own car too:
+// the item system does not step with the car.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Ability/ActiveAbility.h"
 #include "Engine/DataAsset.h"
 #include "ItemDefinition.generated.h"
 
 class ARaceVehicle;
+class UItemDefinition;
+class UItemSystemComponent;
 class UTexture2D;
 
-/** What an item effect is told when it is used. */
-struct FItemUseContext
+/**
+ * What a weapon item does to the car it hits (developer decision): the car spins around its own axis
+ * on the track, slides a little to the side, has no control for two to three seconds and straightens.
+ */
+USTRUCT(BlueprintType)
+struct FItemHit
 {
-	/** The car that used the item. */
-	ARaceVehicle* User = nullptr;
-	/** The value the engine passed to the physics step the item was used in (stamps effects queued on other cars). */
-	float SimTime = 0.f;
+	GENERATED_BODY()
+
+	/** Seconds without control (reduced grip and steering) while the car spins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
+	float ControlLossTime = 3.f;
+
+	/** Turns around its own axis in that time (display only: the car comes out pointing the way it went in). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
+	float SpinTurns = 2.f;
+
+	/** Share of its speed the car keeps. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.6f;
+
+	/** Sideways push (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
+	float SlideSpeed = 400.f;
+
+	/**
+	 * Share of its thrust (throttle and boost) the car has while it spins. Low, so the car does not win its
+	 * speed back before the spin is over (developer: the recovery was too quick).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ThrustShare = 0.2f;
 };
 
 /**
- * What an item does when it is used. One subclass per power-up. Use() runs inside the fixed
- * physics step: change other cars only through their modifier stack's Queue(), like passives do.
+ * What an item effect sees when it is asked and when it is used: the race, the rivals and the
+ * queues of FAbilityContext, plus the car and the item. Modifiers (the car's own stack) is
+ * always null here: queue on the user's own car with QueueModifierOn(RacerId, ...).
+ */
+struct FItemUseContext : public FAbilityContext
+{
+	/** The car that holds the item. */
+	ARaceVehicle* User = nullptr;
+	/** The item's definition: its values. */
+	const UItemDefinition* Item = nullptr;
+	/** The item system: where an item leaves an object on the track (a mine, a Wallmesh). */
+	UItemSystemComponent* Items = nullptr;
+
+	/** Hits another driver's car (applied in its next step; a shield absorbs it). Side: +1 = spins and slides to the right, -1 = to the left. */
+	bool QueueHitOn(int32 OtherId, const FItemHit& Hit, float Side) const;
+};
+
+/**
+ * What an item does. One subclass per power-up, used through its class default object: it keeps
+ * no state of its own, every value comes from the item's definition (GetItemAs).
  */
 UCLASS(Abstract)
 class COSMICHOTSHOTSGAME_API UItemEffect : public UObject
@@ -33,7 +86,18 @@ class COSMICHOTSHOTSGAME_API UItemEffect : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Can the item be used right now? When not, a press of the use button keeps it in the slot. */
+	virtual bool CanUse(const FItemUseContext& Context) const { return true; }
+
+	/** Use it. Called only when CanUse said yes in the same step. */
 	virtual void Use(const FItemUseContext& Context) const PURE_VIRTUAL(UItemEffect::Use, );
+
+	/** Computer drivers: is now a good moment? Asked only when CanUse said yes in the same step. */
+	virtual bool IsWorthUsing(const FItemUseContext& Context) const { return true; }
+
+protected:
+	template <typename DefinitionType>
+	static const DefinitionType* GetItemAs(const FItemUseContext& Context) { return CastChecked<DefinitionType>(Context.Item); }
 };
 
 UCLASS(BlueprintType)
@@ -67,4 +131,29 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
 	int32 MaxRank = 8;
+
+	/** A box never gives this item to the car in last place (developer decision for the mine: nobody is behind to drive over it). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	bool bNotForLastPlace = false;
+
+	/** A box never gives this item to a car that has a shield: one running, or this item unused in its slot (developer decision for the shield). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	bool bNotWhileShielded = false;
+
+	/**
+	 * Can a box give this item to a car in this race place, of this many cars racing, with a shield running or not,
+	 * holding this item (unused, may be null)?
+	 */
+	bool CanBeGiven(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem) const
+	{
+		return Rank >= MinRank && Rank <= MaxRank
+			&& !(bNotForLastPlace && NumRacing > 1 && Rank >= NumRacing)
+			&& !(bNotWhileShielded && (bShielded || HeldItem == this));
+	}
+
+	/**
+	 * An item fired straight ahead says how far it reaches (cm) and how far to each side it still hits (cm),
+	 * so the car can show its holder roughly where it will hit. False = no aim indicator.
+	 */
+	virtual bool GetAimIndicator(float& OutRange, float& OutHalfWidth) const { return false; }
 };

@@ -95,6 +95,9 @@ void AMenuPlayerController::SetUpMenu()
 			Setup.NumLaps = FCString::Atoi(*SetupParts[1]);
 			Setup.AIDifficulty = FCString::Atoi(*SetupParts[2]);
 			Setup.bItemBoxes = FCString::Atoi(*SetupParts[3]) != 0;
+			// Optional 7th part: 1 = a Malware race.
+			Setup.RaceType = SetupParts.IsValidIndex(AutoSetupNumParts + 2) && FCString::Atoi(*SetupParts[AutoSetupNumParts + 2]) != 0
+				? ERaceType::Malware : ERaceType::Standard;
 			AutoFlow->StartSingleRace(this);
 			return;
 		}

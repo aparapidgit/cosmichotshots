@@ -8,14 +8,20 @@
 //  - rolls an item from the loot table for the car's race place, with one seeded random
 //    stream; a new item REPLACES an unused held one (developer decision);
 //  - runs the roulette timers and uses an item when its car pressed the use button.
-// Computer drivers use a ready item after a short delay. What happened is handed to the game
+// Computer drivers use a ready item when its effect says the moment is good (after a short
+// reaction time), or anyway once their patience has run out. What happened is handed to the game
 // thread as events: boxes hide and reappear, and the HUD shows the slot. This class contains
 // no item behaviour: that is UItemEffect.
+//
+// It also owns the objects items leave on the track (FTrackObject: mine, Wallmesh): every step
+// it checks them against where the cars were after the previous step, and the first car that
+// sets one off is hit and the object is gone. Projectiles (FItemProjectile) fly in the same step.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Item/TrackObject.h"
 #include "Math/RandomStream.h"
 #include "ItemSystemComponent.generated.h"
 
@@ -24,6 +30,8 @@ class ARaceVehicle;
 class UItemDefinition;
 class UItemLootTable;
 class URaceTrackerComponent;
+struct FItemUseContext;
+struct FRaceStepView;
 
 UENUM(BlueprintType)
 enum class EItemSlotState : uint8
@@ -55,8 +63,14 @@ struct FItemSlot
 	UPROPERTY(BlueprintReadOnly, Category = "Item")
 	int32 ReplaceCount = 0;
 
-	/** Seconds the item has been ready (computer drivers use it after a delay). */
+	/** The ready item can be used right now (its effect's own condition is met). */
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	bool bUsable = false;
+
+	/** Seconds the item has been ready (a computer driver out of patience uses it anyway). */
 	float ReadyTime = 0.f;
+	/** Seconds the item has been ready AND worth using (computer drivers take a good moment after a reaction time). */
+	float WorthTime = 0.f;
 	/** Use-button presses of the car already handled. */
 	int32 HandledUsePresses = 0;
 };
@@ -69,7 +83,13 @@ enum class EItemEventType : uint8
 	Replace,
 	RollDone,
 	Use,
-	BoxRespawn
+	/** The use button was pressed but the item cannot be used now; it stays in the slot. */
+	UseBlocked,
+	BoxRespawn,
+	/** An item left an object on the track (Vehicle = who left it). */
+	ObjectPlaced,
+	/** A car set an object off (Vehicle = that car); the object is gone. */
+	ObjectHit
 };
 
 /** Something the item system did in a physics step, for HUD, VFX and audio. */
@@ -91,6 +111,10 @@ struct FItemEvent
 	/** Index of the box (Pickup, Replace, BoxRespawn), else INDEX_NONE. */
 	UPROPERTY(BlueprintReadOnly, Category = "Item")
 	int32 BoxIndex = INDEX_NONE;
+
+	/** Id of the track object (ObjectPlaced, ObjectHit), else INDEX_NONE. */
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	int32 ObjectId = INDEX_NONE;
 
 	int32 RacerId = INDEX_NONE;
 };
@@ -127,6 +151,33 @@ public:
 	 */
 	const TArray<bool>& GetBoxesActiveForStep(float SimTime) const;
 
+	/**
+	 * Leaves an object on the track; it is in play from this step on. Only from inside the item system's
+	 * physics step (an item effect's Use). Returns the object's id.
+	 */
+	int32 AddTrackObject(FTrackObject Object);
+
+	/** Fires a projectile; it flies from this step on. Only from inside the item system's physics step. Returns its id. */
+	int32 AddProjectile(FItemProjectile Projectile);
+
+	/**
+	 * Is a projectile chasing this car? OutGapShare: its gap to the car as a share of the gap it was fired from
+	 * (1 = just fired, 0 = at the car). As of the last frame. Game thread.
+	 */
+	bool GetChase(const ARaceVehicle* Vehicle, float& OutGapShare) const;
+
+	/** The item system's seeded random stream, for an effect that needs chance (the holes of a Wallmesh). Physics step only. */
+	FRandomStream& GetStepRandom() { return Random; }
+
+	/**
+	 * The objects on the track after the PREVIOUS physics step, and the time their holes moved by then. For code
+	 * inside another component's physics step (the AI): the same pattern as GetBoxesActiveForStep.
+	 */
+	const TArray<FTrackObject>& GetObjectsForStep(float SimTime, double& OutObjectTime) const;
+
+	/** The time the holes of a Wallmesh move by, as of the last physics step. Game thread. */
+	double GetObjectTime() const;
+
 	/** Item events, one frame after the physics step that produced them. */
 	UPROPERTY(BlueprintAssignable, Category = "Item")
 	FOnItemEvent OnItemEvent;
@@ -146,9 +197,20 @@ private:
 	};
 
 	void GatherBoxes();
-	const UItemDefinition* RollItem(int32 Rank);
-	void UseItem(int32 RacerId, ARaceVehicle* Vehicle, float SimTime);
+	const UItemDefinition* RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem);
+	/** Fills the context an item effect is asked with. False when the car is not racing (no effect can run). */
+	bool MakeUseContext(const FRaceStepView& Race, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, float SimTime, FItemUseContext& OutContext);
+	void UseItem(int32 RacerId, ARaceVehicle* Vehicle, const FItemUseContext& Context);
 	void AddEvent(EItemEventType Type, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, int32 BoxIndex);
+	/** Checks every track object against the cars; the first car that sets one off is hit and the object is removed. */
+	void StepTrackObjects(const FRaceStepView& Race, float SimTime);
+	void SetOffTrackObject(const FTrackObject& Object, const FRaceStepView& Race, int32 RacerId, float Side, float SimTime);
+	/** Moves every projectile; one that reaches a car hits it, one that meets a wall, a Wallmesh or a mine is gone. */
+	void StepProjectiles(const FRaceStepView& Race, float DeltaTime, float SimTime);
+	/** Game thread: shows, moves and removes the projectiles' placeholder actors. */
+	void UpdateProjectileActors();
+	/** Game thread: shows and removes the objects' placeholder actors. */
+	void UpdateObjectActors(const TArray<FTrackObject>& Added, const TArray<int32>& Removed);
 	FString GetItemName(const UItemDefinition* Item) const;
 
 	UPROPERTY(Transient)
@@ -162,11 +224,21 @@ private:
 	TArray<TObjectPtr<AItemBox>> BoxActors;
 	bool bBoxesGathered = false;
 
+	/** Placeholder actors of the track objects, by object id. Game thread. */
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<ATrackObjectActor>> ObjectActors;
+
+	/** Placeholder actors of the projectiles, by projectile id, and the projectiles as of this frame. Game thread. */
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<ATrackObjectActor>> ProjectileActors;
+	TArray<FItemProjectileView> FrameProjectiles;
+
 	// Tuning, copied once.
 	float RespawnTime = 5.f;
 	float RollDuration = 1.5f;
 	float PickupRadius = 250.f;
 	float AIUseDelay = 1.f;
+	float AIUsePatience = 6.f;
 
 	// Owned by the physics step.
 	TArray<FBoxState> Boxes;
@@ -175,10 +247,27 @@ private:
 	TArray<FItemEvent> StepEvents;
 	FRandomStream Random;
 	int64 StepCount = 0;
+	/** Test helpers (ch.Test.StartItem, ch.Test.UseItemAt) already done. */
+	bool bTestStartItemGiven = false;
+	bool bTestUseDone = false;
 	double StepTime = 0.0;
+	/** Race time of the race view this step works from (for log lines). */
+	double StepRaceTime = 0.0;
+	/** Objects on the track, oldest first, and what changed in this step. */
+	TArray<FTrackObject> Objects;
+	TArray<FTrackObject> StepObjectsAdded;
+	TArray<int32> StepObjectsRemoved;
+	int32 NextObjectId = 0;
+	TArray<FItemProjectile> Projectiles;
+	TArray<FItemProjectileView> StepProjectileViews;
 	/** Box states after the two newest steps (see GetBoxesActiveForStep). */
 	TArray<bool> NewestBoxesActive;
 	TArray<bool> OlderBoxesActive;
+	/** Track objects and their time after the two newest steps (see GetObjectsForStep). */
+	TArray<FTrackObject> NewestObjects;
+	TArray<FTrackObject> OlderObjects;
+	double NewestObjectTime = 0.0;
+	double OlderObjectTime = 0.0;
 	float NewestBoxesSimTime = 0.f;
 	bool bHasBoxView = false;
 
@@ -188,5 +277,9 @@ private:
 	TArray<FPendingGive> PendingGives;
 	TArray<FItemSlot> PublishedSlots;
 	TArray<FItemEvent> PublishedEvents;
+	TArray<FTrackObject> PublishedObjectsAdded;
+	TArray<int32> PublishedObjectsRemoved;
+	double PublishedObjectTime = 0.0;
+	TArray<FItemProjectileView> PublishedProjectiles;
 	mutable FCriticalSection Lock;
 };

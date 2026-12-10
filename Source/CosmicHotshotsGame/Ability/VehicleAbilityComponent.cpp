@@ -26,6 +26,11 @@ namespace
 		TEXT("ch.AI.AbilityRules"), 1,
 		TEXT("0 = computer drivers fire their ability a little after it becomes possible, whatever the situation (the first AI pass; to compare)."), ECVF_Cheat);
 
+	/** Modifier source of a running Shield's Ram bonus. */
+	const FName ShieldSource(TEXT("Item.Shield"));
+	/** Modifier source of a slow-down an item put on the car. */
+	const FName ItemSlowSource(TEXT("Item.Slow"));
+
 	const TCHAR* AbilityBlockText(EAbilityBlock Block)
 	{
 		switch (Block)
@@ -88,7 +93,10 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	FVehicleZoneStep Result;
 	bOutLegacyPress = false;
 
-	// --- What abilities asked of this car in an earlier step: start it now. (Same step = wait for the next one.)
+	FDriftBoostState& Boost = State.DriftBoost;
+	const float SegmentSize = FDriftBoostState::MaxBoostCharge / FMath::Max(BoostSegments, 1);
+
+	// --- What abilities and items asked of this car in an earlier step: start it now. (Same step = wait for the next one.)
 	for (int32 Index = 0; Index < QueuedEffects.Num();)
 	{
 		const FAbilityRemoteEffect& Effect = QueuedEffects[Index];
@@ -96,6 +104,81 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		{
 			++Index;
 			continue;
+		}
+		// What would hit the car (take boost, take control) is taken by a running shield instead, which ends.
+		const bool bHostile = Effect.BoostSegmentsDelta < 0.f || Effect.ControlLossTime > 0.f || Effect.SlowTime > 0.f;
+		if (bHostile && State.AbsorbHit())
+		{
+			QueuedEffects.RemoveAt(Index);
+			continue;
+		}
+		if (Effect.ShieldTime > 0.f)
+		{
+			State.ShieldTimeRemaining = FMath::Max(State.ShieldTimeRemaining, Effect.ShieldTime);
+			++State.ShieldCount;
+			if (Modifiers)
+			{
+				for (const EVehicleStat Stat : { EVehicleStat::RamPower, EVehicleStat::Stability })
+				{
+					FVehicleModifierSpec Spec;
+					Spec.SourceId = ShieldSource;
+					Spec.Stat = Stat;
+					Spec.Value = Effect.ShieldRamMultiplier;
+					Modifiers->AddOrRefresh(Spec);
+				}
+			}
+			UE_LOG(LogCosmicRace, Log, TEXT("SHIELD %s on for up to %.1f s, ram x%.2f"), *VehicleName, Effect.ShieldTime, Effect.ShieldRamMultiplier);
+		}
+		if (Effect.BoostSegmentsDelta != 0.f)
+		{
+			const float Before = Boost.BoostCharge;
+			Boost.BoostCharge = FMath::Clamp(Boost.BoostCharge + Effect.BoostSegmentsDelta * SegmentSize, 0.f, FDriftBoostState::MaxBoostCharge);
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s meter %.3f -> %.3f"), *VehicleName, Before, Boost.BoostCharge);
+		}
+		if (Effect.ControlLossTime > 0.f)
+		{
+			State.ControlLossTimeRemaining = FMath::Max(State.ControlLossTimeRemaining, Effect.ControlLossTime);
+			if (Effect.SpinTurns != 0.f)
+			{
+				State.SpinDuration = Effect.ControlLossTime;
+				State.SpinTimeRemaining = Effect.ControlLossTime;
+				State.SpinYawTotal = Effect.SpinTurns * 360.f;
+				State.SpinThrustShare = Effect.SpinThrustShare;
+				++State.SpinCount;
+			}
+			Result.VelocityScale *= Effect.SpeedKeep;
+			if (Effect.SlideSpeed != 0.f && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
+			{
+				// The sideways push, delivered as one step of acceleration.
+				const FVector TrackRight = Track->GetFrameAtDistance(Track->Project(Location).Distance).Right;
+				Result.Acceleration += TrackRight * (Effect.SlideSpeed / DeltaTime);
+			}
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s control lost for %.2f s, spin %.1f turns, speed x%.2f, slide %.0f, thrust x%.2f"),
+				*VehicleName, Effect.ControlLossTime, Effect.SpinTurns, Effect.SpeedKeep, Effect.SlideSpeed, Effect.SpinThrustShare);
+		}
+		if (Effect.SlowTime > 0.f)
+		{
+			if (Modifiers)
+			{
+				const TPair<EVehicleStat, float> Slowed[] = { { EVehicleStat::MaxSpeed, Effect.SlowMaxSpeed }, { EVehicleStat::Acceleration, Effect.SlowAcceleration } };
+				for (const TPair<EVehicleStat, float>& Stat : Slowed)
+				{
+					FVehicleModifierSpec Spec;
+					Spec.SourceId = ItemSlowSource;
+					Spec.Stat = Stat.Key;
+					Spec.Value = Stat.Value;
+					Spec.Duration = Effect.SlowTime;
+					Spec.FadeOut = Effect.SlowFadeOut;
+					Modifiers->AddOrRefresh(Spec);
+				}
+			}
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s slowed for %.2f s, top speed x%.2f, acceleration x%.2f"), *VehicleName, Effect.SlowTime, Effect.SlowMaxSpeed, Effect.SlowAcceleration);
+		}
+		if (Effect.JetBoostTime > 0.f)
+		{
+			Boost.JetBoostTimeRemaining = FMath::Max(Boost.JetBoostTimeRemaining, Effect.JetBoostTime);
+			Boost.bJetBoostKickPending = true;
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s jet boost for %.2f s"), *VehicleName, Effect.JetBoostTime);
 		}
 		if (Effect.bRelocate && Track.IsValid() && Track->IsValid() && !Result.bTeleport)
 		{
@@ -116,6 +199,22 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		}
 		QueuedEffects.RemoveAt(Index);
 	}
+	State.SpinTimeRemaining = FMath::Max(State.SpinTimeRemaining - DeltaTime, 0.f);
+
+	// The shield runs out by itself, or ended since the last step because it took a hit (impact, zone, item).
+	State.ShieldTimeRemaining = FMath::Max(State.ShieldTimeRemaining - DeltaTime, 0.f);
+	if (bShieldWasOn && !State.IsShielded())
+	{
+		if (Modifiers)
+		{
+			Modifiers->Remove(ShieldSource, 0.f);
+		}
+		UE_LOG(LogCosmicRace, Log, TEXT("SHIELD %s off (%s)"), *VehicleName,
+			State.ShieldAbsorbCount != SeenShieldAbsorbs ? TEXT("absorbed a hit") : TEXT("time ran out"));
+	}
+	bShieldWasOn = State.IsShielded();
+	SeenShieldAbsorbs = State.ShieldAbsorbCount;
+
 	for (int32 Index = Pulls.Num() - 1; Index >= 0; --Index)
 	{
 		Result.Acceleration += Pulls[Index].Acceleration;
@@ -153,8 +252,6 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		CooldownRemaining = FMath::Max(CooldownRemaining - DeltaTime, 0.f);
 	}
 
-	FDriftBoostState& Boost = State.DriftBoost;
-	const float SegmentSize = FDriftBoostState::MaxBoostCharge / FMath::Max(BoostSegments, 1);
 	const bool bEnoughEnergy = Boost.BoostCharge >= SegmentSize - UE_KINDA_SMALL_NUMBER;
 
 	// The ability needs a race it is part of (its place, its rivals).

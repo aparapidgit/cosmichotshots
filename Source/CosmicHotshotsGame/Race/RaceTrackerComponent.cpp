@@ -17,6 +17,7 @@
 #include "Race/TrackSplineActor.h"
 #include "Race/TrackSplineTable.h"
 #include "Vehicle/RaceVehicle.h"
+#include "Vehicle/VehicleContactSubsystem.h"
 #include "Vehicle/VehicleDebug.h"
 
 namespace
@@ -33,6 +34,25 @@ namespace
 	constexpr float DebugMarkerSize = 150.f;
 	constexpr float DebugCheckpointHeight = 800.f;
 
+}
+
+bool URaceTrackerComponent::ReadBodyPose(const ARaceVehicle* Vehicle, FVector& OutLocation, FVector& OutForward)
+{
+	const UPrimitiveComponent* Root = Vehicle ? Cast<UPrimitiveComponent>(Vehicle->GetRootComponent()) : nullptr;
+	const FBodyInstance* BodyInstance = Root ? Root->GetBodyInstance() : nullptr;
+	if (!BodyInstance || !BodyInstance->IsValidBodyInstance())
+	{
+		return false;
+	}
+	FPhysicsActorHandle Proxy = BodyInstance->GetPhysicsActor();
+	const Chaos::FRigidBodyHandle_Internal* Body = Proxy ? Proxy->GetPhysicsThreadAPI() : nullptr;
+	if (!Body)
+	{
+		return false;
+	}
+	OutLocation = FVector(Body->X());
+	OutForward = FQuat(Body->R()).GetForwardVector();
+	return true;
 }
 
 TOptional<FVector> URaceTrackerComponent::ReadBodyLocation(const ARaceVehicle* Vehicle)
@@ -101,6 +121,9 @@ void URaceTrackerComponent::BeginPlay()
 	Params.GapBucketSize = Tuning->GapBucketSize;
 	Params.MinGapSpeed = Tuning->MinGapSpeed;
 	Params.FinishTimeout = Tuning->FinishTimeout;
+	Params.MalwareGiveTime = Tuning->MalwareGiveTime;
+	Params.MalwareMaxRankShare = Tuning->MalwareMaxRankShare;
+	Params.MalwarePassCooldown = Tuning->MalwarePassCooldown;
 	CountdownSeconds = Tuning->CountdownSeconds;
 	BuildCheckpoints();
 
@@ -268,6 +291,20 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 			Params.NumLaps = Flow->GetConfiguredLaps();
 		}
 
+		// The race type: from the race setup when there is one, else from the dev console variable.
+		const bool bHasConfig = Flow && Flow->HasRaceConfig();
+		// ch.Race.Malware (Options > Debug) makes any race a Malware race, also one set up in the menus.
+		Params.bMalware = (bHasConfig && Flow->GetRaceConfig().RaceType == ERaceType::Malware) || CosmicHotshots::RaceCVars::Malware.GetValueOnAnyThread() != 0;
+		Params.MalwareSeed = bHasConfig ? Flow->GetRaceConfig().AIDriverSeed : 0;
+		if (Params.bMalware && !bWaitingForSetup)
+		{
+			const float GiveTimeOverride = CosmicHotshots::RaceCVars::MalwareGiveTime.GetValueOnAnyThread();
+			Params.MalwareGiveTime = GiveTimeOverride >= 0.f ? GiveTimeOverride : Params.MalwareGiveTime;
+			Params.MalwareForcedRacer = CosmicHotshots::RaceCVars::MalwareTo.GetValueOnAnyThread();
+			UE_LOG(LogCosmicRace, Log, TEXT("MALWARE race: handed out %.1f s after GO to one of the first %.0f %% of the cars"),
+				Params.MalwareGiveTime, Params.MalwareMaxRankShare * 100.f);
+		}
+
 		const float CountdownOverride = CosmicHotshots::RaceCVars::Countdown.GetValueOnAnyThread();
 		const float Countdown = CountdownOverride >= 0.f ? CountdownOverride : CountdownSeconds;
 		CountdownStepsRemaining = DeltaTime > 0.f ? FMath::RoundToInt32(Countdown / DeltaTime) : 0;
@@ -325,8 +362,28 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 		}
 	}
 
+	// Malware race: which cars touched in the previous step, as driver ids, each pair once and in a fixed order.
+	StepContactPairs.Reset();
+	if (Params.bMalware)
+	{
+		if (UVehicleContactSubsystem* Contacts = GetWorld()->GetSubsystem<UVehicleContactSubsystem>())
+		{
+			Contacts->TakeVehiclePairs(StepTouchingVehicles);
+			for (const TPair<ARaceVehicle*, ARaceVehicle*>& Touching : StepTouchingVehicles)
+			{
+				const int32 IdA = FindRacerId(Touching.Key);
+				const int32 IdB = FindRacerId(Touching.Value);
+				if (IdA != INDEX_NONE && IdB != INDEX_NONE && IdA != IdB)
+				{
+					StepContactPairs.AddUnique(FIntPoint(FMath::Min(IdA, IdB), FMath::Max(IdA, IdB)));
+				}
+			}
+			StepContactPairs.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		}
+	}
+
 	StepEvents.Reset();
-	FRaceTrackerSim::Step(StepState, *Track, Params, StepLocations, DeltaTime, StepEvents);
+	FRaceTrackerSim::Step(StepState, *Track, Params, StepLocations, DeltaTime, StepEvents, StepContactPairs);
 
 	LogStep(StepEvents);
 
@@ -349,6 +406,7 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 		View.LateralOffset = Racer.LateralOffset;
 		View.ProgressSpeed = Racer.ProgressSpeed;
 		View.GapToCarAhead = Racer.GapToCarAhead;
+		View.bMalware = StepState.MalwareCarrier == Id;
 		NewestView.NumInRace += View.bInRace ? 1 : 0;
 	}
 	NewestView.Events = StepEvents;
@@ -365,6 +423,7 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 	PublishedSnapshot.RaceTime = StepState.RaceTime;
 	PublishedSnapshot.NumLaps = Params.NumLaps;
 	PublishedSnapshot.bRaceFinished = StepState.bRaceFinished;
+	PublishedSnapshot.MalwareCarrier = StepState.MalwareCarrier;
 	PublishedCountdown = 0.f;
 	PublishedEvents.Append(StepEvents);
 	bSnapshotChanged = true;
@@ -382,8 +441,15 @@ void URaceTrackerComponent::LogStep(const TArray<FRaceEvent>& Events)
 				*GetRacerName(Event.Racer), Event.Time, Event.Lap, Event.LapTime);
 			break;
 		case ERaceEventType::RacerFinished:
-			UE_LOG(LogCosmicRace, Log, TEXT("FINISH %s t=%.4f place=%d"),
-				*GetRacerName(Event.Racer), Event.Time, Event.Place);
+			UE_LOG(LogCosmicRace, Log, TEXT("FINISH %s t=%.4f place=%d%s"),
+				*GetRacerName(Event.Racer), Event.Time, Event.Place,
+				StepState.Racers[Event.Racer].bMalwareLoss ? TEXT(" (carried the Malware: classified last)") : TEXT(""));
+			break;
+		case ERaceEventType::MalwareGiven:
+			UE_LOG(LogCosmicRace, Log, TEXT("MALWARE given to %s t=%.4f place=%d"), *GetRacerName(Event.Racer), Event.Time, StepState.Racers[Event.Racer].Rank);
+			break;
+		case ERaceEventType::MalwarePassed:
+			UE_LOG(LogCosmicRace, Log, TEXT("MALWARE passed %s -> %s t=%.4f"), *GetRacerName(Event.Other), *GetRacerName(Event.Racer), Event.Time);
 			break;
 		case ERaceEventType::Overtake:
 			UE_LOG(LogCosmicRace, Log, TEXT("OVERTAKE %s passed %s t=%.4f lateral=%.1f gap=%.1f close=%d closeness=%.3f"),

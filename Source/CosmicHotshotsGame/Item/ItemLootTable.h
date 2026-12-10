@@ -52,9 +52,10 @@ public:
 	/**
 	 * Rolls an item for a car in the given race place. With bUsePositionBias false (or by the
 	 * chance 1 - PositionBias) the place is ignored and every band counts. Items whose own
-	 * MinRank / MaxRank exclude the place are never given. Null when nothing fits.
+	 * rules exclude the car (UItemDefinition::CanBeGiven: its place, last place, a shield it
+	 * already has) are never given. Null when nothing fits.
 	 */
-	const UItemDefinition* Pick(int32 Rank, FRandomStream& Random, bool bUsePositionBias) const;
+	const UItemDefinition* Pick(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, FRandomStream& Random, bool bUsePositionBias) const;
 
 	/** Item with this id anywhere in the table, or null. */
 	const UItemDefinition* FindItem(FName ItemId) const;

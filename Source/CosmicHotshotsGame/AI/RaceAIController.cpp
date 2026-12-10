@@ -60,6 +60,14 @@ namespace
 		TEXT("ch.AI.RubberBanding"), 1,
 		TEXT("0 = switch off AI rubber banding (the catch-up bonus and the slow-down for computer drivers)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarMalwareAwareness(
+		TEXT("ch.AI.MalwareAwareness"), 1,
+		TEXT("0 = computer drivers do not react to the Malware (the carrier does not go for other cars, the others do not keep away from it), for comparing."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarTrapAwareness(
+		TEXT("ch.AI.TrapAwareness"), 1,
+		TEXT("0 = computer drivers do not see mines and Wallmesh walls on the track (for comparing). Drivers that do not know zones (ch.AI.ZoneAwareness 0) do not see them either."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarZoneAwareness(
 		TEXT("ch.AI.ZoneAwareness"), 1,
 		TEXT("0 = computer drivers drive as if track zones did not exist (to compare; the zones still affect them)."), ECVF_Cheat);
@@ -533,9 +541,60 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.ItemBoxMaxSidestep = Data->ItemBoxMaxSidestep;
 	Params.ZoneLookAheadTime = CVarZoneAwareness.GetValueOnAnyThread() != 0 ? Data->ZoneLookAheadTime : 0.f;
 	Params.ZoneMaxSidestep = Data->ZoneMaxSidestep;
+	const bool bMalwareAware = CVarMalwareAwareness.GetValueOnAnyThread() != 0;
+	Params.MalwareChaseRange = bMalwareAware ? Data->MalwareChaseRange : 0.f;
+	Params.MalwareClearance = bMalwareAware ? Data->MalwareClearance : 0.f;
+	Params.MalwareAvoidLength = Data->MalwareAvoidLength;
+	Params.MalwareAvoidWidth = Data->MalwareAvoidWidth;
+	Params.MalwareBrakeRange = bMalwareAware ? Data->MalwareBrakeRange : 0.f;
+	Params.MalwareBrakeSpeedDrop = Data->MalwareBrakeSpeedDrop;
+	Params.MalwareBrakeMinSpeed = Data->MalwareBrakeMinSpeed;
+	Params.MalwareFleeRange = bMalwareAware ? Data->MalwareFleeRange : 0.f;
 	Params.bUseBoost = Data->bUseBoost;
 	Params.BoostMinCharge = FMath::Clamp(OverrideOr(CVarBoostMinCharge, Data->BoostMinCharge) + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
 	return Params;
+}
+
+void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
+{
+	GateSpots.Reset();
+	const UItemSystemComponent* Items = ItemSystem.Get();
+	if (!Items || CVarTrapAwareness.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+	double ObjectTime = 0.0;
+	for (const FTrackObject& Object : Items->GetObjectsForStep(SimTime, ObjectTime))
+	{
+		if (Object.Type == ETrackObjectType::Mine)
+		{
+			// A mine goes off when the car's centre is within its radius: a round spot to drive around.
+			FRaceAIZoneSpot& Spot = ZoneSpots.AddDefaulted_GetRef();
+			Spot.TrackDistance = Object.TrackDistance;
+			Spot.LateralOffset = Object.Lateral;
+			Spot.HalfLength = Object.TriggerRadius;
+			Spot.HalfWidth = Object.TriggerRadius;
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+			Spot.bCentreOnly = true;
+			continue;
+		}
+
+		// A wall: the holes where they will be when the car gets there at the speed it has now.
+		const float Ahead = Track->WrappedDelta(DriverState.TrackDistance, Object.TrackDistance);
+		if (Ahead <= 0.f)
+		{
+			continue;
+		}
+		const double ArrivalTime = ObjectTime + Ahead / FMath::Max(Speed, 1.f);
+		FRaceAIGate& Gate = GateSpots.AddDefaulted_GetRef();
+		Gate.TrackDistance = Object.TrackDistance;
+		for (const FWallHole& Hole : Object.Holes)
+		{
+			FRaceAIGate::FHole& Seen = Gate.Holes.AddDefaulted_GetRef();
+			Seen.Centre = Hole.GetCentre(ArrivalTime, Object.TrackHalfWidth);
+			Seen.HalfRoom = FMath::Max(Hole.HalfWidth - Object.CarHalfWidth, 0.f);
+		}
+	}
 }
 
 void ARaceAIController::UpdateZoneSpots(float BoostCharge)
@@ -650,6 +709,8 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 			Other.TrackDistance = Racer.TrackDistance;
 			Other.LateralOffset = Racer.LateralOffset;
 			Other.Speed = Racer.ProgressSpeed;
+			Other.bMalware = Racer.bMalware;
+			Other.bCanTakeMalware = !Racer.bFinished;
 		}
 	}
 
@@ -676,6 +737,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	{
 		const FRaceStepView& Race = RaceTracker->GetViewForStep(Context.SimTime);
 		Input.Lap = Race.Racers.IsValidIndex(RacerId) ? Race.Racers[RacerId].LapsCompleted : 0;
+		Input.bCarriesMalware = Race.Racers.IsValidIndex(RacerId) && Race.Racers[RacerId].bMalware;
 	}
 	// Only boxes that can be collected are worth lining up for (state after the previous step).
 	if (!ItemSystem.IsValid())
@@ -694,7 +756,9 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	Input.Boxes = BoxSpots;
 
 	UpdateZoneSpots(Input.BoostCharge);
+	UpdateTrapSpots(Context.SimTime, static_cast<float>(Context.Velocity.Size()));
 	Input.Zones = ZoneSpots;
+	Input.Gates = GateSpots;
 
 	const FVehicleInputState Out = FRaceAIDriverSim::Step(*Track, BuildParams(Context), Input, DriverState);
 

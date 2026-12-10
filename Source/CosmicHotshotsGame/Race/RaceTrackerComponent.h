@@ -39,6 +39,8 @@ struct FRaceStepRacer
 	/** Speed along the track (cm/s). */
 	float ProgressSpeed = 0.f;
 	FRaceGap GapToCarAhead;
+	/** Malware race: carries the Malware. */
+	bool bMalware = false;
 };
 
 /**
@@ -67,6 +69,8 @@ struct FRaceTrackerSnapshot
 	double RaceTime = 0.0;
 	int32 NumLaps = 0;
 	bool bRaceFinished = false;
+	/** Malware race: the driver carrying the Malware, INDEX_NONE when nobody does. */
+	int32 MalwareCarrier = INDEX_NONE;
 };
 
 UCLASS(ClassGroup = (Race))
@@ -96,6 +100,9 @@ public:
 
 	/** Position of a vehicle's physics body as the current physics step sees it; unset when it has none. */
 	static TOptional<FVector> ReadBodyLocation(const ARaceVehicle* Vehicle);
+
+	/** Position and nose direction of a vehicle's physics body as the current physics step sees it; false when it has none. */
+	static bool ReadBodyPose(const ARaceVehicle* Vehicle, FVector& OutLocation, FVector& OutForward);
 
 	/**
 	 * Takes the newest snapshot and the events since the last call. Game thread.
@@ -146,6 +153,9 @@ private:
 	FRaceTrackerState StepState;
 	TArray<TOptional<FVector>> StepLocations;
 	TArray<FRaceEvent> StepEvents;
+	/** Malware race: the cars that touched in the previous step, as driver ids. Reused every step. */
+	TArray<TPair<ARaceVehicle*, ARaceVehicle*>> StepTouchingVehicles;
+	TArray<FIntPoint> StepContactPairs;
 	double NextLogTime = 0.0;
 
 	// Start of the race, decided in the first physics step.
