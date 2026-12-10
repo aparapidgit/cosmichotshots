@@ -1081,6 +1081,12 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 	Params.DriftMinSpeed = Tuning->DriftMinSpeedKmh * KmhToCmPerSecond;
 	Params.DriftEndSpeed = Tuning->DriftEndSpeedKmh * KmhToCmPerSecond;
 	Params.DriftChargeRate = Tuning->DriftChargeRate;
+	Params.DriftChargeLowSpeed = Tuning->DriftChargeLowSpeedKmh * KmhToCmPerSecond;
+	Params.DriftChargeHighSpeed = Tuning->DriftChargeHighSpeedKmh * KmhToCmPerSecond;
+	Params.DriftChargeLowSpeedScale = Tuning->DriftChargeLowSpeedScale;
+	Params.DriftChargeHighSpeedScale = Tuning->DriftChargeHighSpeedScale;
+	Params.DriftSwitchChargeScale = Tuning->DriftSwitchChargeScale;
+	Params.DriftSwitchWindow = Tuning->DriftSwitchWindow;
 	Params.DriftFullChargeSlipAngle = Tuning->DriftFullChargeSlipAngle;
 	Params.DriftCriticalSlipAngle = VehicleCVars::Resolve(VehicleCVars::DriftCriticalAngle, Tuning->DriftCriticalSlipAngle);
 	Params.DriftRecoveryTime = Tuning->DriftRecoveryTime;

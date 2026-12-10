@@ -585,6 +585,10 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 		Throw.Acceleration = Away * Def->PushAcceleration;
 		Throw.Duration = Def->PushTime;
 		Throw.ControlLossTime = Def->ControlLossTime;
+		Throw.SpinTurns = Def->SpinTurns;
+		Throw.SpeedKeep = Def->SpeedKeep;
+		Throw.SpinThrustShare = Def->ThrustShare;
+		Throw.SpinContactWeight = Def->ContactWeight;
 		Context.QueueEffectOn(OtherId, Throw);
 	}
 }

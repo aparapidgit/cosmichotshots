@@ -69,6 +69,14 @@ struct FHoverSimParams
 	float DriftMinSpeed = 0.f;
 	float DriftEndSpeed = 0.f;
 	float DriftChargeRate = 0.f;
+	/** Charge by speed (cm/s): the low scale at the low speed and below, the high scale at the high speed and above. */
+	float DriftChargeLowSpeed = 0.f;
+	float DriftChargeHighSpeed = 0.f;
+	float DriftChargeLowSpeedScale = 1.f;
+	float DriftChargeHighSpeedScale = 1.f;
+	/** A drift to the other side within the window (s) of the one before charges this many times faster. */
+	float DriftSwitchChargeScale = 1.f;
+	float DriftSwitchWindow = 0.f;
 	float DriftFullChargeSlipAngle = 1.f;
 	/** Slip angle past which a drift turns into an uncontrolled slide. */
 	float DriftCriticalSlipAngle = 180.f;
@@ -170,6 +178,10 @@ struct FDriftBoostState
 	bool bDrifting = false;
 	/** +1 = drifting to the right, -1 = to the left. Locked when the drift starts. */
 	float DriftDirection = 0.f;
+	/** Side of the last drift (0 = none yet), seconds since it ended, and whether the running drift switched sides from it. */
+	float LastDriftDirection = 0.f;
+	float SinceLastDrift = 0.f;
+	bool bDriftSwitched = false;
 	/**
 	 * Seconds of reduced grip and steering left after a drift went past the critical slip angle.
 	 * Held at the full recovery time while the slide is still past that angle. 0 = full control.

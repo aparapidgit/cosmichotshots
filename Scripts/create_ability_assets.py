@@ -65,9 +65,11 @@ ABILITIES = {
     }),
     "Glick": (unreal.GlickMagnetDefinition, {
         "display_name": "Shock Pulse",
-        "description": "A pulse of rings throws every nearby vehicle away from Glick; they lose control.",
+        "description": "A pulse of rings throws every nearby vehicle away from Glick; they spin with no control.",
         "active_time": 1.5, "cooldown": 2.0,
-        "range": 2500.0, "push_acceleration": 5000.0, "push_time": 0.4, "control_loss_time": 1.5, "side_min_room": 700.0,
+        # Developer (2026-12-10): it only seemed to slow the cars; they must be thrown off and put out of action for a few seconds.
+        "range": 2500.0, "push_acceleration": 7000.0, "push_time": 0.5, "control_loss_time": 2.5, "side_min_room": 700.0,
+        "spin_turns": 2.0, "speed_keep": 0.8, "thrust_share": 0.2, "contact_weight": 0.4,
     }),
     "Spark": (unreal.SparkTeleportDefinition, {
         "display_name": "Teleport",

@@ -197,6 +197,9 @@ void FHoverSim::Step(
 		{
 			DriftBoost.bDrifting = true;
 			DriftBoost.DriftDirection = Input.bDriftRight ? 1.f : -1.f;
+			// The second turn: a drift to the other side right after the one before.
+			DriftBoost.bDriftSwitched = DriftBoost.LastDriftDirection != 0.f && DriftBoost.DriftDirection != DriftBoost.LastDriftDirection
+				&& DriftBoost.SinceLastDrift <= Params.DriftSwitchWindow;
 
 			// A drift can start strong right away (strong drift, see below): its kick is stronger too.
 			const bool bStartsStrong = Input.bDriftStrong && (Params.DriftStrongYawScale > 1.f || Params.DriftStrongSlideScale > 1.f);
@@ -239,12 +242,29 @@ void FHoverSim::Step(
 		DriftBoost.bDriftStrong = false;
 	}
 
-	// Drifting fills the boost meter; a bigger slide fills it faster. No charge in the air.
+	if (DriftBoost.bDrifting)
+	{
+		DriftBoost.LastDriftDirection = DriftBoost.DriftDirection;
+		DriftBoost.SinceLastDrift = 0.f;
+	}
+	else
+	{
+		DriftBoost.bDriftSwitched = false;
+		DriftBoost.SinceLastDrift += static_cast<float>(DeltaTime);
+	}
+
+	// Drifting fills the boost meter; a bigger slide fills it faster, a faster car too, and a drift that
+	// switched sides from the one before more still. No charge in the air.
 	if (DriftBoost.bDrifting && bGrounded)
 	{
 		const double SlideAmount = FMath::Clamp(FMath::Abs(SlipAngle) / Params.DriftFullChargeSlipAngle, 0.0, 1.0);
 		const double StrongScale = DriftBoost.bDriftStrong ? Params.DriftStrongChargeScale : 1.0;
-		DriftBoost.BoostCharge += static_cast<float>(Params.DriftChargeRate * StrongScale * SlideAmount * DeltaTime);
+		const double SwitchScale = DriftBoost.bDriftSwitched ? Params.DriftSwitchChargeScale : 1.0;
+		const double SpeedScale = Params.DriftChargeHighSpeed > Params.DriftChargeLowSpeed
+			? FMath::GetMappedRangeValueClamped(FVector2D(Params.DriftChargeLowSpeed, Params.DriftChargeHighSpeed),
+				FVector2D(Params.DriftChargeLowSpeedScale, Params.DriftChargeHighSpeedScale), ForwardSpeed)
+			: 1.0;
+		DriftBoost.BoostCharge += static_cast<float>(Params.DriftChargeRate * StrongScale * SwitchScale * SpeedScale * SlideAmount * DeltaTime);
 	}
 
 	// ------------------------------------------------------------- Close pass

@@ -284,7 +284,34 @@ public:
 
 	/** Boost charge gained per second of drifting at full slip (the boost meter goes from 0 to 1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
-	float DriftChargeRate = 0.15f;
+	float DriftChargeRate = 0.08f;
+
+	/**
+	 * A drift fills the meter by the car's speed (developer decision): DriftChargeLowSpeedScale times the
+	 * rate at DriftChargeLowSpeedKmh and below, DriftChargeHighSpeedScale times at DriftChargeHighSpeedKmh
+	 * and above, in a straight line between the two.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
+	float DriftChargeLowSpeedKmh = 80.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
+	float DriftChargeHighSpeedKmh = 160.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
+	float DriftChargeLowSpeedScale = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
+	float DriftChargeHighSpeedScale = 1.25f;
+
+	/**
+	 * A drift to the OTHER side, started within DriftSwitchWindow seconds of the drift before it, fills the
+	 * meter this many times faster for as long as it lasts (developer decision: the second turn of a drift).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "1.0"))
+	float DriftSwitchChargeScale = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.0"))
+	float DriftSwitchWindow = 1.f;
 
 	/** Slip angle (degrees) at which a drift charges at the full rate. Smaller slides charge proportionally less. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift", meta = (ClampMin = "0.1"))

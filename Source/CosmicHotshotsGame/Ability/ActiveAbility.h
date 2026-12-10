@@ -660,7 +660,20 @@ public:
 
 	/** Seconds a hit car has no control. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
-	float ControlLossTime = 1.5f;
+	float ControlLossTime = 2.5f;
+
+	/** A hit car spins this many turns on the spot, keeps this share of its speed, has this share of its thrust and is this easy to push meanwhile. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
+	float SpinTurns = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ThrustShare = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ContactWeight = 0.4f;
 
 	/** A car ahead of him is thrown sideways only; to the other side when the wall on its side is nearer than this (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
