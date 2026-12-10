@@ -47,7 +47,7 @@ namespace
 	/** Dev: rolls the loot table many times for one race place and prints what came out. */
 	FAutoConsoleCommandWithWorldAndArgs PrintLootCommand(
 		TEXT("ch.Item.PrintLoot"),
-		TEXT("Dev: ch.Item.PrintLoot <place> [cars racing, default 8] [1 = the car has a shield] rolls the loot table 1000 times for such a car and prints the result."),
+		TEXT("Dev: ch.Item.PrintLoot <place> [cars racing, default 8] [1 = the car has a shield] [metres behind the leader, default 0] rolls the loot table 1000 times for such a car and prints the result."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			constexpr int32 NumRolls = 1000;
@@ -62,11 +62,12 @@ namespace
 			const int32 Rank = Args.Num() > 0 ? FMath::Max(FCString::Atoi(*Args[0]), 1) : 1;
 			const int32 NumRacing = Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : UCosmicHotshotsSettings::MaxGridSize;
 			const bool bShielded = Args.Num() > 2 && FCString::Atoi(*Args[2]) != 0;
+			const float GapToLeader = Args.Num() > 3 ? FCString::Atof(*Args[3]) * 100.f : 0.f;
 			FRandomStream Stream(CVarItemSeed.GetValueOnGameThread());
 			TMap<FName, int32> Counts;
 			for (int32 Roll = 0; Roll < NumRolls; ++Roll)
 			{
-				const UItemDefinition* Item = Table->Pick(Rank, NumRacing, bShielded, nullptr, Stream, CVarNoPositionBias.GetValueOnGameThread() == 0);
+				const UItemDefinition* Item = Table->Pick(Rank, NumRacing, bShielded, nullptr, GapToLeader, Stream, CVarNoPositionBias.GetValueOnGameThread() == 0);
 				Counts.FindOrAdd(Item ? Item->ItemId : FName(TEXT("(nothing)")))++;
 			}
 			for (const TPair<FName, int32>& Count : Counts)
@@ -607,7 +608,7 @@ FString UItemSystemComponent::GetItemName(const UItemDefinition* Item) const
 	return Item ? Item->ItemId.ToString() : FString(TEXT("None"));
 }
 
-const UItemDefinition* UItemSystemComponent::RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem)
+const UItemDefinition* UItemSystemComponent::RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader)
 {
 	if (!LootTable)
 	{
@@ -626,7 +627,7 @@ const UItemDefinition* UItemSystemComponent::RollItem(int32 Rank, int32 NumRacin
 #else
 	const bool bUseBias = true;
 #endif
-	return LootTable->Pick(Rank, NumRacing, bShielded, HeldItem, Random, bUseBias);
+	return LootTable->Pick(Rank, NumRacing, bShielded, HeldItem, GapToLeader, Random, bUseBias);
 }
 
 void UItemSystemComponent::AddEvent(EItemEventType Type, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, int32 BoxIndex)
@@ -874,7 +875,18 @@ void UItemSystemComponent::AsyncPhysicsTickComponent(float DeltaTime, float SimT
 			// A new item always replaces what is in the slot, used or not (developer decision).
 			const bool bReplaced = Slot.State != EItemSlotState::Empty;
 			const int32 NumRacing = Race.NumInRace > 0 ? Race.NumInRace : StepVehicles.Num();
-			Slot.Item = RollItem(Rank, NumRacing, Movement->IsShieldedForStep(SimTime), bReplaced ? Slot.Item.Get() : nullptr);
+			// How far behind the leader the car is, along the race (some items are only for a car far behind).
+			double LeaderProgress = 0.0;
+			for (const FRaceStepRacer& Racer : Race.Racers)
+			{
+				if (Racer.bInRace)
+				{
+					LeaderProgress = FMath::Max(LeaderProgress, Racer.Progress);
+				}
+			}
+			const float GapToLeader = Race.Racers.IsValidIndex(RacerId) && Race.Racers[RacerId].bInRace
+				? static_cast<float>(FMath::Max(LeaderProgress - Race.Racers[RacerId].Progress, 0.0)) : 0.f;
+			Slot.Item = RollItem(Rank, NumRacing, Movement->IsShieldedForStep(SimTime), bReplaced ? Slot.Item.Get() : nullptr, GapToLeader);
 			Slot.State = EItemSlotState::Rolling;
 			Slot.RollTimeRemaining = RollDuration;
 			Slot.ReadyTime = 0.f;

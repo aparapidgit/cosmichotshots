@@ -86,6 +86,12 @@ namespace
 	constexpr float AvoidMinClosingSpeed = 100.f;
 	/** Closer than this (cm) behind a car it cannot get around yet: match its speed. */
 	constexpr float TailgateDistance = 900.f;
+	/**
+	 * The slowest a driver goes behind a car in its way (cm/s): a car that stands on the track (a human who
+	 * does not start) has speed 0, and a driver slowed to that could not steer around it; it stood behind it,
+	 * backed off and tried again for up to 10 s.
+	 */
+	constexpr float TailgateMinSpeed = 1100.f;
 	/** A car this close ahead (cm) in the same lane (AvoidWidth) is one the driver queues behind. */
 	constexpr float QueueAheadDistance = 2000.f;
 	/** A pass forced after queueing is kept up this long (s): out of the lane the car ahead no longer counts as a queue. */
@@ -673,7 +679,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// Right behind it and not beside it yet: do not ram it.
 		if (BlockerAhead < TailgateDistance && FMath::Abs(Blocker->LateralOffset - State.LateralOffset) < AvoidWidth)
 		{
-			HazardSpeed = FMath::Min(HazardSpeed, Blocker->Speed);
+			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(Blocker->Speed, TailgateMinSpeed));
 		}
 	}
 	if (!Blocker)

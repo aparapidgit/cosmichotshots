@@ -47,6 +47,10 @@ SWEEP_HIT.set_editor_property("speed_keep", 0.85)
 SWEEP_HIT.set_editor_property("slide_speed", 200.0)
 SWEEP_HIT.set_editor_property("thrust_share", 0.5)
 
+# Developer decision: the comeback items (Dark Stratus, Timeless Speed) come only to a car this far (cm along
+# the track) behind the leader, so not in the pack after the start, and more rarely than before (weights halved).
+COMEBACK_MIN_GAP = 25000.0
+
 ITEMS = {
     "JetBoost": (unreal.JetBoostItemDefinition, "JetBoostItemEffect", {
         "display_name": "Jet Boost",
@@ -91,11 +95,12 @@ ITEMS = {
         "display_name": "Dark Stratus",
         "min_rank": 2,
         "speed": 12000.0, "launch_ahead": 300.0, "max_time": 15.0,
+        "min_gap_to_leader": COMEBACK_MIN_GAP,
         "hit": SWEEP_HIT,
     }),
     # The cars ahead of the user are slowed and have no control for a few seconds; the ones behind are spared.
     "TimelessSpeed": (unreal.TimelessSpeedItemDefinition, "TimelessSpeedItemEffect", {
-        "display_name": "Timeless Speed",
+        "display_name": "Timeless Speed", "min_gap_to_leader": COMEBACK_MIN_GAP,
         # Developer decision: the slowed car must nearly stop, not slide on fast (it was x0.7 top speed, 80 % of
         # its speed kept).
         "duration": 4.5, "max_speed_multiplier": 0.3, "acceleration_multiplier": 0.5, "fade_out": 0.5,
@@ -128,8 +133,8 @@ LOOT_WEIGHTS = {
     "Wallmesh": (4.0, 3.0, 1.0, 0.0),
     "Buzznuka": (0.0, 1.0, 3.0, 4.0),
     # The two comeback items: only for the middle and the back of the field, mostly the last two places.
-    "DarkStratus": (0.0, 0.0, 2.0, 8.0),
-    "TimelessSpeed": (0.0, 0.0, 2.0, 6.0),
+    "DarkStratus": (0.0, 0.0, 1.0, 4.0),
+    "TimelessSpeed": (0.0, 0.0, 1.0, 3.0),
 }
 
 def main():

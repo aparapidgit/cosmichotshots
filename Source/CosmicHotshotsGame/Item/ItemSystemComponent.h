@@ -197,7 +197,7 @@ private:
 	};
 
 	void GatherBoxes();
-	const UItemDefinition* RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem);
+	const UItemDefinition* RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader);
 	/** Fills the context an item effect is asked with. False when the car is not racing (no effect can run). */
 	bool MakeUseContext(const FRaceStepView& Race, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, float SimTime, FItemUseContext& OutContext);
 	void UseItem(int32 RacerId, ARaceVehicle* Vehicle, const FItemUseContext& Context);

@@ -141,12 +141,20 @@ public:
 	bool bNotWhileShielded = false;
 
 	/**
-	 * Can a box give this item to a car in this race place, of this many cars racing, with a shield running or not,
-	 * holding this item (unused, may be null)?
+	 * A box gives this item only to a car at least this far (cm along the track) behind the leader. 0 = no rule.
+	 * Developer decision for the comeback items: not in the pack after the start, only once the car is far behind.
 	 */
-	bool CanBeGiven(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem) const
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0.0"))
+	float MinGapToLeader = 0.f;
+
+	/**
+	 * Can a box give this item to a car in this race place, of this many cars racing, with a shield running or not,
+	 * holding this item (unused, may be null), this far (cm along the track) behind the leader?
+	 */
+	bool CanBeGiven(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader) const
 	{
 		return Rank >= MinRank && Rank <= MaxRank
+			&& GapToLeader >= MinGapToLeader
 			&& !(bNotForLastPlace && NumRacing > 1 && Rank >= NumRacing)
 			&& !(bNotWhileShielded && (bShielded || HeldItem == this));
 	}

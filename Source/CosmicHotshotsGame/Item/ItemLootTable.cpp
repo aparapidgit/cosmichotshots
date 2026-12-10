@@ -3,7 +3,7 @@
 #include "Item/ItemDefinition.h"
 #include "Math/RandomStream.h"
 
-const UItemDefinition* UItemLootTable::Pick(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, FRandomStream& Random, bool bUsePositionBias) const
+const UItemDefinition* UItemLootTable::Pick(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader, FRandomStream& Random, bool bUsePositionBias) const
 {
 	// One roll decides whether the place counts this time, so the random stream always advances the same way.
 	const bool bByPlace = Random.FRand() < PositionBias && bUsePositionBias;
@@ -23,7 +23,7 @@ const UItemDefinition* UItemLootTable::Pick(int32 Rank, int32 NumRacing, bool bS
 		}
 		for (const FItemLootEntry& Entry : Band.Entries)
 		{
-			if (!Entry.Item || !Entry.Item->CanBeGiven(Rank, NumRacing, bShielded, HeldItem))
+			if (!Entry.Item || !Entry.Item->CanBeGiven(Rank, NumRacing, bShielded, HeldItem, GapToLeader))
 			{
 				continue;
 			}
