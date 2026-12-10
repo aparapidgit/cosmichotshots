@@ -52,6 +52,16 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Zone")
 	TObjectPtr<UStaticMeshComponent> MeteorMarker;
 
+	/** Dust Vortex: tall bars that turn around the eye, so the zone is seen from far away. They turn with this pivot. */
+	UPROPERTY(VisibleAnywhere, Category = "Zone")
+	TObjectPtr<USceneComponent> VortexPivot;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> VortexBars;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> VortexMaterial;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PlateMaterial;
 

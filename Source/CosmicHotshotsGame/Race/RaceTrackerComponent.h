@@ -53,6 +53,8 @@ struct FRaceStepView
 	TArray<FRaceStepRacer> Racers;
 	/** What happened in that step (overtakes, laps, finishes). */
 	TArray<FRaceEvent> Events;
+	/** Cars that touched each other in that step, as driver ids (X below Y), each pair once. */
+	TArray<FIntPoint> ContactPairs;
 	/** Drivers with bInRace. */
 	int32 NumInRace = 0;
 	FRaceGap LeaderToSecondGap;

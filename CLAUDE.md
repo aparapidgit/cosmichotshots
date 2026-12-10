@@ -80,7 +80,7 @@ Game: Cosmic Hotshots. Precise steering with mild drifting. Passives adapt the c
 ### Agreed passives
 | Character | Colour | Style | Passive |
 |---|---|---|---|
-| Spark | Blue | Comeback from behind | While in LAST place: slightly higher max speed. Bonus ends when no longer last. |
+| Spark | Blue | Comeback from behind | While in LAST place: much higher max speed and acceleration (developer decision: the last car needs a big push). Bonus ends when no longer last. |
 | Sulgwen | Purple | Chain overtaking | First overtake gives a short bonus to max speed AND acceleration. Each further overtake before expiry strengthens both bonuses and refreshes duration. When time runs out the bonuses decay gradually to base values. |
 
 Sulgwen tuning to determine by testing: bonus duration, increase per overtake, max total bonus, and when re-overtaking the SAME rival counts again (per-rival cooldown).
@@ -98,13 +98,17 @@ Sulgwen tuning to determine by testing: bonus duration, increase per overtake, m
 - **Wilqis:** when in 1st place there is no car ahead, so NO bonus. Otherwise the bonus depends on the gap to the nearest car directly ahead.
 - **Spark:** bonus only while in last place.
 
-### Slots 7 and 8 (APPROVED by developer, values still to be tuned)
-Both passives below are approved as design direction. Implement them together with the other six in Phase 2 (still behind the per-character toggle). Names are not final; use working names "Slot7" and "Slot8" in code/data.
-| Slot | Colour | Style | Passive |
+### Slots 7 and 8: Veyro and Rokka (developer decision; built, values to tune)
+They replace the first ideas for the two slots (drift chain and defending the lead; `USlot7Passive` / `USlot8Passive` and their assets still exist, no character uses them). The character assets keep their names `DA_Character_Slot7` / `DA_Character_Slot8` (no renames); display name, colour and passive are Veyro's and Rokka's. They inherited the stat levels of the slots (not decided by the developer; Rokka has Ram 4 and a passive on contact, the kind of doubling to watch).
+| Slot | Character | Colour | Passive |
 |---|---|---|---|
-| 7 | Orange | Drift master / clean line | Consecutive well-executed drifts without any collision give a growing small max-speed bonus. A wall or vehicle hit resets the chain. Rewards skill, independent of race position. |
-| 8 | Pink or cyan | Defending the lead | While in the top 3, recovers faster from hits and loses less speed. Keep it mild because most other passives already help trailing cars. |
-Possible future characters: slipstream (benefit from driving behind another car) or an item-box specialist (only after power-ups exist).
+| 7 | Veyro | Black | Boxed in: while he has a car close on his left AND on his right (up to 8 m along the track, 9 m to the side), or a car close ahead AND behind in his lane (up to 18 m, 3.5 m to the side), acceleration x1.6 and top speed x1.1. On after 0.2 s, off 1 s after the cars are gone. `UVeyroPassive`, `DA_Passive_Veyro`. |
+| 8 | Rokka | Pink | A car that touches her (any car-car contact of the fixed step, `FRaceStepView::ContactPairs`) has top speed x0.85 and acceleration x0.8 for 2 s; the same rival not again for 3 s. `URokkaPassive`, `DA_Passive_Rokka`. |
+
+One race each with seven of them (test track, Normal, 2 laps): Veyro's bonus came on 39 times, 92 s in all for the seven cars; the Rokkas slowed 1 to 7 rivals each. Neither has an active ability; do not invent one. A ghost touching Rokka is not slowed (a ghost's pairs are skipped before they are recorded). Their modifiers are named `Passive.Slot7` / `Passive.Slot8` after the character assets, because the HUD's name glow looks for that name; Rokka's own name does not glow (her passive puts nothing on her own car, as Freya's). Test helper: `ch.Test.AICharacter 8` is Veyro, `9` Rokka. Veyro's bonus also comes on in the grid at the start (cars ahead and behind).
+
+### Passives made stronger (developer decision: every passive must be clearly felt, the ones for the back the most)
+Class defaults, which the assets follow: Spark +12 % top speed and +40 % acceleration while last (was +6 % top speed only); Sulgwen +4 % top speed and +10 % acceleration per chain level (3 / 5 %); Freya's victim x0.88 top speed for 2 s (0.93, 1.5 s); Killjoke +9 % (5 %); Glick side push x1.7 and side speed loss x0.3 (1.4 / 0.5); Wilqis +7 % (4 %). The measurements of the characters and of the items above were made BEFORE this and before the zones and the denser boxes were on the maps; they are not comparable any more.
 
 ### Driving stats per character (developer decision; built, step sizes tuned by measurement)
 Besides its passive and its active ability, every character gets mild, constant driving characteristics, so the drivers differ in how they drive. Four stats, shown to the player as bars in character select:
@@ -134,8 +138,8 @@ Levels (approved by the developer; Spark is the base car because Adventure Mode 
 | Killjoke | Chasing the runaway leader | 4 | 2 | 3 | 3 |
 | Glick | Fighting for space | 2 | 3 | 3 | 4 |
 | Wilqis | Catching the next rival | 3 | 3 | 4 | 2 |
-| Slot7 | Drift master / clean line | 2 | 3 | 4 | 3 |
-| Slot8 | Defending the lead | 3 | 2 | 3 | 4 |
+| Veyro (Slot7) | Boxed in | 2 | 3 | 4 | 3 |
+| Rokka (Slot8) | Slows the car she touches | 3 | 2 | 3 | 4 |
 
 Built:
 - `UCharacterDefinition::StatLevels` (`FCharacterStatLevels`, 1 to 5) holds the levels; `GetStatModifiers(Tuning)` turns them into multipliers with the tuning's step sizes, times the older `StatModifiers` (the two test characters use those; 1 for the real characters). Never hard-code a level or a step.
@@ -289,7 +293,7 @@ Clean, readable at speed, gamepad-era layout. Built in UMG, data-driven (icons c
 Item boxes are floating boxes placed on the track. The REAL power-ups do not exist yet: build the whole system with EMPTY placeholder items that are filled in later through data assets only.
 
 ### Item boxes (`AItemBox`)
-- Placed in **clusters of 3 boxes across the track width** at several spots per lap (about 5-7 clusters), never in the first seconds after the start line. Avoid placing them right at a jump/landing or in a tight corner exit.
+- Placed in **rows across the track width, in turn a row of three and a row of two** (developer decision: more boxes; 10 rows a lap on both tracks, placed by `Scripts/place_track_content.py`; it was 6 clusters of 3), never in the first seconds after the start line. Avoid placing them right at a jump/landing or in a tight corner exit.
 - A box floats (hover height), slowly rotates and bobs, and has a clear glow/colour so it reads from far away. Placeholder look: simple cube.
 - Driving through a box collects it: the box breaks (VFX + sound + short "pop" feedback) and **respawns after 1.5 s** (developer decision, was 5 s; `URaceTuningData::ItemBoxRespawnTime`). Boxes respawn for everybody independently of who took them.
 - **A new item from a box REPLACES the currently held item if that item has not been used** (developer decision, differs from original CTR). A vehicle can always break a box; it rolls a new item from the loot table and the old unused one is discarded. Show a clear swap animation in the HUD slot so the player understands the old item was replaced.
@@ -365,15 +369,15 @@ Rules (developer decisions):
 A screen in Options (not in shipping builds) with switches for testing; each is a console variable the next race reads, lasts until the game is closed and is not saved: Malware in every race (`ch.Race.Malware`), AI reacts to the Malware, test zones on the track (one of each of the nine types, `ch.Test.SpawnZones`; placed by metres of the test track), zone outlines, item from every box (`ch.Item.Force`), AI sees mines and Wallmesh, passives, character stats, AI rubber banding. Code `UDebugOptionsWidget` (`UI/MenuScreens.*`, one table row per switch). Remove it, or move it behind a dev flag, before release.
 
 ## Track zones (developer design; built, values to tune)
-Zones are hazards and helpers a track designer places on the road. A zone is an `ATrackZone` actor on the map that points at a zone TYPE (`UTrackZoneDefinition`, assets `/Game/Data/Zones/DA_Zone_<Type>`, values written by `Scripts/create_zone_assets.py`). No zone is placed on the existing maps yet: they are added when a map is designed. Tests spawn them with `ch.Test.SpawnZones`.
+Zones are hazards and helpers a track designer places on the road. A zone is an `ATrackZone` actor on the map that points at a zone TYPE (`UTrackZoneDefinition`, assets `/Game/Data/Zones/DA_Zone_<Type>`, values written by `Scripts/create_zone_assets.py`). **On both tracks (developer decision), placed by `Scripts/place_track_content.py`** (it removes every item box row and zone on the map and places new ones along the race line; ask before running it, it overwrites the maps; `Scripts/generate_test_track.py` and `create_track_corners.py` would undo it): Turbo Hubs as boost pads (4 on the test track, 2 on Track_Corners; none within 300 m before a tight corner: one 70 m before the hairpin gave 5.3 wall touches per pass), two Magnetoniums 15 m apart at the right wall (254 / 268 m and 236 / 250 m), one Dust Vortex in the middle of a straight (2720 m and 1610 m). Stronger values (developer: the zones were hardly felt): Magnetonium radius 30 m, pull 7000 cm/s^2 at its centre falling to 0 at the edge, sideways only (with 9000 and a share along the track cars were held at the wall: 335 put-backs in 6 races on Track_Corners); Dust Vortex pull 3500, eye 6 m, turning bars as its look; Turbo Hub acceleration x3, top speed x1.3 for 3 s. Measured (`zones2`, 8 cars, 3 laps, 3 seeds, averages, seven computer drivers; winner / last / wall touches / overtakes): test track Normal 184.8 / 191.5 s / 77 / 78, Hard 178.3 / 187.9 s / 52 / 86; Track_Corners Normal 166.6 / 180.2 s / 205 / 98, Hard 165.9 / 173.9 s / 136 / 95; every car finished, 3 put-backs in 12 races. Against `items6` (winner 186.4 / 180.8 / 171.3 / 165.3 s): Hard's winner is unchanged on Track_Corners, Normal's is about 5 s faster there, so **Normal is only 0.7 s behind Hard on Track_Corners now** (one Normal seed, 163.7 s, beat every Hard seed); open, the developer wants Normal clearly below Hard. Track_Corners Normal is also rougher (205 wall touches against 115, the hairpin 243 against 107 in three races). Which of zones, boxes and passives does either was not separated. Average place over the 12 races, `items6` -> `zones2`: Sulgwen 4.7 -> 2.3, Spark 2.9 -> 5.0, Wilqis 3.1 -> 2.8, the others within 0.7: Sulgwen's stronger chain may be too much (same driver and grid slot in both). Spark's bonus was on only about 28 times in the 12 races (the scripted test player is usually last), so how strong it is in a race is not measured. A computer driver steering away is pulled 2 to 3 m off its line by the magnets (measured at pull 6000, radius 22 m; not measured again at the final values). Same race and vehicle log lines at 30, 60 and 144 FPS (test track with the default grid at the first values; Track_Corners with seven Rokkas at the final ones). Not seen in a window: any of it. Tests spawn them with `ch.Test.SpawnZones`.
 
 | Zone | What it does |
 |---|---|
 | Meteor Cluster | Area about 10 x 10 m, or from wall to wall. Meteors hit the floor at announced spots (a growing red marker). A hit car reacts as to a strong hit (short loss of control and speed) and loses 1 Energy Core segment. There is no damage system. |
 | Spectral Tower | A car driving through sets off a wave: every OTHER car gets a short burst of acceleration. The car that set it off gets nothing. |
-| Magnetonium | A magnetic rock pulls cars towards it, mostly sideways; the driver has to correct. |
+| Magnetonium | A magnetic rock pulls cars towards it, sideways only; the driver has to correct. On the tracks it stands AT THE WALL, so it pulls into the wall. |
 | Energy Dock | Driving through refills one segment (once per car, then a cooldown). |
-| Dust Vortex | Slows the car and pulls it to the centre; in the centre the car briefly loses control. The normal boost powers through it (a boosting car is not slowed); there is no special button and no extra cost. |
+| Dust Vortex | Slows the car and pulls it to the centre; in the eye (6 m radius) the car loses control for 3 s, spins two turns and loses 30 % of its speed. The normal boost powers through it (a boosting car is not slowed); there is no special button and no extra cost. |
 | Turbo Hub | Strong acceleration for a few seconds and a slightly higher top speed. |
 | Gravity Abyss | Takes ALL the boost in the meter. A car with an empty meter is briefly slowed and unsettled instead. |
 | Warp Gate | The car comes out about 10 m further along the track, speed kept, aligned with the track. |

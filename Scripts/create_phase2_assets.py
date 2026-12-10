@@ -31,12 +31,15 @@ TRACK_DATA_DIR = "/Game/Data/Tracks"
 
 # Passive descriptions for the character select screen (asset -> text). Written only where the asset's is empty.
 PASSIVE_DESCRIPTIONS = {
-    "DA_Passive_Spark": "While in last place: slightly higher top speed.",
+    "DA_Passive_Spark": "While in last place: much higher top speed and acceleration.",
     "DA_Passive_Sulgwen": "Every overtake in a row raises top speed and acceleration for a short time.",
     "DA_Passive_Freya": "After a close overtake, the overtaken car briefly loses a little speed.",
     "DA_Passive_Killjoke": "When the leader pulls away from 2nd place: higher top speed until the gap shrinks.",
     "DA_Passive_Glick": "In side contact: pushes rivals away harder and loses less speed.",
     "DA_Passive_Wilqis": "When the car ahead is far away: a mild top speed bonus.",
+    "DA_Passive_Veyro": "Boxed in between two cars, side by side or nose to tail: accelerates harder and is faster.",
+    "DA_Passive_Rokka": "A car that touches her is slowed for a moment.",
+    # The first ideas for slots 7 and 8; the assets exist, no character uses them.
     "DA_Passive_Slot7": "Clean drifts in a row build a growing top speed bonus. A hit resets it.",
     "DA_Passive_Slot8": "Near the front: recovers faster from hits and loses less speed.",
 }
@@ -56,6 +59,10 @@ AI_DIFFICULTIES = [
 ]
 
 # (passive asset, passive class, display name)
+# Descriptions this script wrote earlier and now replaces (a text changed in the editor is kept).
+OLD_PASSIVE_DESCRIPTIONS = {
+    "DA_Passive_Spark": "While in last place: slightly higher top speed.",
+}
 PASSIVES = [
     ("DA_Passive_Spark", unreal.SparkPassiveDefinition, "Comeback"),
     ("DA_Passive_Sulgwen", unreal.SulgwenPassiveDefinition, "Chain overtaking"),
@@ -63,6 +70,8 @@ PASSIVES = [
     ("DA_Passive_Killjoke", unreal.KilljokePassiveDefinition, "Leader hunt"),
     ("DA_Passive_Glick", unreal.GlickPassiveDefinition, "Fighting for space"),
     ("DA_Passive_Wilqis", unreal.WilqisPassiveDefinition, "Chase"),
+    ("DA_Passive_Veyro", unreal.VeyroPassiveDefinition, "Boxed in"),
+    ("DA_Passive_Rokka", unreal.RokkaPassiveDefinition, "Sticky touch"),
     ("DA_Passive_Slot7", unreal.Slot7PassiveDefinition, "Drift chain"),
     ("DA_Passive_Slot8", unreal.Slot8PassiveDefinition, "Defending the lead"),
 ]
@@ -89,9 +98,9 @@ CHARACTERS = [
     ("DA_Character_Killjoke", "Killjoke", (0.1, 0.8, 0.15, 1.0), "DA_Passive_Killjoke"),
     ("DA_Character_Glick", "Glick", (1.0, 0.85, 0.05, 1.0), "DA_Passive_Glick"),
     ("DA_Character_Wilqis", "Wilqis", (0.95, 0.95, 0.95, 1.0), "DA_Passive_Wilqis"),
-    # Slots 7 and 8: working names until the characters are named.
-    ("DA_Character_Slot7", "Slot7", (1.0, 0.45, 0.05, 1.0), "DA_Passive_Slot7"),
-    ("DA_Character_Slot8", "Slot8", (1.0, 0.35, 0.7, 1.0), "DA_Passive_Slot8"),
+    # Slots 7 and 8 are Veyro (black) and Rokka (pink); the assets keep their first names.
+    ("DA_Character_Slot7", "Veyro", (0.06, 0.06, 0.07, 1.0), "DA_Passive_Veyro"),
+    ("DA_Character_Slot8", "Rokka", (1.0, 0.35, 0.7, 1.0), "DA_Passive_Rokka"),
 ]
 
 
@@ -126,11 +135,14 @@ def main():
 
     for name, display_name, colour, passive_name in CHARACTERS:
         character, created = create_data_asset(CHARACTER_DATA_DIR, name, unreal.CharacterDefinition)
-        if created:
+        # Name, colour and passive are written to a new character, and to one that still has another name
+        # (slots 7 and 8 became Veyro and Rokka); a character with this name keeps what was set in the editor.
+        if created or str(character.get_editor_property("display_name")) != display_name:
             character.set_editor_property("display_name", display_name)
             character.set_editor_property("colour", unreal.LinearColor(*colour))
             character.set_editor_property("passive_definition", passives[passive_name])
             unreal.EditorAssetLibrary.save_loaded_asset(character)
+            unreal.log_warning("Character written: %s = %s" % (name, display_name))
         # The stat levels are written every time, also to a character that existed already.
         speed, acceleration, handling, ram = STAT_LEVELS[name]
         if speed + acceleration + handling + ram != STAT_LEVEL_BUDGET:
@@ -182,7 +194,8 @@ def main():
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             continue
         passive = unreal.EditorAssetLibrary.load_asset(path)
-        if not str(passive.get_editor_property("description")):
+        current = str(passive.get_editor_property("description"))
+        if not current or current == OLD_PASSIVE_DESCRIPTIONS.get(name):
             passive.set_editor_property("description", description)
             unreal.EditorAssetLibrary.save_loaded_asset(passive)
             unreal.log("description set: %s" % path)

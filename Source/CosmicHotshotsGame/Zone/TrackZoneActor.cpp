@@ -45,6 +45,14 @@ namespace
 	constexpr float ZoneMarkerStartShare = 0.2f;
 	const FLinearColor ZoneMarkerColour(1.f, 0.1f, 0.02f, 1.f);
 
+	// Dust Vortex (placeholder): bars standing on a ring around the eye, leaning into the turn, the whole ring turning.
+	constexpr int32 VortexBarCount = 6;
+	constexpr float VortexBarHeight = 700.f;
+	constexpr float VortexBarThickness = 45.f;
+	constexpr float VortexBarLean = 25.f;
+	constexpr float VortexTurnRate = 150.f;
+	const FLinearColor VortexBarColour(1.f, 0.45f, 0.05f, 1.f);
+
 	// Debug drawing (ch.Debug.Zones).
 	constexpr float ZoneDebugHeight = 150.f;
 	constexpr float ZoneDebugThickness = 6.f;
@@ -63,6 +71,9 @@ ATrackZone::ATrackZone()
 	Plate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Plate->SetMobility(EComponentMobility::Movable);
 	Plate->SetCastShadow(false);
+
+	VortexPivot = CreateDefaultSubobject<USceneComponent>(TEXT("VortexPivot"));
+	VortexPivot->SetupAttachment(RootComponent);
 
 	MeteorMarker = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeteorMarker"));
 	MeteorMarker->SetupAttachment(RootComponent);
@@ -136,6 +147,40 @@ void ATrackZone::UpdateLook()
 	}
 	Label->SetText(Definition->DisplayName);
 	Label->SetTextRenderColor(Definition->Colour.ToFColor(true));
+
+	// Dust Vortex: the turning bars, standing on the edge of the eye (the part that spins a car).
+	const bool bVortex = Definition->Type == ETrackZoneType::DustVortex;
+	if (bVortex && VortexBars.IsEmpty() && Plate->GetStaticMesh())
+	{
+		for (int32 Index = 0; Index < VortexBarCount; ++Index)
+		{
+			UStaticMeshComponent* Bar = NewObject<UStaticMeshComponent>(this);
+			Bar->SetMobility(EComponentMobility::Movable);
+			Bar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Bar->SetCastShadow(false);
+			Bar->SetStaticMesh(Plate->GetStaticMesh());
+			Bar->SetupAttachment(VortexPivot);
+			Bar->RegisterComponent();
+			if (!VortexMaterial)
+			{
+				VortexMaterial = MakeZoneMaterial(Bar, this, VortexBarColour);
+			}
+			else
+			{
+				Bar->SetMaterial(0, VortexMaterial);
+			}
+			VortexBars.Add(Bar);
+		}
+	}
+	for (int32 Index = 0; Index < VortexBars.Num(); ++Index)
+	{
+		const float Angle = 360.f * Index / VortexBars.Num();
+		const FRotator Around(0.f, Angle, 0.f);
+		VortexBars[Index]->SetVisibility(bVortex);
+		VortexBars[Index]->SetRelativeLocation(Around.RotateVector(FVector(Definition->CoreRadius, 0.0, VortexBarHeight * 0.5)));
+		VortexBars[Index]->SetRelativeRotation(FRotator(0.f, Angle, VortexBarLean));
+		VortexBars[Index]->SetRelativeScale3D(FVector(VortexBarThickness, VortexBarThickness, VortexBarHeight) / ZoneShapeSize);
+	}
 }
 
 void ATrackZone::Tick(float DeltaSeconds)
@@ -146,6 +191,11 @@ void ATrackZone::Tick(float DeltaSeconds)
 	if (!Definition || !World)
 	{
 		return;
+	}
+
+	if (Definition->Type == ETrackZoneType::DustVortex)
+	{
+		VortexPivot->AddLocalRotation(FRotator(0.f, VortexTurnRate * DeltaSeconds, 0.f));
 	}
 
 	// Meteor Cluster: show where the next meteor lands, growing until it does. The spot comes from the

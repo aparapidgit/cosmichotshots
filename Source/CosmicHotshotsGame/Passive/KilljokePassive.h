@@ -19,7 +19,7 @@ public:
 
 	/** Max speed multiplier while the bonus is on. Placeholder, tune by playtesting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Killjoke", meta = (ClampMin = "1.0"))
-	float MaxSpeedMultiplier = 1.05f;
+	float MaxSpeedMultiplier = 1.09f;
 
 	/** The bonus switches ON when the gap (seconds along the track) reaches this. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Killjoke", meta = (ClampMin = "0.0"))

@@ -51,6 +51,9 @@ void USparkPassive::Step(const FPassiveStepContext& Context)
 		Spec.FadeIn = Tuning->FadeIn;
 		Spec.FadeOut = Tuning->FadeOut;
 		Context.Modifiers->AddOrRefresh(Spec);
+		Spec.Stat = EVehicleStat::Acceleration;
+		Spec.Value = Tuning->AccelerationMultiplier;
+		Context.Modifiers->AddOrRefresh(Spec);
 	}
 	else
 	{

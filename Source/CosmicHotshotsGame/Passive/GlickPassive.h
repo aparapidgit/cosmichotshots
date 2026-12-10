@@ -20,11 +20,11 @@ public:
 
 	/** Knock-back Glick GIVES in side contact (1.4 = +40 %). Placeholder, tune by playtesting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Glick", meta = (ClampMin = "1.0"))
-	float SideRamPowerMultiplier = 1.4f;
+	float SideRamPowerMultiplier = 1.7f;
 
 	/** Knock-back Glick RECEIVES in side contact (0.5 = half). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Glick", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float SideSpeedLossMultiplier = 0.5f;
+	float SideSpeedLossMultiplier = 0.3f;
 };
 
 UCLASS()

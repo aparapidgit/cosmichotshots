@@ -22,7 +22,8 @@ ZONES = {
     "TurboHub": {
         "type": T.TURBO_HUB, "display_name": "Turbo Hub", "colour": (0.1, 1.0, 0.2),
         "half_length": 600.0, "half_width": 400.0,
-        "acceleration_multiplier": 2.5, "speed_multiplier": 1.2, "duration": 2.5, "fade_out": 1.0,
+        # Stronger (developer: the zones were hardly felt).
+        "acceleration_multiplier": 3.0, "speed_multiplier": 1.3, "duration": 3.0, "fade_out": 1.0,
     },
     "EnergyDock": {
         "type": T.ENERGY_DOCK, "display_name": "Energy Dock", "colour": (0.1, 0.6, 1.0),
@@ -36,12 +37,17 @@ ZONES = {
     },
     "Magnetonium": {
         "type": T.MAGNETONIUM, "display_name": "Magnetonium", "colour": (0.7, 0.2, 0.9),
-        "radius": 1500.0, "pull_acceleration": 1800.0, "along_track_share": 0.3,
+        # Placed at a wall (developer decision): it pulls cars into that wall. Strong enough to be felt across the track.
+        # Sideways only (along_track_share 0): with a pull along the track a car at the wall was held in place
+        # (9000 and 0.15: 335 put-backs at the magnets in 6 races on Track_Corners).
+        "radius": 3000.0, "pull_acceleration": 7000.0, "along_track_share": 0.0,
     },
     "DustVortex": {
         "type": T.DUST_VORTEX, "display_name": "Dust Vortex", "colour": (0.8, 0.65, 0.4),
-        "radius": 1100.0, "core_radius": 250.0, "pull_acceleration": 1500.0, "along_track_share": 1.0,
-        "speed_multiplier": 0.7, "duration": 0.3, "fade_out": 0.7, "control_loss_time": 0.8, "cooldown": 3.0,
+        # A car that gets into its eye loses control for 3 s and spins (developer decision).
+        "radius": 900.0, "core_radius": 600.0, "pull_acceleration": 3500.0, "along_track_share": 1.0,
+        "speed_multiplier": 0.7, "duration": 0.3, "fade_out": 0.7, "control_loss_time": 3.0, "cooldown": 4.0,
+        "spin_turns": 2.0, "spin_thrust_share": 0.2, "speed_loss_share": 0.3,
     },
     "ArrowsPad": {
         "type": T.ARROWS_PAD, "display_name": "Arrows Pad", "colour": (1.0, 0.85, 0.1),

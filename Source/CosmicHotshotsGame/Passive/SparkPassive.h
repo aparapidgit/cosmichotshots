@@ -17,9 +17,16 @@ class COSMICHOTSHOTSGAME_API USparkPassiveDefinition : public UPassiveDefinition
 public:
 	virtual TSubclassOf<UPassiveBase> GetPassiveClass() const override;
 
-	/** Max speed multiplier while last (1.06 = +6 %). Placeholder, tune by playtesting. */
+	/**
+	 * Max speed multiplier while last (1.12 = +12 %). Strong (developer decision: the last car needs a big
+	 * push; it was 1.06 and hardly felt). Placeholder, tune by playtesting.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spark", meta = (ClampMin = "1.0"))
-	float MaxSpeedMultiplier = 1.06f;
+	float MaxSpeedMultiplier = 1.12f;
+
+	/** Acceleration multiplier while last. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spark", meta = (ClampMin = "1.0"))
+	float AccelerationMultiplier = 1.4f;
 
 	/** Seconds Spark must be last before the bonus starts. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spark", meta = (ClampMin = "0.0"))

@@ -18,11 +18,11 @@ enum class ETrackZoneType : uint8
 	MeteorCluster,
 	/** A car driving through sends a wave that gives every OTHER car a short burst of acceleration. */
 	SpectralTower,
-	/** A magnetic rock pulls cars towards it, mostly sideways. */
+	/** A magnetic rock pulls cars towards it, mostly sideways. Placed at a wall, it pulls cars into that wall. */
 	Magnetonium,
 	/** Driving through refills boost segments. */
 	EnergyDock,
-	/** Slows the car and pulls it to the centre, where it briefly loses control. Boosting powers through. */
+	/** Slows the car and pulls it to the centre; in its eye the car loses control and spins. Boosting is not slowed. */
 	DustVortex,
 	/** Strong acceleration and a higher top speed for a few seconds. */
 	TurboHub,
@@ -106,7 +106,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Energy and hits", meta = (ClampMin = "0.0"))
 	float ControlLossTime = 0.f;
 
-	/** Share of its speed the car loses at once (meteor hit). */
+	/**
+	 * Dust Vortex: with the loss of control the car spins around its own axis this many turns (0 = no spin)
+	 * and has only this share of its thrust while it spins.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Energy and hits", meta = (ClampMin = "0.0"))
+	float SpinTurns = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Energy and hits", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpinThrustShare = 1.f;
+
+	/** Share of its speed the car loses at once (meteor hit, vortex eye). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Energy and hits", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SpeedLossShare = 0.f;
 

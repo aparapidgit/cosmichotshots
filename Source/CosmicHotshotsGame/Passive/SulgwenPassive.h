@@ -21,11 +21,11 @@ public:
 
 	/** Max speed gained per chain level (0.03 = +3 % per overtake). Placeholder, tune by playtesting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sulgwen", meta = (ClampMin = "0.0"))
-	float MaxSpeedPerLevel = 0.03f;
+	float MaxSpeedPerLevel = 0.04f;
 
 	/** Acceleration gained per chain level (0.05 = +5 % per overtake). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sulgwen", meta = (ClampMin = "0.0"))
-	float AccelerationPerLevel = 0.05f;
+	float AccelerationPerLevel = 0.1f;
 
 	/** Highest chain level; caps the total bonus. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sulgwen", meta = (ClampMin = "1"))

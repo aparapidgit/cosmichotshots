@@ -76,6 +76,8 @@ namespace
 	constexpr float HudAbilityBlockedColourShare = 0.5f;
 	// A passive's modifiers are named "Passive.<Character>"; the character assets are "DA_Character_<Character>".
 	const FString HudPassiveSourcePrefix(TEXT("Passive."));
+	// The modifiers a Timeless Speed puts on a slowed car (UVehicleAbilityComponent).
+	const FName HudItemSlowSource(TEXT("Item.Slow"));
 	const TCHAR* HudCharacterAssetPrefix = TEXT("DA_Character_");
 	const FLinearColor HudDimColour(0.75f, 0.75f, 0.75f, 1.f);
 
@@ -354,6 +356,17 @@ void URaceHudWidget::UpdateReset(const ARaceVehicle& OwnVehicle, float DeltaSeco
 		const int32 Filled = FMath::Clamp(FMath::FloorToInt32(SimState.ResetHoldProgress * HudResetBarCells), 0, HudResetBarCells);
 		ResetText->SetText(FText::Format(LOCTEXT("ResetHold", "RESET  [{0}{1}]"),
 			FText::FromString(FString::ChrN(Filled, TEXT('#'))), FText::FromString(FString::ChrN(HudResetBarCells - Filled, TEXT('-')))));
+	}
+	else if (SimState.ControlLossTimeRemaining > 0.f)
+	{
+		// The car does not answer the driver: say so and say why (a Timeless Speed makes the car sway by
+		// itself, which looked like an unmarked pull on the track), with the seconds left.
+		FNumberFormattingOptions OneDecimal;
+		OneDecimal.MinimumFractionalDigits = 1;
+		OneDecimal.MaximumFractionalDigits = 1;
+		const bool bSlowed = OwnVehicle.GetModifiers() && OwnVehicle.GetModifiers()->GetStack().HasSource(HudItemSlowSource);
+		ResetText->SetText(FText::Format(bSlowed ? LOCTEXT("ControlLostSlow", "TIMELESS SPEED: NO CONTROL  {0} s") : LOCTEXT("ControlLost", "NO CONTROL  {0} s"),
+			FText::AsNumber(SimState.ControlLossTimeRemaining, &OneDecimal)));
 	}
 	else
 	{

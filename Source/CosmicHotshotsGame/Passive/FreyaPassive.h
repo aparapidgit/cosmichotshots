@@ -20,11 +20,11 @@ public:
 
 	/** Max speed multiplier put on the overtaken car (0.93 = -7 %). Placeholder, tune by playtesting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Freya", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float VictimMaxSpeedMultiplier = 0.93f;
+	float VictimMaxSpeedMultiplier = 0.88f;
 
 	/** Seconds the overtaken car stays slowed at full effect. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Freya", meta = (ClampMin = "0.0"))
-	float Duration = 1.5f;
+	float Duration = 2.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Freya", meta = (ClampMin = "0.0"))
 	float FadeIn = 0.2f;

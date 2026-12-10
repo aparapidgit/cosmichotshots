@@ -362,9 +362,9 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 		}
 	}
 
-	// Malware race: which cars touched in the previous step, as driver ids, each pair once and in a fixed order.
+	// Which cars touched in the previous step, as driver ids, each pair once and in a fixed order
+	// (the Malware passes by touch; Rokka's passive slows the car she touches).
 	StepContactPairs.Reset();
-	if (Params.bMalware)
 	{
 		if (UVehicleContactSubsystem* Contacts = GetWorld()->GetSubsystem<UVehicleContactSubsystem>())
 		{
@@ -410,6 +410,7 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 		NewestView.NumInRace += View.bInRace ? 1 : 0;
 	}
 	NewestView.Events = StepEvents;
+	NewestView.ContactPairs = StepContactPairs;
 	NewestView.LeaderToSecondGap = StepState.LeaderToSecondGap;
 	NewestView.RaceTime = StepState.RaceTime;
 	NewestView.bRaceFinished = StepState.bRaceFinished;
