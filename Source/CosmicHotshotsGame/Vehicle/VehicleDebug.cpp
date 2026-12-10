@@ -102,6 +102,10 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Vehicle.Slipstream"), 1,
 		TEXT("1 = a car close behind another one builds a slipstream bonus (top speed, acceleration). 0 = off (for comparing)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> Terrain(
+		TEXT("ch.Vehicle.Terrain"), 1,
+		TEXT("1 = slow ground beside the road (grass, snow, mud, water) slows the car and lets it sink. 0 = it drives like the road (for comparing)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> StartBoostWindow(
 		TEXT("ch.Vehicle.StartBoost.Window"), UseAssetValue,
 		TEXT("Override the start boost window: seconds before GO in which the throttle press must begin. Negative = use the tuning data asset."), ECVF_Cheat);
@@ -201,6 +205,18 @@ namespace CosmicHotshots::VehicleCVars
 	TAutoConsoleVariable<float> ScreenshotTime(
 		TEXT("ch.Test.ScreenshotTime"), 0.f,
 		TEXT("Test helper: take one screenshot at this simulation time in seconds. 0 = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> AutopilotLateral(
+		TEXT("ch.Test.AutopilotLateral"), 0.f,
+		TEXT("Test helper: the scripted autopilot (ch.Test.ScriptedInput 6 or 9) drives this far (cm) to the right of the track line; negative = to the left. Past the road's half width it drives on the slow ground beside the road."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> AutopilotBoostAt(
+		TEXT("ch.Test.AutopilotBoostAt"), 0.f,
+		TEXT("Test helper: the scripted autopilot holds the boost button from this simulation time (s) for ch.Test.AutopilotBoostFor seconds. 0 = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> AutopilotBoostFor(
+		TEXT("ch.Test.AutopilotBoostFor"), 3.f,
+		TEXT("Test helper: how long (s) ch.Test.AutopilotBoostAt holds the boost button."), ECVF_Cheat);
 
 	TAutoConsoleVariable<int32> ScriptedInput(
 		TEXT("ch.Test.ScriptedInput"), 0,

@@ -271,6 +271,16 @@ struct FHoverSimState
 
 	bool IsShielded() const { return ShieldTimeRemaining > 0.f; }
 
+	/**
+	 * Slow ground under the car (grass, snow, mud, water beside the road; UHoverMovementComponent::StepSurface).
+	 * SurfaceName = the ground the two levels belong to, None on the road once both are back to 0.
+	 * Sink level = how much of the surface's sinking is on, slow level = how much of its slowing (0..1; a
+	 * running boost keeps the slow level down). Both move gradually so the edge of the road gives no jolt.
+	 */
+	FName SurfaceName;
+	float SurfaceSinkLevel = 0.f;
+	float SurfaceSlowLevel = 0.f;
+
 	/** True when a running shield takes the hit instead of the car; the shield is gone afterwards. */
 	bool AbsorbHit()
 	{

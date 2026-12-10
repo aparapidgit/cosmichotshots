@@ -12,6 +12,7 @@
 #include "Passive/PassiveBase.h"
 #include "Passive/VehiclePassiveComponent.h"
 #include "Ability/AbilityLookComponent.h"
+#include "Vehicle/VehicleSurfaceLookComponent.h"
 #include "Ability/VehicleAbilityComponent.h"
 #include "Zone/VehicleZoneComponent.h"
 #include "Vehicle/HoverMovementComponent.h"
@@ -180,6 +181,7 @@ ARaceVehicle::ARaceVehicle()
 	Zones = CreateDefaultSubobject<UVehicleZoneComponent>(TEXT("Zones"));
 	Ability = CreateDefaultSubobject<UVehicleAbilityComponent>(TEXT("Ability"));
 	AbilityLook = CreateDefaultSubobject<UAbilityLookComponent>(TEXT("AbilityLook"));
+	SurfaceLook = CreateDefaultSubobject<UVehicleSurfaceLookComponent>(TEXT("SurfaceLook"));
 
 	HoverMovement = CreateDefaultSubobject<UHoverMovementComponent>(TEXT("HoverMovement"));
 

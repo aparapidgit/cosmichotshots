@@ -81,6 +81,9 @@ CTRL = [
 # the start line at (0, 0) heading +x. ("line", length_m) or ("arc", radius_m, angle_deg); a positive angle
 # turns right. The path must end where it starts, heading the same way (build_centerline checks it).
 PATH = None
+# False = no walls are built: a track with slow ground beside the road builds its own at the outer
+# edge of that ground (create_track_terrain.py).
+BUILD_WALLS = True
 PATH_DENSE_STEP_M = 0.5
 PATH_CLOSE_TOLERANCE_M = 0.5
 
@@ -239,7 +242,7 @@ def build_in_unreal():
                        "Road_%03d" % i, FOLDER + "/Road")
 
             off = TRACK_WIDTH_M / 2 + WALL_THICK_M / 2
-            for side, nm in ((1, "L"), (-1, "R")):
+            for side, nm in (((1, "L"), (-1, "R")) if BUILD_WALLS else ()):
                 _spawn_box(sub, mesh,
                            (mid[0] + nx * off * side, mid[1] + ny * off * side,
                             mid[2] + WALL_HEIGHT_M / 2 - ROAD_THICK_M / 2),

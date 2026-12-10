@@ -26,6 +26,10 @@ namespace CosmicHotshots::VehicleCVars
 
 	/** 1 = slipstream bonus behind other cars, 0 = off (comparing). */
 	extern TAutoConsoleVariable<int32> Slipstream;
+	extern TAutoConsoleVariable<int32> Terrain;
+	extern TAutoConsoleVariable<float> AutopilotLateral;
+	extern TAutoConsoleVariable<float> AutopilotBoostAt;
+	extern TAutoConsoleVariable<float> AutopilotBoostFor;
 
 	/** Start boost overrides (window in s, kick in cm/s). Negative = use the asset. */
 	extern TAutoConsoleVariable<float> StartBoostWindow;

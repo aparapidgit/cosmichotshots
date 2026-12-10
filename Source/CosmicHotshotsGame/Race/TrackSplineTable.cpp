@@ -52,6 +52,65 @@ void FTrackSplineTable::Build(TArray<FVector> InPoints)
 	}
 }
 
+void FTrackSplineTable::SetStrips(TArray<FTrackSurfaceParams> InSurfaces, TArray<FTrackStripPoint> InLeft, TArray<FTrackStripPoint> InRight)
+{
+	if (InSurfaces.Num() == 0 || InLeft.Num() != Points.Num() || InRight.Num() != Points.Num())
+	{
+		Surfaces.Reset();
+		Strips[0].Reset();
+		Strips[1].Reset();
+		return;
+	}
+	Surfaces = MoveTemp(InSurfaces);
+	Strips[0] = MoveTemp(InLeft);
+	Strips[1] = MoveTemp(InRight);
+}
+
+float FTrackSplineTable::GetStripWidth(float Distance, bool bRightSide) const
+{
+	if (!HasStrips() || !IsValid())
+	{
+		return 0.f;
+	}
+	const TArray<FTrackStripPoint>& Side = Strips[bRightSide ? 1 : 0];
+	const float Wrapped = WrapDistance(Distance);
+	const int32 Segment = SegmentAtDistance(Wrapped);
+	const float SegmentLength = Distances[Segment + 1] - Distances[Segment];
+	const float Alpha = SegmentLength > 0.f ? (Wrapped - Distances[Segment]) / SegmentLength : 0.f;
+	return FMath::Lerp(Side[Segment].Width, Side[(Segment + 1) % Side.Num()].Width, Alpha);
+}
+
+float FTrackSplineTable::GetEdgeHalfWidth(float Distance, float LateralOffset) const
+{
+	return HalfWidth + GetStripWidth(Distance, LateralOffset > 0.f);
+}
+
+const FTrackSurfaceParams* FTrackSplineTable::GetSurfaceAt(float Distance, float LateralOffset) const
+{
+	if (!HasStrips() || !IsValid() || FMath::Abs(LateralOffset) <= HalfWidth)
+	{
+		return nullptr;
+	}
+	const bool bRightSide = LateralOffset > 0.f;
+	if (FMath::Abs(LateralOffset) > HalfWidth + GetStripWidth(Distance, bRightSide))
+	{
+		return nullptr;
+	}
+	// The surface of the nearer of the two points around the spot that has one (a strip's ends taper to nothing).
+	const TArray<FTrackStripPoint>& Side = Strips[bRightSide ? 1 : 0];
+	const float Wrapped = WrapDistance(Distance);
+	const int32 Segment = SegmentAtDistance(Wrapped);
+	const int32 Next = (Segment + 1) % Side.Num();
+	const float SegmentLength = Distances[Segment + 1] - Distances[Segment];
+	const bool bNearNext = SegmentLength > 0.f && (Wrapped - Distances[Segment]) > SegmentLength * 0.5f;
+	int32 Surface = Side[bNearNext ? Next : Segment].Surface;
+	if (Surface == INDEX_NONE)
+	{
+		Surface = Side[bNearNext ? Segment : Next].Surface;
+	}
+	return Surfaces.IsValidIndex(Surface) ? &Surfaces[Surface] : nullptr;
+}
+
 float FTrackSplineTable::GetCurvatureAtDistance(float Distance) const
 {
 	return IsValid() ? Curvatures[SegmentAtDistance(Distance)] : 0.f;

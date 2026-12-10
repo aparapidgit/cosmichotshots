@@ -114,8 +114,11 @@ void ARaceDebugHUD::DrawHUD()
 	// Speed and the input the car really got: the first thing to look at when the car feels slow.
 	const FHoverSimState& SimState = Vehicle->GetHoverMovement()->GetSimState();
 	const FVehicleInputState& StepInput = Vehicle->GetHoverMovement()->GetLastStepInput();
-	const FString Label = FString::Printf(TEXT("BOOST %d%%  (%d/%d)%s%s%s%s      %.0f / %.0f km/h   throttle %.2f  brake %.2f  steer %+.2f"),
-		FMath::RoundToInt(Charge * 100.f), FullSegments, Segments, BoostLabel, DriftLabel, ClosePassLabel, *SlipstreamLabel,
+	// Slow ground under the car and how much of its slowing is on (a boost takes it away).
+	const FString SurfaceLabel = SimState.SurfaceName.IsNone() ? FString()
+		: FString::Printf(TEXT("   GROUND %s %d%%"), *SimState.SurfaceName.ToString(), FMath::RoundToInt(SimState.SurfaceSlowLevel * 100.f));
+	const FString Label = FString::Printf(TEXT("BOOST %d%%  (%d/%d)%s%s%s%s%s      %.0f / %.0f km/h   throttle %.2f  brake %.2f  steer %+.2f"),
+		FMath::RoundToInt(Charge * 100.f), FullSegments, Segments, BoostLabel, DriftLabel, ClosePassLabel, *SlipstreamLabel, *SurfaceLabel,
 		SimState.ForwardSpeed * HudCmPerSecondToKmh, Vehicle->GetStats()->GetMaxSpeedKmh(), StepInput.Throttle, StepInput.Brake, StepInput.Steer);
 	DrawText(Label, FLinearColor::White, Left, Top + Height + LabelGap);
 #endif

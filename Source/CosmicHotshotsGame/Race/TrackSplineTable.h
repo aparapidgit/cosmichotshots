@@ -23,6 +23,27 @@ struct FTrackProjection
 	bool bValid = false;
 };
 
+/** What a slow surface does to a car on it: a plain copy of UTrackSurfaceDefinition for the physics step. */
+struct FTrackSurfaceParams
+{
+	FName Name;
+	float MaxSpeedMultiplier = 1.f;
+	float AccelerationMultiplier = 1.f;
+	/** How far the car sinks towards the ground (cm). */
+	float SinkDepth = 0.f;
+	/** Share of the slowing a running boost takes away (1 = all of it). */
+	float BoostCancelShare = 1.f;
+};
+
+/** The strip of slow ground beside the road at one table point, on one side. */
+struct FTrackStripPoint
+{
+	/** Width of the strip in cm, from the road edge outwards. 0 = the wall stands at the road edge. */
+	float Width = 0.f;
+	/** Index into the table's surfaces; INDEX_NONE = no strip here. */
+	int32 Surface = INDEX_NONE;
+};
+
 /** Track line point at a distance. */
 struct FTrackFrame
 {
@@ -63,6 +84,24 @@ public:
 	float GetHalfWidth() const { return HalfWidth; }
 	void SetHalfWidth(float InHalfWidth) { HalfWidth = InHalfWidth; }
 
+	// Slow ground beside the road. The half width above is the ROAD (the fast ground); where a track has
+	// a strip, the wall stands at the strip's outer edge instead of the road's. A track without strips
+	// answers all of these as if the wall stood at the road edge.
+
+	/** One entry per table point (as given to Build) and side. Surfaces are what the entries' indices point at. */
+	void SetStrips(TArray<FTrackSurfaceParams> InSurfaces, TArray<FTrackStripPoint> InLeft, TArray<FTrackStripPoint> InRight);
+
+	bool HasStrips() const { return Surfaces.Num() > 0; }
+
+	/** Width of the strip (cm) at a distance, on the right (true) or the left of the driving direction. */
+	float GetStripWidth(float Distance, bool bRightSide) const;
+
+	/** Centre line to the wall (cm) on the side LateralOffset points to: the road half width plus the strip there. */
+	float GetEdgeHalfWidth(float Distance, float LateralOffset) const;
+
+	/** The slow surface under a spot of the track, or null on the road (and on a track without strips). */
+	const FTrackSurfaceParams* GetSurfaceAt(float Distance, float LateralOffset) const;
+
 	/** Searches the whole loop. */
 	FTrackProjection Project(const FVector& Location) const;
 
@@ -89,4 +128,8 @@ private:
 	TArray<float> Curvatures;
 	float LapLength = 0.f;
 	float HalfWidth = 1500.f;
+
+	TArray<FTrackSurfaceParams> Surfaces;
+	/** [0] = left of the driving direction, [1] = right. Empty, or one entry per point. */
+	TArray<FTrackStripPoint> Strips[2];
 };

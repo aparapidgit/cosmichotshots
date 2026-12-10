@@ -103,6 +103,9 @@ namespace
 	 */
 	FVehicleInputState GetScriptedDriftBoostInput(double SimTime);
 
+	/** ch.Test.AutopilotLateral: the autopilot keeps its line this far (cm) from the wall. */
+	constexpr float AutopilotWallRoom = 250.f;
+
 	FVehicleInputState GetScriptedTestInput(int32 Mode, double SimTime)
 	{
 		constexpr int32 DriftBoostMode = 2;
@@ -698,6 +701,77 @@ void UHoverMovementComponent::StepRaceRewards(float SimTime, float DeltaTime)
 
 	StepSlipstream(Race, DeltaTime);
 	StepMalwareBonus(Race);
+	StepSurface(Race, DeltaTime);
+}
+
+void UHoverMovementComponent::StepSurface(const FRaceStepView& Race, float DeltaTime)
+{
+	using namespace CosmicHotshots;
+
+	// A track without slow ground: nothing to do, and nothing changes for the car.
+	if (!RecoveryTrack.IsValid() || !RecoveryTrack->HasStrips())
+	{
+		return;
+	}
+
+	const FTrackSurfaceParams* Under = nullptr;
+	if (VehicleCVars::Terrain.GetValueOnGameThread() != 0 && Race.Racers.IsValidIndex(RaceRacerId))
+	{
+		const FRaceStepRacer& Self = Race.Racers[RaceRacerId];
+		Under = RecoveryTrack->GetSurfaceAt(Self.TrackDistance, Self.LateralOffset);
+	}
+
+	if (Under && (Under != CurrentSurface || !bOnSurface))
+	{
+#if !UE_BUILD_SHIPPING
+		UE_LOG(LogCosmicVehicle, Log, TEXT("SURFACE in %s t=%.4f %s kmh=%.1f"),
+			*GetNameSafe(GetOwner()), Race.RaceTime, *Under->Name.ToString(), SimState.ForwardSpeed * CmPerSecondToKmh);
+#endif
+		CurrentSurface = Under;
+		SimState.SurfaceName = Under->Name;
+	}
+#if !UE_BUILD_SHIPPING
+	if (!Under && bOnSurface)
+	{
+		UE_LOG(LogCosmicVehicle, Log, TEXT("SURFACE out %s t=%.4f %s kmh=%.1f"),
+			*GetNameSafe(GetOwner()), Race.RaceTime, *SimState.SurfaceName.ToString(), SimState.ForwardSpeed * CmPerSecondToKmh);
+	}
+#endif
+	bOnSurface = Under != nullptr;
+
+	// Sinking and slowing come on and go off gradually. A running boost powers through the slowing.
+	const float Step = DeltaTime / Tuning->SurfaceBlendTime;
+	const float SlowTarget = !Under ? 0.f : (SimState.DriftBoost.IsBoosting() ? 1.f - Under->BoostCancelShare : 1.f);
+	SimState.SurfaceSinkLevel = FMath::Clamp(SimState.SurfaceSinkLevel + (Under ? Step : -Step), 0.f, 1.f);
+	SimState.SurfaceSlowLevel = SimState.SurfaceSlowLevel < SlowTarget
+		? FMath::Min(SimState.SurfaceSlowLevel + Step, SlowTarget) : FMath::Max(SimState.SurfaceSlowLevel - Step, SlowTarget);
+
+	if (FVehicleModifierStack* Stack = Modifiers ? &Modifiers->GetStack() : nullptr)
+	{
+		static const FName SurfaceSource(TEXT("Surface"));
+		if (CurrentSurface && SimState.SurfaceSlowLevel > 0.f)
+		{
+			FVehicleModifierSpec Spec;
+			Spec.SourceId = SurfaceSource;
+			Spec.Op = EVehicleModifierOp::Multiply;
+			Spec.Stat = EVehicleStat::MaxSpeed;
+			Spec.Value = FMath::Lerp(1.f, CurrentSurface->MaxSpeedMultiplier, SimState.SurfaceSlowLevel);
+			Stack->AddOrRefresh(Spec);
+			Spec.Stat = EVehicleStat::Acceleration;
+			Spec.Value = FMath::Lerp(1.f, CurrentSurface->AccelerationMultiplier, SimState.SurfaceSlowLevel);
+			Stack->AddOrRefresh(Spec);
+		}
+		else if (Stack->HasSource(SurfaceSource))
+		{
+			Stack->Remove(SurfaceSource, 0.f);
+		}
+	}
+
+	if (!Under && SimState.SurfaceSinkLevel <= 0.f && SimState.SurfaceSlowLevel <= 0.f)
+	{
+		CurrentSurface = nullptr;
+		SimState.SurfaceName = NAME_None;
+	}
 }
 
 void UHoverMovementComponent::StepSlipstream(const FRaceStepView& Race, float DeltaTime)
@@ -1186,7 +1260,23 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 		else
 		{
 			const bool bItemMode = ScriptedMode == ItemUseMode;
-			StepInput = (ScriptedMode == AutopilotMode || bItemMode) ? GetAutopilotInput(*Body, 0.f, 1.f, DeltaTime, 0.f) : GetScriptedTestInput(ScriptedMode, ElapsedSimTime);
+			const bool bAutopilot = ScriptedMode == AutopilotMode || bItemMode;
+			// The asked offset, kept off the wall: where the road has no slow ground beside it, the autopilot stays on the road.
+			float AutopilotLateral = CosmicHotshots::VehicleCVars::AutopilotLateral.GetValueOnAnyThread();
+			if (AutopilotLateral != 0.f && AutopilotTrack.IsValid() && AutopilotDistance >= 0.f)
+			{
+				const float Limit = FMath::Max(AutopilotTrack->GetEdgeHalfWidth(AutopilotDistance, AutopilotLateral) - AutopilotWallRoom, 0.f);
+				AutopilotLateral = FMath::Clamp(AutopilotLateral, -Limit, Limit);
+			}
+			StepInput = bAutopilot
+				? GetAutopilotInput(*Body, AutopilotLateral, 1.f, DeltaTime, 0.f)
+				: GetScriptedTestInput(ScriptedMode, ElapsedSimTime);
+			const float BoostAt = CosmicHotshots::VehicleCVars::AutopilotBoostAt.GetValueOnAnyThread();
+			if (bAutopilot && BoostAt > 0.f && ElapsedSimTime >= BoostAt
+				&& ElapsedSimTime < BoostAt + CosmicHotshots::VehicleCVars::AutopilotBoostFor.GetValueOnAnyThread())
+			{
+				StepInput.bBoost = true;
+			}
 			if (bItemMode)
 			{
 				// Mode 9: the autopilot, pressing the use-item button briefly at regular intervals.
@@ -1299,6 +1389,11 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 	const int32 AbilityUsesBefore = SimState.DriftBoost.AbilityUseCount;
 
 	FHoverSimParams StepParams = BuildSimParams();
+	// Slow ground takes some of the car's lift: it rides lower.
+	if (CurrentSurface)
+	{
+		StepParams.RideHeight = FMath::Max(StepParams.RideHeight - CurrentSurface->SinkDepth * SimState.SurfaceSinkLevel, 0.f);
+	}
 
 	// Track zones: they change the boost meter, the modifier stack and control loss themselves, and hand
 	// back a pull or push for this step, a one-off loss of speed (meteor) or a new place (Warp Gate).

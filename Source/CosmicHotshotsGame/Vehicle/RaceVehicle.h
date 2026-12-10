@@ -20,6 +20,7 @@ class UVehicleHullComponent;
 class UVehicleModifierComponent;
 class UVehicleAbilityComponent;
 class UAbilityLookComponent;
+class UVehicleSurfaceLookComponent;
 class UVehiclePassiveComponent;
 class UVehicleZoneComponent;
 class UVehicleStatsComponent;
@@ -157,6 +158,10 @@ protected:
 	/** Draws the placeholder looks of the active ability (clones, rings). Display only. */
 	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
 	TObjectPtr<UAbilityLookComponent> AbilityLook;
+
+	/** Draws the placeholder look of slow ground under the car (blocks thrown up, marks in the snow). Display only. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TObjectPtr<UVehicleSurfaceLookComponent> SurfaceLook;
 
 	/** What the track's zones do to this car. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")

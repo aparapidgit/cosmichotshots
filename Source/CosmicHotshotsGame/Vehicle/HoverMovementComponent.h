@@ -243,6 +243,15 @@ private:
 
 	/** Malware race: the carrier's speed bonus (URaceTuningData "Malware"), from the race view of the previous step. */
 	void StepMalwareBonus(const struct FRaceStepView& Race);
+
+	/**
+	 * Slow ground beside the road: finds the surface under the car (from the race's view of the previous
+	 * step) and sets the car's sinking and slowing. A running boost takes the slowing away.
+	 */
+	void StepSurface(const struct FRaceStepView& Race, float DeltaTime);
+	/** The surface the car's surface levels belong to; points into RecoveryTrack. Owned by the physics step. */
+	const struct FTrackSurfaceParams* CurrentSurface = nullptr;
+	bool bOnSurface = false;
 	float MalwareCarrierSpeedBonus = 0.f;
 	float MalwareCarrierAccelerationBonus = 0.f;
 

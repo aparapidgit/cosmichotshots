@@ -411,6 +411,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.01"))
 	float SlipstreamFadeTime = 0.8f;
 
+	/** Seconds for slow ground beside the road (grass, snow, mud, water) to take full hold of the car, and to let go of it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain", meta = (ClampMin = "0.01"))
+	float SurfaceBlendTime = 0.3f;
+
 	/** Top speed bonus at full slipstream (0.04 = +4 %). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
 	float SlipstreamMaxSpeedBonus = 0.04f;

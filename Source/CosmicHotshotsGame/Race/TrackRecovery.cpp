@@ -35,7 +35,9 @@ TOptional<FVehicleRespawn> FTrackRecovery::Step(const FTrackSplineTable& Track, 
 	}
 
 	const FTrackFrame Here = Track.GetFrameAtDistance(TrackDistance);
-	const bool bOffTrack = FMath::Abs(LateralOffset) > HalfWidth + Params.OffTrackMargin || Location.Z < Here.Location.Z - Params.FallDepth;
+	// Slow ground beside the road is part of the track: off it only past the wall on the car's side.
+	const float EdgeHalfWidth = FMath::Max(HalfWidth, Track.GetEdgeHalfWidth(TrackDistance, LateralOffset));
+	const bool bOffTrack = FMath::Abs(LateralOffset) > EdgeHalfWidth + Params.OffTrackMargin || Location.Z < Here.Location.Z - Params.FallDepth;
 	OffTrackSeconds = bOffTrack ? OffTrackSeconds + DeltaTime : 0.f;
 	const bool bUpsideDown = Rotation.GetUpVector().Z < UpsideDownUpZ;
 	UpsideDownSeconds = bUpsideDown ? UpsideDownSeconds + DeltaTime : 0.f;

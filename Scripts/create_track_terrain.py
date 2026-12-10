@@ -1,0 +1,294 @@
+"""
+create_track_terrain.py  -  Third grey-box track: "Terrain" (Cosmic Hotshots, UE 5.7)
+
+The test track for SLOW ground: the road has widenings of grass, mud, water and snow beside it in
+place of the walls, wider in some places and narrower in others; elsewhere the walls stand at the
+road as on the other tracks. Built by the same code as the test track (generate_test_track.py) for
+the road, checkpoints, grid, item boxes and race line; this script adds the strips of slow ground
+(ATrackSplineActor "Strips", which the race reads) and the walls at their outer edge.
+The two older tracks are not touched.
+
+Creates what is missing and never replaces what exists:
+  /Game/Maps/Track_Terrain             sun, sky light, sky; road, slow ground, walls, checkpoints, 8 grid slots,
+                                       item box clusters and the race line (TrackSplineActor)
+  /Game/Data/Tracks/DA_Track_Terrain   track definition (name, map, 3 laps)
+Needs /Game/Data/Surfaces/DA_Surface_* and /Game/VFX/Surfaces/MI_Surface_* (create_surface_assets.py first).
+Config/DefaultGame.ini lists the track (Tracks), so the track select screen offers it.
+
+Layout (24 m road, about 2.4 km, driven clockwise; radii of the centre line; metres from the start line):
+  start straight 420 m    grass on BOTH sides, 16 m wide, from 110 m (the wide open stretch)
+  right 120 m (90 deg)    the grass on the right goes on around the inside: a short cut that costs speed
+  straight 330 m          mud on the left, 6 m (the narrow strip)
+  right 90 m (90 deg)
+  straight 340 m          water on the right, 12 m
+  S-bend left / right 100 m, right 110 m (90 deg)   walls
+  straight 366 m          snow on the left, 10 m
+  right 100 m (90 deg), 75 m back to the start line
+
+HOW TO RUN (the editor must be closed)
+  UnrealEditor-Cmd.exe <project>.uproject -run=pythonscript -script="<this file>"
+  To rebuild the track actors of the existing map after changing the layout below, set the environment
+  variable CH_TRACK_REBUILD=1 first (only the folder "Track_Terrain" of that map is rebuilt).
+"""
+import math
+import os
+import sys
+
+import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import generate_test_track as track  # noqa: E402
+
+MAP_PATH = "/Game/Maps/Track_Terrain"
+TRACK_DATA_DIR = "/Game/Data/Tracks"
+TRACK_ASSET = "DA_Track_Terrain"
+TRACK_DISPLAY_NAME = "Terrain"
+DEFAULT_LAPS = 3
+SURFACE_DIR = "/Game/Data/Surfaces"
+SURFACE_MATERIAL_DIR = "/Game/VFX/Surfaces"
+
+# ---------------------------------------------------------------- layout
+# Straight lines and arcs from the start line; a positive angle turns right. The straights of 366.17 m
+# and 74.72 m are solved so that the loop closes exactly.
+PATH = [
+    ("line", 420.0),
+    ("arc", 120.0, 90.0),
+    ("line", 330.0),
+    ("arc", 90.0, 90.0),
+    ("line", 340.0),
+    ("arc", 100.0, -35.0), ("arc", 100.0, 35.0),   # S-bend
+    ("line", 60.0),
+    ("arc", 110.0, 90.0),
+    ("line", 366.1695911422016),
+    ("arc", 100.0, 90.0),
+    ("line", 74.71528727020923),
+]
+TRACK_WIDTH_M = 24.0
+SAMPLE_STEP_M = 4.0
+SEGMENT_OVERLAP = 1.5
+HILLS = []                                       # flat: rises and jumps come with the later track elements
+ITEM_BOX_SPOTS = [0.084, 0.15, 0.33, 0.53, 0.80, 0.87]   # all on straights, on the road
+ITEM_BOX_LATERAL_M = [-7.0, 0.0, 7.0]
+FOLDER = "Track_Terrain"
+
+# Slow ground beside the road: (from m, to m, side, width m, taper m, surface). Metres from the start line
+# along the centre line; side "R" = right of the driving direction (the inside of this clockwise track).
+# A strip widens from nothing over its taper at each end, so the wall at its outer edge has no step. The taper
+# is about 7 times the width: the wall closes in at about 8 degrees (at 17 to 20 degrees a car on the strip
+# hit it hard at the strip's end).
+STRIPS = [
+    (110.0, 640.0, "R", 16.0, 110.0, "Grass"),   # start straight and around the inside of the first corner
+    (110.0, 410.0, "L", 16.0, 110.0, "Grass"),
+    (630.0, 930.0, "L", 6.0, 42.0, "Mud"),
+    (1090.0, 1410.0, "R", 12.0, 85.0, "Water"),
+    (1790.0, 2130.0, "L", 10.0, 70.0, "Snow"),
+]
+# The floor of a strip reaches this far (m) past its wall, so no gap shows where the wall is slanted.
+STRIP_FLOOR_EXTRA_M = 1.0
+# Wall pieces share their end points; a little extra length hides the hairline between two of them.
+WALL_OVERLAP = 1.05
+# A strip narrower than this (m) at both ends of a road piece gets no floor there.
+STRIP_MIN_WIDTH_M = 0.05
+
+# Placeholder lighting (degrees, cm).
+SUN_PITCH = -50.0
+SUN_YAW = 35.0
+LIGHTS_HEIGHT = 2000.0
+
+
+def apply_layout():
+    """The generator reads its layout from module settings: put this track's values there."""
+    track.PATH = PATH
+    track.TRACK_WIDTH_M = TRACK_WIDTH_M
+    track.SAMPLE_STEP_M = SAMPLE_STEP_M
+    track.SEGMENT_OVERLAP = SEGMENT_OVERLAP
+    track.HILLS = HILLS
+    track.ITEM_BOX_SPOTS = ITEM_BOX_SPOTS
+    track.ITEM_BOX_LATERAL_M = ITEM_BOX_LATERAL_M
+    track.FOLDER = FOLDER
+    track.BUILD_WALLS = False
+
+
+def add_lights():
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    above = unreal.Vector(0.0, 0.0, LIGHTS_HEIGHT)
+    sun = actors.spawn_actor_from_class(unreal.DirectionalLight, above, unreal.Rotator(roll=0.0, pitch=SUN_PITCH, yaw=SUN_YAW))
+    sun.get_component_by_class(unreal.DirectionalLightComponent).set_mobility(unreal.ComponentMobility.MOVABLE)
+    sky_light = actors.spawn_actor_from_class(unreal.SkyLight, above)
+    sky_component = sky_light.get_component_by_class(unreal.SkyLightComponent)
+    sky_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    sky_component.set_editor_property("real_time_capture", True)
+    actors.spawn_actor_from_class(unreal.SkyAtmosphere, above)
+
+
+def find_spline_actor(sub):
+    for actor in sub.get_all_level_actors():
+        if isinstance(actor, unreal.TrackSplineActor):
+            return actor
+    return None
+
+
+def set_strips(actor, spline, point_count, lap_length_m):
+    """Writes STRIPS into the race line actor, as distances along its spline (what the race reads)."""
+    def spline_distance(metres):
+        # Spline point i is centre line point i; between two points the spline distance is taken in proportion.
+        position = (metres % lap_length_m) / lap_length_m * point_count
+        index = int(position) % point_count
+        here = spline.get_distance_along_spline_at_spline_point(index)
+        after = spline.get_distance_along_spline_at_spline_point(index + 1) if index + 1 < point_count else spline.get_spline_length()
+        return here + (after - here) * (position - int(position))
+
+    spans = []
+    for start_m, end_m, side, width_m, taper_m, surface_name in STRIPS:
+        surface = unreal.EditorAssetLibrary.load_asset("%s/DA_Surface_%s" % (SURFACE_DIR, surface_name))
+        if surface is None:
+            unreal.log_error("no surface %s: run create_surface_assets.py first. Strip left out." % surface_name)
+            continue
+        span = unreal.TrackStripSpan()
+        span.set_editor_property("start_distance", spline_distance(start_m))
+        span.set_editor_property("end_distance", spline_distance(end_m))
+        span.set_editor_property("right_side", side == "R")
+        span.set_editor_property("width", width_m * track.UU)
+        span.set_editor_property("taper_length", taper_m * track.UU)
+        span.set_editor_property("surface", surface)
+        spans.append(span)
+    actor.set_editor_property("strips", spans)
+
+
+def surface_material_at(metres, side, lap_length_m, materials):
+    """Material of the strip that covers a spot (the widest one there, as the race picks it)."""
+    best, best_width = None, 0.0
+    for start_m, end_m, strip_side, width_m, taper_m, surface_name in STRIPS:
+        span = (end_m - start_m) % lap_length_m
+        along = (metres - start_m) % lap_length_m
+        if strip_side != side or along > span:
+            continue
+        taper = min(taper_m, span * 0.5)
+        width = width_m * (min(1.0, along / taper, (span - along) / taper) if taper > 0.0 else 1.0)
+        if width >= best_width:
+            best, best_width = surface_name, width
+    return materials.get(best)
+
+
+def build_terrain(sub):
+    """Floors of slow ground and the walls of the whole track, at the outer edge the race line actor reports."""
+    actor = find_spline_actor(sub)
+    if actor is None:
+        unreal.log_error("no race line actor: slow ground and walls not built")
+        return
+    spline = actor.get_component_by_class(unreal.SplineComponent)
+    pts, length = track.build_centerline()
+    count = len(pts)
+    set_strips(actor, spline, count, length)
+
+    mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube.Cube")
+    materials = {}
+    for _, _, _, _, _, surface_name in STRIPS:
+        materials[surface_name] = unreal.EditorAssetLibrary.load_asset("%s/MI_Surface_%s" % (SURFACE_MATERIAL_DIR, surface_name))
+
+    half = TRACK_WIDTH_M * 0.5
+    spline_length = spline.get_spline_length()
+
+    def right_at(index):
+        # Horizontal unit vector to the right of the driving direction at a centre line point.
+        before, after = pts[(index - 1) % count], pts[(index + 1) % count]
+        yaw = math.atan2(after[1] - before[1], after[0] - before[0])
+        return -math.sin(yaw), math.cos(yaw)
+
+    def width_at(index, right_side):
+        distance = spline.get_distance_along_spline_at_spline_point(index % count) if index % count else 0.0
+        return actor.get_strip_width_at_spline_distance(min(distance, spline_length), right_side) / track.UU
+
+    step = length / count
+    for i in range(count):
+        a, b = pts[i], pts[(i + 1) % count]
+        ra, rb = right_at(i), right_at(i + 1)
+        seg_yaw = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+        seg_len = math.hypot(b[0] - a[0], b[1] - a[1])
+        mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+        rm = (-math.sin(math.radians(seg_yaw)), math.cos(math.radians(seg_yaw)))
+        lift = 0.003 * (i % 2)  # tiny offset against z-fighting, as the road has
+
+        for sign, name, right_side in ((1.0, "R", True), (-1.0, "L", False)):
+            wa, wb = width_at(i, right_side), width_at(i + 1, right_side)
+
+            # Wall from the outer edge at this point to the outer edge at the next one.
+            pa = (a[0] + ra[0] * sign * (half + wa), a[1] + ra[1] * sign * (half + wa))
+            pb = (b[0] + rb[0] * sign * (half + wb), b[1] + rb[1] * sign * (half + wb))
+            wall_yaw = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+            out = (-math.sin(wall_yaw) * sign, math.cos(wall_yaw) * sign)
+            wall_len = math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * WALL_OVERLAP
+            centre = ((pa[0] + pb[0]) * 0.5 + out[0] * track.WALL_THICK_M * 0.5,
+                      (pa[1] + pb[1]) * 0.5 + out[1] * track.WALL_THICK_M * 0.5,
+                      mid[2] + track.WALL_HEIGHT_M * 0.5 - track.ROAD_THICK_M * 0.5)
+            track._spawn_box(sub, mesh, centre, math.degrees(wall_yaw), 0.0,
+                             (wall_len, track.WALL_THICK_M, track.WALL_HEIGHT_M),
+                             "Wall%s_%03d" % (name, i), FOLDER + "/Walls")
+
+            # Floor of the slow ground, flush with the road.
+            widest = max(wa, wb)
+            if widest < STRIP_MIN_WIDTH_M:
+                continue
+            floor_width = widest + STRIP_FLOOR_EXTRA_M
+            offset = half + floor_width * 0.5
+            floor = track._spawn_box(sub, mesh,
+                                     (mid[0] + rm[0] * sign * offset, mid[1] + rm[1] * sign * offset,
+                                      mid[2] - track.ROAD_THICK_M * 0.5 + lift),
+                                     seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, floor_width, track.ROAD_THICK_M),
+                                     "Ground%s_%03d" % (name, i), FOLDER + "/Terrain")
+            material = surface_material_at((i + 0.5) * step, name, length, materials)
+            if material is not None:
+                floor.static_mesh_component.set_material(0, material)
+    unreal.log_warning("slow ground and walls built: %d strips" % len(STRIPS))
+
+
+def create_map():
+    exists = unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH)
+    rebuild = os.environ.get("CH_TRACK_REBUILD", "") == "1"
+    if exists and not rebuild:
+        unreal.log_warning("exists, left as it is: %s" % MAP_PATH)
+        return
+
+    if exists:
+        world = unreal.EditorLoadingAndSavingUtils.load_map(MAP_PATH)
+    else:
+        world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    if world is None:
+        unreal.log_error("could not open a map for %s" % MAP_PATH)
+        return
+    if not exists:
+        world.get_world_settings().set_editor_property("default_game_mode", unreal.RaceGameMode)
+        add_lights()
+
+    apply_layout()
+    track.build_in_unreal()
+    build_terrain(unreal.get_editor_subsystem(unreal.EditorActorSubsystem))
+
+    if unreal.EditorLoadingAndSavingUtils.save_map(world, MAP_PATH):
+        unreal.log_warning("%s: %s" % ("rebuilt" if exists else "created", MAP_PATH))
+    else:
+        unreal.log_error("saving %s failed" % MAP_PATH)
+
+
+def create_track_definition():
+    path = "%s/%s" % (TRACK_DATA_DIR, TRACK_ASSET)
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.log_warning("exists, left as it is: %s" % path)
+        return
+    asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(TRACK_ASSET, TRACK_DATA_DIR, unreal.TrackDefinition, unreal.DataAssetFactory())
+    if asset is None:
+        unreal.log_error("could not create %s" % path)
+        return
+    asset.set_editor_property("display_name", TRACK_DISPLAY_NAME)
+    asset.set_editor_property("map", unreal.SoftObjectPath("%s.%s" % (MAP_PATH, MAP_PATH.rsplit("/", 1)[1])))
+    asset.set_editor_property("default_laps", DEFAULT_LAPS)
+    unreal.EditorAssetLibrary.save_loaded_asset(asset)
+    unreal.log_warning("created: %s" % path)
+
+
+def main():
+    create_map()
+    create_track_definition()
+
+
+main()
