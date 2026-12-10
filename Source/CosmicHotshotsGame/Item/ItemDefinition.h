@@ -46,9 +46,23 @@ struct FItemHit
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SpeedKeep = 0.6f;
 
-	/** Sideways push (cm/s). */
+	/**
+	 * Sideways push (cm/s), away from whoever hit the car. Strong (developer decision): the car is thrown out
+	 * of the lane, so the driver who hit it does not run into it.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
-	float SlideSpeed = 400.f;
+	float SlideSpeed = 1200.f;
+
+	/** The push goes the other way when the wall on its side is nearer than this (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
+	float SlideMinRoom = 500.f;
+
+	/**
+	 * While it spins the car is easy to push aside (developer decision): multiplier of its Stability and its
+	 * RamPower, so a car that runs into it shoves it away and loses little speed itself.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float ContactWeight = 0.4f;
 
 	/**
 	 * Share of its thrust (throttle and boost) the car has while it spins. Low, so the car does not win its

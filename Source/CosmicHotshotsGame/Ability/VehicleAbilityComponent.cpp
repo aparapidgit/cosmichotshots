@@ -30,6 +30,7 @@ namespace
 	const FName ShieldSource(TEXT("Item.Shield"));
 	/** Modifier source of a slow-down an item put on the car. */
 	const FName ItemSlowSource(TEXT("Item.Slow"));
+	const FName ItemHitSource(TEXT("Item.Hit"));
 
 	const TCHAR* AbilityBlockText(EAbilityBlock Block)
 	{
@@ -149,9 +150,24 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			Result.VelocityScale *= Effect.SpeedKeep;
 			if (Effect.SlideSpeed != 0.f && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
 			{
-				// The sideways push, delivered as one step of acceleration.
-				const FVector TrackRight = Track->GetFrameAtDistance(Track->Project(Location).Distance).Right;
-				Result.Acceleration += TrackRight * (Effect.SlideSpeed / DeltaTime);
+				// The sideways push, delivered as one step of acceleration; away from a wall that is near.
+				const FTrackProjection Here = Track->Project(Location);
+				const float Room = Track->GetHalfWidth() - Here.LateralOffset * FMath::Sign(Effect.SlideSpeed);
+				const float Slide = Room < Effect.SlideMinRoom ? -Effect.SlideSpeed : Effect.SlideSpeed;
+				Result.Acceleration += Track->GetFrameAtDistance(Here.Distance).Right * (Slide / DeltaTime);
+			}
+			if (Modifiers && !FMath::IsNearlyEqual(Effect.SpinContactWeight, 1.f))
+			{
+				// Easy to push aside while it has no control.
+				for (const EVehicleStat Stat : { EVehicleStat::Stability, EVehicleStat::RamPower })
+				{
+					FVehicleModifierSpec Spec;
+					Spec.SourceId = ItemHitSource;
+					Spec.Stat = Stat;
+					Spec.Value = Effect.SpinContactWeight;
+					Spec.Duration = Effect.ControlLossTime;
+					Modifiers->AddOrRefresh(Spec);
+				}
 			}
 			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s control lost for %.2f s, spin %.1f turns, speed x%.2f, slide %.0f, thrust x%.2f"),
 				*VehicleName, Effect.ControlLossTime, Effect.SpinTurns, Effect.SpeedKeep, Effect.SlideSpeed, Effect.SpinThrustShare);

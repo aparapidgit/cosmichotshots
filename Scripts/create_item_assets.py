@@ -25,7 +25,11 @@ HIT = unreal.ItemHit()
 HIT.set_editor_property("control_loss_time", 3.0)
 HIT.set_editor_property("spin_turns", 2.0)
 HIT.set_editor_property("speed_keep", 0.6)
-HIT.set_editor_property("slide_speed", 400.0)
+# Thrown out of the lane (developer decision: whoever hit the car must not run into it), away from a near wall,
+# and easy to push aside while it spins (multiplier of its Stability and RamPower).
+HIT.set_editor_property("slide_speed", 1600.0)
+HIT.set_editor_property("slide_min_room", 700.0)
+HIT.set_editor_property("contact_weight", 0.4)
 # Share of its thrust the car has while it spins (low: no winning the speed back before the spin is over).
 HIT.set_editor_property("thrust_share", 0.2)
 
@@ -35,6 +39,7 @@ WALL_HIT.set_editor_property("control_loss_time", 2.0)
 WALL_HIT.set_editor_property("spin_turns", 2.0)
 WALL_HIT.set_editor_property("speed_keep", 0.6)
 WALL_HIT.set_editor_property("slide_speed", 400.0)
+WALL_HIT.set_editor_property("contact_weight", 0.4)
 WALL_HIT.set_editor_property("thrust_share", 0.2)
 
 # item id: (definition class, name of the effect class, values). Times in s, distances in cm.
@@ -45,6 +50,7 @@ SWEEP_HIT.set_editor_property("control_loss_time", 4.0)
 SWEEP_HIT.set_editor_property("spin_turns", 2.0)
 SWEEP_HIT.set_editor_property("speed_keep", 0.85)
 SWEEP_HIT.set_editor_property("slide_speed", 200.0)
+SWEEP_HIT.set_editor_property("contact_weight", 0.4)
 SWEEP_HIT.set_editor_property("thrust_share", 0.5)
 
 # Developer decision: the comeback items (Dark Stratus, Timeless Speed) come only to a car this far (cm along

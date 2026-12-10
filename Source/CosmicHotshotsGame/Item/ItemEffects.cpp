@@ -27,6 +27,8 @@ bool FItemUseContext::QueueHitOn(int32 OtherId, const FItemHit& Hit, float Side)
 	Effect.SpinTurns = Hit.SpinTurns * Side;
 	Effect.SpeedKeep = Hit.SpeedKeep;
 	Effect.SlideSpeed = Hit.SlideSpeed * Side;
+	Effect.SlideMinRoom = Hit.SlideMinRoom;
+	Effect.SpinContactWeight = Hit.ContactWeight;
 	Effect.SpinThrustShare = Hit.ThrustShare;
 	return QueueEffectOn(OtherId, Effect);
 }

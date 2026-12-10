@@ -47,6 +47,13 @@ struct FAbilityRemoteEffect
 	float SpinTurns = 0.f;
 	float SpeedKeep = 1.f;
 	float SlideSpeed = 0.f;
+	/** The push goes the other way when the wall on its side is nearer than this (cm). */
+	float SlideMinRoom = 0.f;
+	/**
+	 * While it has no control the car is this easy to push: multiplier of its Stability (how well it holds
+	 * against a push) and its RamPower (how hard it pushes back). 1 = as always.
+	 */
+	float SpinContactWeight = 1.f;
 	/** With a spin: share of its thrust the car has while it spins. */
 	float SpinThrustShare = 1.f;
 	/**
