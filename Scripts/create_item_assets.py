@@ -96,8 +96,10 @@ ITEMS = {
     # The cars ahead of the user are slowed and have no control for a few seconds; the ones behind are spared.
     "TimelessSpeed": (unreal.TimelessSpeedItemDefinition, "TimelessSpeedItemEffect", {
         "display_name": "Timeless Speed",
-        "duration": 4.5, "max_speed_multiplier": 0.7, "acceleration_multiplier": 0.7, "fade_out": 0.5,
-        "control_loss_time": 4.5, "speed_keep": 0.8, "spare_cars_behind": True,
+        # Developer decision: the slowed car must nearly stop, not slide on fast (it was x0.7 top speed, 80 % of
+        # its speed kept).
+        "duration": 4.5, "max_speed_multiplier": 0.3, "acceleration_multiplier": 0.5, "fade_out": 0.5,
+        "control_loss_time": 4.5, "speed_keep": 0.4, "spare_cars_behind": True,
         # The slowed cars sway left and right by themselves: cm/s^2, seconds per swing, room kept to a wall (cm).
         "sway_acceleration": 2500.0, "sway_period": 1.5, "sway_wall_margin": 300.0,
     }),
