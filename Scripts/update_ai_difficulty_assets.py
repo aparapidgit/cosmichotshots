@@ -44,7 +44,7 @@ AI_DIFFICULTIES = {
     # 2600); Track_Corners winner about 165 s (Hard about 160 s). Was 0.99 / 2400 / 0.9 / 2000, boost only in
     # bends up to 0.00006 and slips at 0.05 (about 167.6 s): the developer found that too easy when drifting.
     "DA_AIDifficulty_Normal": {
-        "top_speed_factor": 1.0, "corner_acceleration": 3800.0, "corner_steering_share": 1.0, "planned_braking": 2300.0,
+        "top_speed_factor": 0.99, "corner_acceleration": 3100.0, "corner_steering_share": 1.0, "planned_braking": 2300.0,
         "apex_offset": 800.0, "apex_full_curvature": 0.00005, "wall_margin": 250.0, "wall_hug_clearance": 90.0,
         "item_box_max_sidestep": 600.0, "steering_speed": 6.0,
         # Zones: goes around what is not too far off its line, reaches helpful ones nearby.
