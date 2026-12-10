@@ -30,7 +30,12 @@ enum class ETrackObjectType : uint8
 	/** A small round trap: a car whose centre comes within its trigger radius sets it off. */
 	Mine,
 	/** A wall across the whole track with moving holes: a car that crosses it outside a hole sets it off. */
-	Wallmesh
+	Wallmesh,
+	/**
+	 * A piece of a glowing trail (Veyro's ability, not an item): a round spot like a mine that is gone after
+	 * a while, never hurts the car that left it, and that projectiles fly over.
+	 */
+	Trail
 };
 
 /** One hole of a Wallmesh. It swings sideways around its base position. */
@@ -62,8 +67,22 @@ struct FTrackObject
 	float TrackDistance = 0.f;
 	float Lateral = 0.f;
 
-	/** Mine: a car's centre this close (cm) sets it off. */
+	/** Mine, trail: a car's centre this close (cm) sets it off. */
 	float TriggerRadius = 0.f;
+
+	/** Trail: seconds until it is gone by itself (0 = it stays), and whether the car that left it can cross it. */
+	float TimeRemaining = 0.f;
+	bool bSpareOwner = false;
+	/** Trail: a car that set off a piece is not caught by any trail again for this long (s), so it does not slide from piece to piece. */
+	float RehitDelay = 0.f;
+	/**
+	 * Trail: the trail this piece belongs to (UItemSystemComponent::NewTrailId; 0 = none) and the number of cars
+	 * one trail catches (0 = no limit). Once it caught that many, all its pieces are gone.
+	 */
+	int32 TrailId = 0;
+	int32 TrailMaxHits = 0;
+	/** Set by QueueTrackObject: the step it was asked for in. */
+	float QueuedAtSimTime = 0.f;
 
 	/** Wallmesh: its holes, half the track's width and half the width of a car (a car fits a hole only with its whole body). */
 	TArray<FWallHole, TInlineAllocator<4>> Holes;

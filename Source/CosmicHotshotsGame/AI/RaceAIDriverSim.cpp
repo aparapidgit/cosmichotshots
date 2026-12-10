@@ -263,7 +263,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// car in the way, is worth braking for.
 	const float CruiseSpeed = Params.TopSpeed * Params.TopSpeedFactor;
 	const bool bBoostRunning = State.bBoostHeld && Input.bBoosting;
-	const float TopTarget = bBoostRunning ? FMath::Max(Params.BoostTopSpeed, CruiseSpeed) : CruiseSpeed;
+	// A free boost runs without the button: the driver uses its speed too instead of braking against it.
+	const float TopTarget = bBoostRunning || Input.bJetBoosting ? FMath::Max(Params.BoostTopSpeed, CruiseSpeed) : CruiseSpeed;
 	const float BrakeLookahead = FMath::Min(Speed * Speed / (2.f * Params.PlannedBraking) + BrakeLookaheadMargin, BrakeLookaheadMax);
 	float HazardSpeed = TNumericLimits<float>::Max();
 	const bool bDriftsCorners = Params.bUseDrift && Params.bDriftWithoutBraking && Speed >= Params.DriftMinSpeed;
@@ -622,6 +623,21 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		{
 			// It is behind: brake until it arrives.
 			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(ChaseCar->Speed - Params.MalwareBrakeSpeedDrop, Params.MalwareBrakeMinSpeed));
+		}
+	}
+	// A running ram ability (Rokka): the rival it names is driven into the same way. The free boost is
+	// already running, so the driver does not press its own.
+	bool bRamChase = false;
+	if (!ChaseCar && Input.RamTargetRacerId != INDEX_NONE)
+	{
+		for (const FRaceAIOtherCar& Other : Input.Others)
+		{
+			if (Other.RacerId == Input.RamTargetRacerId)
+			{
+				ChaseCar = &Other;
+				ChaseAhead = Track.WrappedDelta(Distance, Other.TrackDistance);
+				bRamChase = true;
+			}
 		}
 	}
 	// Malware race: the carrier is close behind this car: get away from it.
@@ -1040,7 +1056,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// A pass forced after queueing: what is in the meter is enough.
 			StartReason = Input.BoostCharge >= BoostStopCharge ? ERaceAIBoostReason::Pass : ERaceAIBoostReason::None;
 		}
-		else if (ChaseCar && ChaseAhead > 0.f)
+		else if (ChaseCar && ChaseAhead > 0.f && !bRamChase)
 		{
 			// Malware race: catch the car to pass the Malware to, with whatever is in the meter.
 			StartReason = Input.BoostCharge >= MalwareBoostMinCharge ? ERaceAIBoostReason::Pass : ERaceAIBoostReason::None;

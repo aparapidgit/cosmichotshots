@@ -26,6 +26,7 @@
 class FTrackSplineTable;
 class FVehicleModifierStack;
 class UActiveAbilityBase;
+class UItemSystemComponent;
 class URaceTrackerComponent;
 struct FRaceStepRacer;
 struct FRaceStepView;
@@ -85,6 +86,18 @@ struct FAbilityRemoteEffect
 	/** A pull or push (cm/s^2, world space) for Duration seconds. */
 	FVector Acceleration = FVector::ZeroVector;
 	float Duration = 0.f;
+	/**
+	 * The pull or push follows the track instead: AlongTrackAcceleration (cm/s^2, negative = backwards) along
+	 * the track where the car is in each step, for Duration seconds, so it goes around a bend and not into its wall.
+	 */
+	bool bAlongTrack = false;
+	float AlongTrackAcceleration = 0.f;
+	/** The car passes through other cars for this long (s), as after a put-back. */
+	float GhostTime = 0.f;
+	/** A running Jet Boost ends now (an ability that gave a free boost ended early). */
+	bool bEndJetBoost = false;
+	/** Something done TO the car that takes neither boost nor control (a pull back): a running shield takes it as well. */
+	bool bHostile = false;
 };
 
 /** What an ability sees when it is asked whether it can fire, and when it fires. */
@@ -98,6 +111,10 @@ struct FAbilityContext
 	FVehicleModifierStack* Modifiers = nullptr;
 	URaceTrackerComponent* Tracker = nullptr;
 	const FTrackSplineTable* Track = nullptr;
+	/** The race's item system, for abilities that leave something on the track (QueueTrackObject). May be null. */
+	UItemSystemComponent* Items = nullptr;
+	/** Is this car in a drift in this step? */
+	bool bDrifting = false;
 
 	const FRaceStepRacer& Self() const;
 
@@ -188,6 +205,15 @@ public:
 	 */
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const { return true; }
 
+	/**
+	 * Called in every step while the ability runs (the steps after the one it fired in), for abilities that
+	 * do something for as long as they last. Return false to end the ability now.
+	 */
+	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) { return true; }
+
+	/** Computer drivers: the racer to drive INTO while the ability runs (INDEX_NONE = nobody), after the last StepActive. */
+	virtual int32 GetAIChaseTarget() const { return INDEX_NONE; }
+
 protected:
 	/** Does the track run (nearly) straight from this distance along it, as far as the definition's AIStraightLength? */
 	bool IsTrackStraightFrom(const FAbilityContext& Context, float TrackDistance) const;
@@ -200,36 +226,85 @@ private:
 	TObjectPtr<const UActiveAbilityDefinition> Definition;
 };
 
-// ---------------------------------------------------------------------------- Freya: shared surge
+// ---------------------------------------------------------------------------- Freya: ghost clones
 
-/** Freya: a strong, short burst of acceleration for her; a weaker one for everybody else at the same moment. */
+/**
+ * Freya: four ghost clones come out of her, first in a line to her left and right, then two ahead and two
+ * behind her. They drive with her for ActiveTime seconds; a clone with a rival near it dashes into that rival
+ * faster than any car and explodes: the rival loses control and spins. Each clone hits once.
+ * The clones live in track coordinates in her own physics step (plain data, no bodies), like a projectile.
+ * (The class keeps its first name, from when the ability was a burst for everybody.)
+ */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UFreyaSurgeDefinition : public UActiveAbilityDefinition
 {
 	GENERATED_BODY()
 
 public:
+	UFreyaSurgeDefinition();
+
 	virtual TSubclassOf<UActiveAbilityBase> GetAbilityClass() const override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "1.0"))
-	float SelfAcceleration = 2.f;
+	/** Where the clones ride once they are in place: this far ahead of and behind her (cm), this far to each side (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float FormationAhead = 900.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "1.0"))
-	float SelfMaxSpeed = 1.15f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float FormationSide = 350.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "1.0"))
-	float OthersAcceleration = 1.3f;
+	/** Seconds the clones take to come out of her into a line and from there to their places. They chase nobody meanwhile. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float FormTime = 0.6f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "1.0"))
-	float OthersMaxSpeed = 1.05f;
+	/** A clone goes for a rival this close to it (cm, along and across the track). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float SeekRange = 2000.f;
 
-	/** Seconds the others' burst lasts (hers lasts ActiveTime). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shared surge", meta = (ClampMin = "0.0"))
-	float OthersDuration = 1.5f;
+	/** How fast a dashing clone closes in on its rival (cm/s, on top of the rival's own speed). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "100.0"))
+	float DashClosingSpeed = 2500.f;
 
-	/** Computer drivers: worth it with a rival at most this far ahead (cm), on a straight, and never while leading (the leader's burst only helps the others). */
+	/** A rival's centre this close (cm) to a clone is hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "10.0"))
+	float HitRadius = 250.f;
+
+	/** A hit rival: seconds without control, turns it spins, share of its speed it keeps and of its thrust while it spins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float ControlLossTime = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float SpinTurns = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ThrustShare = 0.2f;
+
+	/** How easy a hit rival is to push while it spins (multiplier of its Stability and RamPower). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float ContactWeight = 0.4f;
+
+	/** A hit rival is thrown away from the clone at this speed (cm/s); the other way when the wall there is nearer than SlideMinRoom (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float SlideSpeed = 1600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0"))
+	float SlideMinRoom = 700.f;
+
+	/** Computer drivers: worth it with a rival at most this far from her (cm along the track, ahead or behind). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
-	float AIChaseRange = 4000.f;
+	float AIRivalRange = 2500.f;
+};
+
+/** One of Freya's clones, in track coordinates. */
+struct FFreyaClone
+{
+	float TrackDistance = 0.f;
+	float Lateral = 0.f;
+	/** The rival it dashes at, or INDEX_NONE while it rides with her. */
+	int32 TargetRacerId = INDEX_NONE;
+	bool bGone = false;
 };
 
 UCLASS()
@@ -238,13 +313,30 @@ class COSMICHOTSHOTSGAME_API UFreyaSurgeAbility : public UActiveAbilityBase
 	GENERATED_BODY()
 
 public:
+	/** Two ahead of her and two behind. */
+	static constexpr int32 NumClones = 4;
+
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) override;
+
+private:
+	/** Where clone number Index rides relative to her at this age of the ability (cm ahead, cm to the right). */
+	FVector2D GetFormationOffset(int32 Index) const;
+
+	TArray<FFreyaClone, TInlineAllocator<NumClones>> Clones;
+	float Age = 0.f;
+	/** Driver ids a clone of this use has already hit (one bit each): no second clone goes for the same rival. */
+	uint32 HitMask = 0;
 };
 
 // ---------------------------------------------------------------------------- Sulgwen: surge with leader disruption
 
-/** Sulgwen: a short burst for her, and the current leader briefly loses part of their speed. Blocked while she leads. */
+/**
+ * Sulgwen: a thread from her along the track ties to the current leader: it pulls him back sharply (hard
+ * braking for a moment; he keeps control) and pushes her forward, with a short burst on top. Blocked while
+ * she leads. (The class keeps its first name.)
+ */
 UCLASS()
 class COSMICHOTSHOTSGAME_API USulgwenSurgeDefinition : public UActiveAbilityDefinition
 {
@@ -259,12 +351,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surge", meta = (ClampMin = "1.0"))
 	float SelfMaxSpeed = 1.12f;
 
-	/** Top speed multiplier on the leader (below 1). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surge", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float LeaderMaxSpeed = 0.85f;
+	/** The pull on the leader: against the track's direction (cm/s^2) for LeaderPullTime seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thread", meta = (ClampMin = "0.0"))
+	float LeaderPullAcceleration = 4000.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surge", meta = (ClampMin = "0.0"))
-	float LeaderDuration = 1.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thread", meta = (ClampMin = "0.0"))
+	float LeaderPullTime = 0.5f;
+
+	/** The push on her: along the track (cm/s^2) for SelfPushTime seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thread", meta = (ClampMin = "0.0"))
+	float SelfPushAcceleration = 3000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thread", meta = (ClampMin = "0.0"))
+	float SelfPushTime = 0.5f;
+
+	/** The pulled leader and the pushed Sulgwen pass through other cars for this long (s), so nobody runs into them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thread", meta = (ClampMin = "0.0"))
+	float GhostTime = 1.f;
 
 	/** Computer drivers: worth it on a straight with the leader at most this far ahead (cm): close enough to be caught. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
@@ -282,9 +385,165 @@ public:
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 };
 
+// ---------------------------------------------------------------------------- Rokka: ram boost
+
+/**
+ * Rokka: a free boost for ActiveTime seconds (a boost of its own, as the Jet Boost item) and a heavier car;
+ * a rival she touches meanwhile loses control and is thrown aside. It ends after MaxHits rivals.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API URokkaRamDefinition : public UActiveAbilityDefinition
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UActiveAbilityBase> GetAbilityClass() const override;
+
+	/** The ability ends once she has hit this many rivals. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "1"))
+	int32 MaxHits = 3;
+
+	/** Multiplier of her RamPower and Stability while it runs. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "1.0"))
+	float RamMultiplier = 1.5f;
+
+	/** Seconds a hit rival has no control, and the turns it spins meanwhile. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0"))
+	float ControlLossTime = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0"))
+	float SpinTurns = 2.f;
+
+	/** Share of its speed a hit rival keeps, and of its thrust while it spins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ThrustShare = 0.2f;
+
+	/** How easy a hit rival is to push while it spins (multiplier of its Stability and RamPower). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float ContactWeight = 0.4f;
+
+	/** A hit rival is thrown to its side of her at this speed (cm/s); the other way when the wall there is nearer than SlideMinRoom (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0"))
+	float SlideSpeed = 1600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0"))
+	float SlideMinRoom = 700.f;
+
+	/** The same rival is not hit again for this long (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0"))
+	float RivalCooldown = 2.5f;
+
+	/** Computer drivers: worth it with a rival at most this far ahead (cm) to run into. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIChaseRange = 3000.f;
+};
+
+UCLASS()
+class COSMICHOTSHOTSGAME_API URokkaRamAbility : public UActiveAbilityBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) override;
+	virtual int32 GetAIChaseTarget() const override { return ChaseTarget; }
+
+private:
+	/** Rivals hit since it fired, and the time left before each rival can be hit again. */
+	int32 Hits = 0;
+	TArray<float> RivalCooldowns;
+	/** Computer driver: the nearest rival ahead or alongside that can be hit now. */
+	int32 ChaseTarget = INDEX_NONE;
+};
+
+// ---------------------------------------------------------------------------- Veyro: glowing trail
+
+/**
+ * Veyro: for ActiveTime seconds he leaves a glowing trail behind him, a row of round pieces on the road.
+ * A car that drives over a piece loses control; the piece is gone with it, or by itself after a while.
+ * In a drift the pieces are wider. His own trail does nothing to him.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API UVeyroTrailDefinition : public UActiveAbilityDefinition
+{
+	GENERATED_BODY()
+
+public:
+	UVeyroTrailDefinition();
+
+	virtual TSubclassOf<UActiveAbilityBase> GetAbilityClass() const override;
+
+	/** A new piece every this many cm he travels along the track, dropped this far (cm) behind him. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "50.0"))
+	float PieceSpacing = 400.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0"))
+	float DropBehind = 350.f;
+
+	/** A car's centre this close (cm) to a piece sets it off: driving straight, and in a drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "10.0"))
+	float PieceRadius = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "10.0"))
+	float DriftPieceRadius = 400.f;
+
+	/** A car caught by a piece is not caught by a trail again for this long (s): it would slide from piece to piece. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0"))
+	float RehitDelay = 4.f;
+
+	/** Seconds a piece stays when nobody drives over it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.1"))
+	float PieceLifetime = 3.f;
+
+	/** One trail catches at most this many cars; then all of it is gone and the ability ends (0 = no limit). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0"))
+	int32 MaxHits = 3;
+
+	/** The car that drives over a piece: seconds without control, turns it spins meanwhile, share of its speed it keeps. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0"))
+	float ControlLossTime = 1.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0"))
+	float SpinTurns = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.6f;
+
+	/** Computer drivers: worth it with a rival at most this far behind (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
+	float AIRivalRange = 4000.f;
+};
+
+UCLASS()
+class COSMICHOTSHOTSGAME_API UVeyroTrailAbility : public UActiveAbilityBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool CanActivate(const FAbilityContext& Context) const override;
+	virtual void Activate(const FAbilityContext& Context) override;
+	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) override;
+
+private:
+	/** Distance travelled along the track since the last piece (cm), his place in the previous step, and pieces left so far. */
+	float SinceLastPiece = 0.f;
+	float LastTrackDistance = 0.f;
+	int32 Pieces = 0;
+	/** This use's trail in the item system (see FTrackObject::TrailId). */
+	int32 TrailId = 0;
+};
+
 // ---------------------------------------------------------------------------- Killjoke: drive disruption
 
-/** Killjoke: every rival AHEAD of him (by race place) briefly loses part of their speed; they keep control. */
+/**
+ * Killjoke: green lightning strikes every rival AHEAD of him (by race place): each has no control for a
+ * while and spins on the spot. He cannot use it while he leads. (The class keeps its first name.)
+ */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UKilljokeDisruptionDefinition : public UActiveAbilityDefinition
 {
@@ -293,11 +552,25 @@ class COSMICHOTSHOTSGAME_API UKilljokeDisruptionDefinition : public UActiveAbili
 public:
 	virtual TSubclassOf<UActiveAbilityBase> GetAbilityClass() const override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float RivalMaxSpeed = 0.88f;
-
+	/** Seconds a struck rival has no control. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0"))
-	float RivalDuration = 1.5f;
+	float ControlLossTime = 2.f;
+
+	/** Turns a struck rival spins on the spot meanwhile. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0"))
+	float SpinTurns = 3.f;
+
+	/** Share of its speed a struck rival keeps at once. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpeedKeep = 0.6f;
+
+	/** Share of its thrust a struck rival has while it spins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ThrustShare = 0.2f;
+
+	/** How easy a struck rival is to push while it spins (multiplier of its Stability and RamPower). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float ContactWeight = 0.4f;
 
 	/** Computer drivers: worth it with at least AIMinRivals rivals (or all there are ahead, if fewer) at most this far ahead (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
@@ -320,7 +593,10 @@ public:
 
 // ---------------------------------------------------------------------------- Glick: magnetic field
 
-/** Glick: briefly pulls nearby cars towards himself (those ahead slow down, those behind close in, those beside move over). */
+/**
+ * Glick: a pulse of rings goes out from him; every car in reach is thrown away from him and has no
+ * control for a while. (The class keeps its first name, from when the ability pulled cars in.)
+ */
 UCLASS()
 class COSMICHOTSHOTSGAME_API UGlickMagnetDefinition : public UActiveAbilityDefinition
 {
@@ -329,13 +605,28 @@ class COSMICHOTSHOTSGAME_API UGlickMagnetDefinition : public UActiveAbilityDefin
 public:
 	virtual TSubclassOf<UActiveAbilityBase> GetAbilityClass() const override;
 
-	/** Cars within this distance (cm, along and across the track) are pulled. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Magnetic field", meta = (ClampMin = "100.0"))
+	/** Cars within this distance (cm, along and across the track) are hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "100.0"))
 	float Range = 2500.f;
 
-	/** Pull (cm/s^2) for ActiveTime seconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Magnetic field", meta = (ClampMin = "0.0"))
-	float PullAcceleration = 1500.f;
+	/** The throw: a push away from Glick (cm/s^2) for PushTime seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
+	float PushAcceleration = 5000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
+	float PushTime = 0.4f;
+
+	/** Seconds a hit car has no control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
+	float ControlLossTime = 1.5f;
+
+	/** A car ahead of him is thrown sideways only; to the other side when the wall on its side is nearer than this (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0"))
+	float SideMinRoom = 700.f;
+
+	/** Computer drivers: worth it with at least this many cars in reach. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "1"))
+	int32 AIMinRivals = 1;
 };
 
 UCLASS()
@@ -346,7 +637,7 @@ class COSMICHOTSHOTSGAME_API UGlickMagnetAbility : public UActiveAbilityBase
 public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
-	/** Computer drivers: worth it when the pull holds back at least as many cars (those ahead) as it brings closer (those behind). */
+	/** Computer drivers: worth it with enough cars in reach. */
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 
 private:
@@ -355,7 +646,7 @@ private:
 
 // ---------------------------------------------------------------------------- Spark: teleport
 
-/** Spark: appears a safe distance behind the nearest rival ahead, if that rival is in range and the spot is free. */
+/** Spark: appears a safe distance behind the nearest rival ahead, if that rival is in range and the spot is free, with a free boost to pass him. */
 UCLASS()
 class COSMICHOTSHOTSGAME_API USparkTeleportDefinition : public UActiveAbilityDefinition
 {
@@ -366,7 +657,11 @@ public:
 
 	/** The rival must be at most this far ahead (cm along the track). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Teleport", meta = (ClampMin = "100.0"))
-	float Range = 6000.f;
+	float Range = 15000.f;
+
+	/** Seconds of free boost after the jump (a boost of its own, as the Jet Boost item: the meter is not touched). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Teleport", meta = (ClampMin = "0.0"))
+	float FreeBoostTime = 2.f;
 
 	/** Spark comes out this far (cm) behind the rival, on the rival's line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Teleport", meta = (ClampMin = "100.0"))

@@ -1,6 +1,10 @@
 #include "Ability/ActiveAbility.h"
 
 #include "Ability/VehicleAbilityComponent.h"
+#include "CosmicHotshotsGame.h"
+#include "Item/ItemSystemComponent.h"
+#include "Item/ItemDefinition.h"
+#include "Item/TrackObject.h"
 #include "Race/RaceTrackerComponent.h"
 #include "Race/TrackSplineTable.h"
 #include "Vehicle/RaceVehicle.h"
@@ -10,9 +14,10 @@
 namespace
 {
 	// One modifier source per ability, so its speed changes show up (and end) as one thing.
-	const FName FreyaAbilitySource(TEXT("Ability.Freya"));
 	const FName SulgwenAbilitySource(TEXT("Ability.Sulgwen"));
-	const FName KilljokeAbilitySource(TEXT("Ability.Killjoke"));
+	const FName RokkaAbilitySource(TEXT("Ability.Rokka"));
+	// Rokka's computer driver also goes for a car this far (cm) behind her nose: one alongside.
+	constexpr float RokkaChaseAlongside = 400.f;
 
 	const int32 LeaderRank = 1;
 	/** "Is the track straight" is sampled this often (cm). */
@@ -108,6 +113,11 @@ bool FAbilityContext::QueueEffectOn(int32 OtherId, FAbilityRemoteEffect Effect) 
 
 // ---------------------------------------------------------------------------- Freya
 
+UFreyaSurgeDefinition::UFreyaSurgeDefinition()
+{
+	ActiveTime = 5.5f;
+}
+
 TSubclassOf<UActiveAbilityBase> UFreyaSurgeDefinition::GetAbilityClass() const
 {
 	return UFreyaSurgeAbility::StaticClass();
@@ -115,19 +125,116 @@ TSubclassOf<UActiveAbilityBase> UFreyaSurgeDefinition::GetAbilityClass() const
 
 void UFreyaSurgeAbility::Activate(const FAbilityContext& Context)
 {
-	const UFreyaSurgeDefinition* Def = GetDefinitionAs<UFreyaSurgeDefinition>();
-	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(FreyaAbilitySource, EVehicleStat::Acceleration, Def->SelfAcceleration, Def->ActiveTime, Def->FadeOut));
-	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(FreyaAbilitySource, EVehicleStat::MaxSpeed, Def->SelfMaxSpeed, Def->ActiveTime, Def->FadeOut));
-
-	// Everybody else gets a weaker burst at the same moment.
-	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	// All four start on her and come out from there.
+	Age = 0.f;
+	HitMask = 0;
+	Clones.Reset();
+	for (int32 Index = 0; Index < NumClones; ++Index)
 	{
-		if (Context.IsRival(OtherId))
-		{
-			Context.QueueModifierOn(OtherId, MakeAbilityModifier(FreyaAbilitySource, EVehicleStat::Acceleration, Def->OthersAcceleration, Def->OthersDuration, Def->FadeOut));
-			Context.QueueModifierOn(OtherId, MakeAbilityModifier(FreyaAbilitySource, EVehicleStat::MaxSpeed, Def->OthersMaxSpeed, Def->OthersDuration, Def->FadeOut));
-		}
+		FFreyaClone& Clone = Clones.AddDefaulted_GetRef();
+		Clone.TrackDistance = Context.Self().TrackDistance;
+		Clone.Lateral = Context.Self().LateralOffset;
 	}
+}
+
+FVector2D UFreyaSurgeAbility::GetFormationOffset(int32 Index) const
+{
+	const UFreyaSurgeDefinition* Def = GetDefinitionAs<UFreyaSurgeDefinition>();
+	// Clones 0 and 1 end up ahead of her (left, right), 2 and 3 behind her (left, right).
+	const bool bAhead = Index < NumClones / 2;
+	const float SideSign = Index % 2 == 0 ? -1.f : 1.f;
+	// First half of FormTime: out of her into a line across the track (the two for the front nearest her, the
+	// two for the back outside them). Second half: from the line to their places.
+	const float HalfForm = FMath::Max(Def->FormTime * 0.5f, UE_KINDA_SMALL_NUMBER);
+	const float LineAlpha = FMath::Clamp(Age / HalfForm, 0.f, 1.f);
+	const float PlaceAlpha = FMath::Clamp((Age - HalfForm) / HalfForm, 0.f, 1.f);
+	const float LineSide = SideSign * Def->FormationSide * (bAhead ? 1.f : 2.f) * LineAlpha;
+	return FVector2D((bAhead ? 1.f : -1.f) * Def->FormationAhead * PlaceAlpha, FMath::Lerp(LineSide, SideSign * Def->FormationSide, PlaceAlpha));
+}
+
+bool UFreyaSurgeAbility::StepActive(const FAbilityContext& Context, float DeltaTime)
+{
+	const UFreyaSurgeDefinition* Def = GetDefinitionAs<UFreyaSurgeDefinition>();
+	Age += DeltaTime;
+	const FRaceStepRacer& Self = Context.Self();
+	const float MaxLateral = Context.Track->GetHalfWidth();
+	bool bAnyLeft = false;
+
+	for (int32 Index = 0; Index < Clones.Num(); ++Index)
+	{
+		FFreyaClone& Clone = Clones[Index];
+		if (Clone.bGone)
+		{
+			continue;
+		}
+		bAnyLeft = true;
+
+		// A rival that left the race is no target any more.
+		if (Clone.TargetRacerId != INDEX_NONE && !Context.IsRival(Clone.TargetRacerId))
+		{
+			Clone.TargetRacerId = INDEX_NONE;
+		}
+
+		if (Clone.TargetRacerId == INDEX_NONE)
+		{
+			// Riding with her, in its place.
+			const FVector2D Offset = GetFormationOffset(Index);
+			Clone.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance + Offset.X);
+			Clone.Lateral = FMath::Clamp(Self.LateralOffset + Offset.Y, -MaxLateral, MaxLateral);
+			if (Age < Def->FormTime)
+			{
+				continue;
+			}
+			// In place: the nearest rival in reach that no other clone is after.
+			float BestDistance = Def->SeekRange;
+			for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+			{
+				if (!Context.IsRival(OtherId) || (HitMask & (1u << OtherId)) != 0 || Clones.ContainsByPredicate([OtherId](const FFreyaClone& Other) { return !Other.bGone && Other.TargetRacerId == OtherId; }))
+				{
+					continue;
+				}
+				const FRaceStepRacer& Other = Context.Race->Racers[OtherId];
+				const float Along = Context.Track->WrappedDelta(Clone.TrackDistance, Other.TrackDistance);
+				const float Distance = FMath::Sqrt(FMath::Square(Along) + FMath::Square(Other.LateralOffset - Clone.Lateral));
+				if (Distance <= BestDistance)
+				{
+					BestDistance = Distance;
+					Clone.TargetRacerId = OtherId;
+				}
+			}
+			continue;
+		}
+
+		// Dashing: it keeps up with the rival and closes in on top of that.
+		const FRaceStepRacer& Target = Context.Race->Racers[Clone.TargetRacerId];
+		Clone.TrackDistance = Context.Track->WrapDistance(Clone.TrackDistance + Target.ProgressSpeed * DeltaTime);
+		const float Along = Context.Track->WrappedDelta(Clone.TrackDistance, Target.TrackDistance);
+		const float Side = Target.LateralOffset - Clone.Lateral;
+		const float Distance = FMath::Sqrt(FMath::Square(Along) + FMath::Square(Side));
+		const float Step = Def->DashClosingSpeed * DeltaTime;
+		if (Distance > Def->HitRadius + Step)
+		{
+			Clone.TrackDistance = Context.Track->WrapDistance(Clone.TrackDistance + Along / Distance * Step);
+			Clone.Lateral = FMath::Clamp(Clone.Lateral + Side / Distance * Step, -MaxLateral, MaxLateral);
+			continue;
+		}
+
+		// It explodes on the rival, which is thrown away from where the clone came from.
+		FAbilityRemoteEffect Hit;
+		Hit.ControlLossTime = Def->ControlLossTime;
+		Hit.SpinTurns = Def->SpinTurns;
+		Hit.SpeedKeep = Def->SpeedKeep;
+		Hit.SpinThrustShare = Def->ThrustShare;
+		Hit.SpinContactWeight = Def->ContactWeight;
+		Hit.SlideSpeed = Side >= 0.f ? Def->SlideSpeed : -Def->SlideSpeed;
+		Hit.SlideMinRoom = Def->SlideMinRoom;
+		Context.QueueEffectOn(Clone.TargetRacerId, Hit);
+		UE_LOG(LogCosmicRace, Log, TEXT("ABILITY clone hit: clone %d of racer %d hit racer %d"), Index, Context.RacerId, Clone.TargetRacerId);
+		HitMask |= 1u << Clone.TargetRacerId;
+		Clone.bGone = true;
+	}
+	// With the last clone gone the ability is over.
+	return bAnyLeft;
 }
 
 // ---------------------------------------------------------------------------- Sulgwen
@@ -149,13 +256,180 @@ void USulgwenSurgeAbility::Activate(const FAbilityContext& Context)
 	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(SulgwenAbilitySource, EVehicleStat::Acceleration, Def->SelfAcceleration, Def->ActiveTime, Def->FadeOut));
 	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(SulgwenAbilitySource, EVehicleStat::MaxSpeed, Def->SelfMaxSpeed, Def->ActiveTime, Def->FadeOut));
 
+	// The thread pushes her along the track ...
+	// Both moves follow the track where the car is, and both cars are ghosts meanwhile.
+	FAbilityRemoteEffect Push;
+	Push.bAlongTrack = true;
+	Push.AlongTrackAcceleration = Def->SelfPushAcceleration;
+	Push.Duration = Def->SelfPushTime;
+	Push.GhostTime = Def->GhostTime;
+	Context.QueueEffectOn(Context.RacerId, Push);
+
+	// ... and pulls the leader back against it, wherever on the track he is.
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
 		if (Context.IsRival(OtherId) && Context.Race->Racers[OtherId].Rank == LeaderRank)
 		{
-			Context.QueueModifierOn(OtherId, MakeAbilityModifier(SulgwenAbilitySource, EVehicleStat::MaxSpeed, Def->LeaderMaxSpeed, Def->LeaderDuration, Def->FadeOut));
+			FAbilityRemoteEffect Pull;
+			Pull.bAlongTrack = true;
+			Pull.AlongTrackAcceleration = -Def->LeaderPullAcceleration;
+			Pull.Duration = Def->LeaderPullTime;
+			Pull.GhostTime = Def->GhostTime;
+			Pull.bHostile = true;
+			Context.QueueEffectOn(OtherId, Pull);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------- Veyro
+
+UVeyroTrailDefinition::UVeyroTrailDefinition()
+{
+	ActiveTime = 6.f;
+}
+
+TSubclassOf<UActiveAbilityBase> UVeyroTrailDefinition::GetAbilityClass() const
+{
+	return UVeyroTrailAbility::StaticClass();
+}
+
+bool UVeyroTrailAbility::CanActivate(const FAbilityContext& Context) const
+{
+	return Context.Items != nullptr;
+}
+
+void UVeyroTrailAbility::Activate(const FAbilityContext& Context)
+{
+	// The first piece comes at once.
+	SinceLastPiece = GetDefinitionAs<UVeyroTrailDefinition>()->PieceSpacing;
+	LastTrackDistance = Context.Self().TrackDistance;
+	Pieces = 0;
+	TrailId = Context.Items->NewTrailId();
+}
+
+bool UVeyroTrailAbility::StepActive(const FAbilityContext& Context, float DeltaTime)
+{
+	const UVeyroTrailDefinition* Def = GetDefinitionAs<UVeyroTrailDefinition>();
+	if (!Context.Items)
+	{
+		return false;
+	}
+	// The trail caught as many cars as it may: it is gone, and the ability with it.
+	if (Def->MaxHits > 0 && Context.Items->IsTrailSpent(TrailId, Context.SimTime))
+	{
+		return false;
+	}
+	const FRaceStepRacer& Self = Context.Self();
+	// Only driving forwards lays trail (a put-back or a spin does not).
+	SinceLastPiece += FMath::Max(Context.Track->WrappedDelta(LastTrackDistance, Self.TrackDistance), 0.f);
+	LastTrackDistance = Self.TrackDistance;
+	if (SinceLastPiece < Def->PieceSpacing)
+	{
+		return true;
+	}
+	SinceLastPiece = 0.f;
+
+	FTrackObject Piece;
+	Piece.Type = ETrackObjectType::Trail;
+	Piece.OwnerRacerId = Context.RacerId;
+	Piece.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance - Def->DropBehind);
+	Piece.Lateral = Self.LateralOffset;
+	Piece.TriggerRadius = Context.bDrifting ? Def->DriftPieceRadius : Def->PieceRadius;
+	Piece.TimeRemaining = Def->PieceLifetime;
+	Piece.bSpareOwner = true;
+	Piece.RehitDelay = Def->RehitDelay;
+	Piece.TrailId = TrailId;
+	Piece.TrailMaxHits = Def->MaxHits;
+	// As an item hit (thrown aside, easy to push while it spins), with the trail's own time, turns and speed.
+	Piece.Hit.ControlLossTime = Def->ControlLossTime;
+	Piece.Hit.SpinTurns = Def->SpinTurns;
+	Piece.Hit.SpeedKeep = Def->SpeedKeep;
+	Context.Items->QueueTrackObject(MoveTemp(Piece), Context.SimTime);
+	++Pieces;
+	return true;
+}
+
+// ---------------------------------------------------------------------------- Rokka
+
+TSubclassOf<UActiveAbilityBase> URokkaRamDefinition::GetAbilityClass() const
+{
+	return URokkaRamAbility::StaticClass();
+}
+
+void URokkaRamAbility::Activate(const FAbilityContext& Context)
+{
+	const URokkaRamDefinition* Def = GetDefinitionAs<URokkaRamDefinition>();
+	Hits = 0;
+	RivalCooldowns.Reset();
+	ChaseTarget = INDEX_NONE;
+
+	FAbilityRemoteEffect FreeBoost;
+	FreeBoost.JetBoostTime = Def->ActiveTime;
+	Context.QueueEffectOn(Context.RacerId, FreeBoost);
+	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(RokkaAbilitySource, EVehicleStat::RamPower, Def->RamMultiplier, Def->ActiveTime, Def->FadeOut));
+	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(RokkaAbilitySource, EVehicleStat::Stability, Def->RamMultiplier, Def->ActiveTime, Def->FadeOut));
+}
+
+bool URokkaRamAbility::StepActive(const FAbilityContext& Context, float DeltaTime)
+{
+	const URokkaRamDefinition* Def = GetDefinitionAs<URokkaRamDefinition>();
+	RivalCooldowns.SetNumZeroed(Context.Race->Racers.Num());
+	for (float& Cooldown : RivalCooldowns)
+	{
+		Cooldown = FMath::Max(Cooldown - DeltaTime, 0.f);
+	}
+
+	// Every car she touched in the previous step (the contacts of the fixed step) is hit.
+	for (const FIntPoint& Pair : Context.Race->ContactPairs)
+	{
+		const int32 OtherId = Pair.X == Context.RacerId ? Pair.Y : Pair.Y == Context.RacerId ? Pair.X : INDEX_NONE;
+		if (Hits >= Def->MaxHits || !Context.IsRival(OtherId) || RivalCooldowns[OtherId] > 0.f)
+		{
+			continue;
+		}
+		FAbilityRemoteEffect Hit;
+		Hit.ControlLossTime = Def->ControlLossTime;
+		Hit.SpinTurns = Def->SpinTurns;
+		Hit.SpeedKeep = Def->SpeedKeep;
+		Hit.SpinThrustShare = Def->ThrustShare;
+		Hit.SpinContactWeight = Def->ContactWeight;
+		// Thrown to its own side of her.
+		Hit.SlideSpeed = Context.Race->Racers[OtherId].LateralOffset >= Context.Self().LateralOffset ? Def->SlideSpeed : -Def->SlideSpeed;
+		Hit.SlideMinRoom = Def->SlideMinRoom;
+		if (Context.QueueEffectOn(OtherId, Hit))
+		{
+			RivalCooldowns[OtherId] = Def->RivalCooldown;
+			++Hits;
+			UE_LOG(LogCosmicRace, Log, TEXT("ABILITY ram hit: racer %d hit racer %d (%d of %d)"), Context.RacerId, OtherId, Hits, Def->MaxHits);
+		}
+	}
+
+	ChaseTarget = INDEX_NONE;
+	if (Hits < Def->MaxHits)
+	{
+		// Computer driver: go for the nearest rival ahead or alongside that a hit would count on.
+		float NearestAhead = Def->AIChaseRange;
+		for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+		{
+			if (!Context.IsRival(OtherId) || RivalCooldowns[OtherId] > 0.f)
+			{
+				continue;
+			}
+			const float Ahead = Context.GetAheadDistance(OtherId);
+			if (Ahead > -RokkaChaseAlongside && Ahead <= NearestAhead)
+			{
+				ChaseTarget = OtherId;
+				NearestAhead = Ahead;
+			}
+		}
+		return true;
+	}
+	// The last rival is hit: the free boost and the heavier car end now.
+	FAbilityRemoteEffect EndBoost;
+	EndBoost.bEndJetBoost = true;
+	Context.QueueEffectOn(Context.RacerId, EndBoost);
+	Context.Modifiers->Remove(RokkaAbilitySource, Def->FadeOut);
+	return false;
 }
 
 // ---------------------------------------------------------------------------- Killjoke
@@ -180,12 +454,18 @@ bool UKilljokeDisruptionAbility::CanActivate(const FAbilityContext& Context) con
 void UKilljokeDisruptionAbility::Activate(const FAbilityContext& Context)
 {
 	const UKilljokeDisruptionDefinition* Def = GetDefinitionAs<UKilljokeDisruptionDefinition>();
-	// First prototype: every rival ahead suffers the same effect.
+	// Every rival ahead is struck the same: no control, spinning on the spot (no push to the side).
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
 		if (Context.IsRival(OtherId) && Context.Race->Racers[OtherId].Rank < Context.Self().Rank)
 		{
-			Context.QueueModifierOn(OtherId, MakeAbilityModifier(KilljokeAbilitySource, EVehicleStat::MaxSpeed, Def->RivalMaxSpeed, Def->RivalDuration, Def->FadeOut));
+			FAbilityRemoteEffect Strike;
+			Strike.ControlLossTime = Def->ControlLossTime;
+			Strike.SpinTurns = Def->SpinTurns;
+			Strike.SpeedKeep = Def->SpeedKeep;
+			Strike.SpinThrustShare = Def->ThrustShare;
+			Strike.SpinContactWeight = Def->ContactWeight;
+			Context.QueueEffectOn(OtherId, Strike);
 		}
 	}
 }
@@ -226,8 +506,7 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 	const FTrackFrame OwnFrame = Context.Track->GetFrameAtDistance(Context.Self().TrackDistance);
 	const FVector OwnPlace = OwnFrame.Location + OwnFrame.Right * Context.Self().LateralOffset;
 
-	// Each car in range is pulled towards where Glick is now: a car ahead is held back, one behind is
-	// drawn closer, one beside is drawn sideways.
+	// Each car in range is thrown away from where Glick is now and has no control for a while.
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
 		if (!IsInRange(Context, OtherId))
@@ -238,10 +517,32 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 		const FTrackFrame OtherFrame = Context.Track->GetFrameAtDistance(Other.TrackDistance);
 		const FVector OtherPlace = OtherFrame.Location + OtherFrame.Right * Other.LateralOffset;
 
-		FAbilityRemoteEffect Pull;
-		Pull.Acceleration = (OwnPlace - OtherPlace).GetSafeNormal2D() * Def->PullAcceleration;
-		Pull.Duration = Def->ActiveTime;
-		Context.QueueEffectOn(OtherId, Pull);
+		FVector Away;
+		if (Context.GetAheadDistance(OtherId) > 0.f)
+		{
+			// A car ahead of him is thrown to the side, never forward: to its own side of him, or the
+			// other way when the wall is near there.
+			float Side = Other.LateralOffset >= Context.Self().LateralOffset ? 1.f : -1.f;
+			if (Context.Track->GetHalfWidth() - Other.LateralOffset * Side < Def->SideMinRoom)
+			{
+				Side = -Side;
+			}
+			Away = OtherFrame.Right.GetSafeNormal2D() * Side;
+		}
+		else
+		{
+			// A car level with him or behind is thrown away from him (one exactly on his spot: back).
+			Away = (OtherPlace - OwnPlace).GetSafeNormal2D();
+			if (Away.IsNearlyZero())
+			{
+				Away = -OwnFrame.Direction.GetSafeNormal2D();
+			}
+		}
+		FAbilityRemoteEffect Throw;
+		Throw.Acceleration = Away * Def->PushAcceleration;
+		Throw.Duration = Def->PushTime;
+		Throw.ControlLossTime = Def->ControlLossTime;
+		Context.QueueEffectOn(OtherId, Throw);
 	}
 }
 
@@ -293,8 +594,9 @@ void USparkTeleportAbility::Activate(const FAbilityContext& Context)
 	{
 		return;
 	}
-	// Behind the rival, on the rival's line; he still has to overtake by driving.
+	// Behind the rival, on the rival's line, with a free boost: he still has to overtake by driving.
 	FAbilityRemoteEffect Move;
+	Move.JetBoostTime = GetDefinitionAs<USparkTeleportDefinition>()->FreeBoostTime;
 	Move.bRelocate = true;
 	Move.TrackDistance = Context.Race->Racers[Target].TrackDistance - GetDefinitionAs<USparkTeleportDefinition>()->BehindDistance;
 	Move.Lateral = Context.Race->Racers[Target].LateralOffset;
@@ -347,14 +649,42 @@ bool UActiveAbilityBase::IsTrackStraightFrom(const FAbilityContext& Context, flo
 
 bool UFreyaSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const
 {
-	// Everybody gets a burst, hers is the strongest: it pays when there is somebody to catch and room to use it.
-	return Context.Self().Rank != LeaderRank && Context.FindNearestRivalAhead(GetDefinitionAs<UFreyaSurgeDefinition>()->AIChaseRange) != INDEX_NONE
-		&& IsTrackStraightFrom(Context, Context.Self().TrackDistance);
+	// The clones go for whoever is near her, ahead or behind.
+	const float Range = GetDefinitionAs<UFreyaSurgeDefinition>()->AIRivalRange;
+	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	{
+		if (Context.IsRival(OtherId) && FMath::Abs(Context.GetAheadDistance(OtherId)) <= Range)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UVeyroTrailAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// A trail is for whoever comes behind: with a rival close behind him.
+	const float Range = GetDefinitionAs<UVeyroTrailDefinition>()->AIRivalRange;
+	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
+	{
+		const float Ahead = Context.IsRival(OtherId) ? Context.GetAheadDistance(OtherId) : 1.f;
+		if (Ahead < 0.f && Ahead >= -Range)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool URokkaRamAbility::IsWorthUsing(const FAbilityContext& Context) const
+{
+	// A free boost that takes out whoever she runs into: with somebody ahead to run into.
+	return Context.FindNearestRivalAhead(GetDefinitionAs<URokkaRamDefinition>()->AIChaseRange) != INDEX_NONE;
 }
 
 bool USulgwenSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const
 {
-	// Her burst plus a slowed leader: only when the leader is near enough for that to turn into a pass.
+	// Her push plus a leader pulled back: only when the leader is near enough for that to turn into a pass.
 	const float LeaderRange = GetDefinitionAs<USulgwenSurgeDefinition>()->AILeaderRange;
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
@@ -369,7 +699,7 @@ bool USulgwenSurgeAbility::IsWorthUsing(const FAbilityContext& Context) const
 
 bool UKilljokeDisruptionAbility::IsWorthUsing(const FAbilityContext& Context) const
 {
-	// It slows everybody ahead of him: the more of them are near, the more places it can win.
+	// It takes control from everybody ahead of him: the more of them are near, the more places it can win.
 	const UKilljokeDisruptionDefinition* Def = GetDefinitionAs<UKilljokeDisruptionDefinition>();
 	int32 NumAhead = 0;
 	int32 NumNear = 0;
@@ -387,17 +717,13 @@ bool UKilljokeDisruptionAbility::IsWorthUsing(const FAbilityContext& Context) co
 
 bool UGlickMagnetAbility::IsWorthUsing(const FAbilityContext& Context) const
 {
-	// The pull holds back cars ahead and brings cars behind closer.
-	int32 NumAhead = 0;
-	int32 NumBehind = 0;
+	// The pulse throws every car in reach off its line, whether ahead or behind.
+	int32 NumInRange = 0;
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
-		if (IsInRange(Context, OtherId))
-		{
-			(Context.GetAheadDistance(OtherId) > 0.f ? NumAhead : NumBehind) += 1;
-		}
+		NumInRange += IsInRange(Context, OtherId) ? 1 : 0;
 	}
-	return NumAhead >= 1 && NumAhead >= NumBehind;
+	return NumInRange >= GetDefinitionAs<UGlickMagnetDefinition>()->AIMinRivals;
 }
 
 bool USparkTeleportAbility::IsWorthUsing(const FAbilityContext& Context) const

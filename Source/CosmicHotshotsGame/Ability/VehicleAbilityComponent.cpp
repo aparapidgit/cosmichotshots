@@ -3,6 +3,7 @@
 #include "CosmicHotshotsGame.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Item/ItemSystemComponent.h"
 #include "Race/RaceGameState.h"
 #include "Race/RaceTrackerComponent.h"
 #include "Race/TrackSplineActor.h"
@@ -107,7 +108,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			continue;
 		}
 		// What would hit the car (take boost, take control) is taken by a running shield instead, which ends.
-		const bool bHostile = Effect.BoostSegmentsDelta < 0.f || Effect.ControlLossTime > 0.f || Effect.SlowTime > 0.f;
+		const bool bHostile = Effect.bHostile || Effect.BoostSegmentsDelta < 0.f || Effect.ControlLossTime > 0.f || Effect.SlowTime > 0.f;
 		if (bHostile && State.AbsorbHit())
 		{
 			QueuedEffects.RemoveAt(Index);
@@ -204,6 +205,11 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			Boost.bJetBoostKickPending = true;
 			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s jet boost for %.2f s"), *VehicleName, Effect.JetBoostTime);
 		}
+		if (Effect.bEndJetBoost && Boost.JetBoostTimeRemaining > 0.f)
+		{
+			Boost.JetBoostTimeRemaining = 0.f;
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s jet boost ended"), *VehicleName);
+		}
 		if (Effect.bRelocate && Track.IsValid() && Track->IsValid() && !Result.bTeleport)
 		{
 			// The same height above the road as now, facing along the track, speed kept.
@@ -219,8 +225,29 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		{
 			FActivePull& Pull = Pulls.AddDefaulted_GetRef();
 			Pull.Acceleration = Effect.Acceleration;
+			Pull.bAlongTrack = Effect.bAlongTrack;
+			Pull.AlongTrack = Effect.AlongTrackAcceleration;
 			Pull.Remaining = Effect.Duration;
+			if (Effect.bAlongTrack)
+			{
+				UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s pushed along the track at %.0f cm/s^2 for %.2f s"), *VehicleName, Effect.AlongTrackAcceleration, Effect.Duration);
+			}
+			else
+			{
+				// How much of it goes along the track and how much to the side (positive = ahead, to the right).
+				float Along = 0.f;
+				float Side = 0.f;
+				if (Track.IsValid() && Track->IsValid())
+				{
+					const FTrackFrame Here = Track->GetFrameAtDistance(Track->Project(Location).Distance);
+					Along = FVector::DotProduct(Effect.Acceleration, Here.Direction.GetSafeNormal2D());
+					Side = FVector::DotProduct(Effect.Acceleration, Here.Right.GetSafeNormal2D());
+				}
+				UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s pushed at %.0f cm/s^2 (along %.0f, side %.0f) for %.2f s"), *VehicleName, Effect.Acceleration.Size(), Along, Side, Effect.Duration);
+			}
 		}
+		// A ghost for a while (the next step's ghost check switches the car-car contacts off).
+		State.GhostTimeRemaining = FMath::Max(State.GhostTimeRemaining, Effect.GhostTime);
 		QueuedEffects.RemoveAt(Index);
 	}
 	State.SpinTimeRemaining = FMath::Max(State.SpinTimeRemaining - DeltaTime, 0.f);
@@ -258,13 +285,22 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 
 	for (int32 Index = Pulls.Num() - 1; Index >= 0; --Index)
 	{
-		Result.Acceleration += Pulls[Index].Acceleration;
+		if (!Pulls[Index].bAlongTrack)
+		{
+			Result.Acceleration += Pulls[Index].Acceleration;
+		}
+		else if (Track.IsValid() && Track->IsValid())
+		{
+			Result.Acceleration += Track->GetFrameAtDistance(Track->Project(Location).Distance).Direction.GetSafeNormal2D() * Pulls[Index].AlongTrack;
+		}
 		Pulls[Index].Remaining -= DeltaTime;
 		if (Pulls[Index].Remaining <= 0.f)
 		{
 			Pulls.RemoveAt(Index);
 		}
 	}
+
+	State.AbilityChaseRacerId = INDEX_NONE;
 
 	// --- This car's own ability.
 	if (!Ability)
@@ -278,6 +314,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	{
 		const ARaceGameState* RaceState = GetWorld() ? GetWorld()->GetGameState<ARaceGameState>() : nullptr;
 		Tracker = RaceState ? RaceState->GetTracker() : nullptr;
+		ItemSystem = RaceState ? RaceState->GetItemSystem() : nullptr;
 	}
 	URaceTrackerComponent* RaceTracker = Tracker.Get();
 	if (RaceTracker && RacerId == INDEX_NONE)
@@ -305,6 +342,16 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	Context.Modifiers = Modifiers;
 	Context.Tracker = RaceTracker;
 	Context.Track = Track.Get();
+	Context.Items = ItemSystem.Get();
+	Context.bDrifting = Boost.bDrifting;
+	// An ability that does something for as long as it lasts (it may end itself early).
+	if (bInRace && ActiveRemaining > 0.f && !Ability->StepActive(Context, DeltaTime))
+	{
+		ActiveRemaining = 0.f;
+		UE_LOG(LogCosmicRace, Log, TEXT("ABILITY %s t=%.4f %s ended early"), *VehicleName, Race->RaceTime, *Def->GetName());
+	}
+	// For the car's computer driver: whom the running ability wants driven into.
+	State.AbilityChaseRacerId = bInRace && ActiveRemaining > 0.f ? Ability->GetAIChaseTarget() : INDEX_NONE;
 	const bool bConditionMet = bInRace && Ability->CanActivate(Context);
 	const bool bOffCooldown = ActiveRemaining <= 0.f && CooldownRemaining <= 0.f;
 	const bool bCanFire = bOffCooldown && bEnoughEnergy && bConditionMet;

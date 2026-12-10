@@ -306,6 +306,8 @@ struct FHoverSimState
 	bool bGhost = false;
 	/** Seconds of that left; the car stays a ghost after it while it still overlaps another car. */
 	float GhostTimeRemaining = 0.f;
+	/** Computer driver: the racer the car's running ability wants driven into (Rokka's ram); INDEX_NONE = nobody. */
+	int32 AbilityChaseRacerId = INDEX_NONE;
 };
 
 /**

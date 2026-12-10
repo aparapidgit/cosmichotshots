@@ -85,6 +85,9 @@ private:
 	struct FActivePull
 	{
 		FVector Acceleration = FVector::ZeroVector;
+		/** bAlongTrack: AlongTrack (cm/s^2) along the track where the car is, instead of Acceleration. */
+		bool bAlongTrack = false;
+		float AlongTrack = 0.f;
 		float Remaining = 0.f;
 	};
 
@@ -93,6 +96,7 @@ private:
 
 	TSharedPtr<const FTrackSplineTable> Track;
 	TWeakObjectPtr<URaceTrackerComponent> Tracker;
+	TWeakObjectPtr<class UItemSystemComponent> ItemSystem;
 	FString VehicleName;
 
 	// Owned by the physics step.

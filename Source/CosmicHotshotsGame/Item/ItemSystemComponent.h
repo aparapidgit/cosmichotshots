@@ -157,6 +157,21 @@ public:
 	 */
 	int32 AddTrackObject(FTrackObject Object);
 
+	/**
+	 * An object asked for from ANOTHER component's physics step (a car's ability): it is placed in the item
+	 * system's next step, whichever of the two components steps first. Physics step.
+	 */
+	void QueueTrackObject(FTrackObject Object, float SimTime);
+
+	/** A new trail (one use of Veyro's ability): its id for FTrackObject::TrailId. Physics step. */
+	int32 NewTrailId();
+
+	/**
+	 * The trail caught as many cars as it may, in a step BEFORE the one at SimTime (so the answer is the same
+	 * whichever of the two components steps first). Physics step.
+	 */
+	bool IsTrailSpent(int32 TrailId, float SimTime) const;
+
 	/** Fires a projectile; it flies from this step on. Only from inside the item system's physics step. Returns its id. */
 	int32 AddProjectile(FItemProjectile Projectile);
 
@@ -203,7 +218,7 @@ private:
 	void UseItem(int32 RacerId, ARaceVehicle* Vehicle, const FItemUseContext& Context);
 	void AddEvent(EItemEventType Type, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, int32 BoxIndex);
 	/** Checks every track object against the cars; the first car that sets one off is hit and the object is removed. */
-	void StepTrackObjects(const FRaceStepView& Race, float SimTime);
+	void StepTrackObjects(const FRaceStepView& Race, float DeltaTime, float SimTime);
 	void SetOffTrackObject(const FTrackObject& Object, const FRaceStepView& Race, int32 RacerId, float Side, float SimTime);
 	/** Moves every projectile; one that reaches a car hits it, one that meets a wall, a Wallmesh or a mine is gone. */
 	void StepProjectiles(const FRaceStepView& Race, float DeltaTime, float SimTime);
@@ -257,6 +272,13 @@ private:
 	TArray<FTrackObject> Objects;
 	TArray<FTrackObject> StepObjectsAdded;
 	TArray<int32> StepObjectsRemoved;
+	/** Objects other components asked for, waiting for the next step. */
+	TArray<FTrackObject> QueuedObjects;
+	/** By driver id: seconds for which no trail piece catches this car (it was just caught by one). */
+	TArray<float> TrailSpareRemaining;
+	/** By trail id - 1: cars the trail caught, and the step time at which it caught its last one (negative = not yet). */
+	TArray<int32> TrailHits;
+	TArray<float> TrailSpentAt;
 	int32 NextObjectId = 0;
 	TArray<FItemProjectile> Projectiles;
 	TArray<FItemProjectileView> StepProjectileViews;

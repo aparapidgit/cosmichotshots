@@ -64,6 +64,10 @@ namespace
 		TEXT("ch.AI.MalwareAwareness"), 1,
 		TEXT("0 = computer drivers do not react to the Malware (the carrier does not go for other cars, the others do not keep away from it), for comparing."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarRamChase(
+		TEXT("ch.AI.RamChase"), 1,
+		TEXT("0 = a computer driver whose ram ability runs (Rokka) does not go for a rival, it drives its race (for comparing)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarTrapAwareness(
 		TEXT("ch.AI.TrapAwareness"), 1,
 		TEXT("0 = computer drivers do not see mines and Wallmesh walls on the track (for comparing). Drivers that do not know zones (ch.AI.ZoneAwareness 0) do not see them either."), ECVF_Cheat);
@@ -566,9 +570,14 @@ void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
 	double ObjectTime = 0.0;
 	for (const FTrackObject& Object : Items->GetObjectsForStep(SimTime, ObjectTime))
 	{
-		if (Object.Type == ETrackObjectType::Mine)
+		if (Object.Type == ETrackObjectType::Trail && Object.bSpareOwner && Object.OwnerRacerId == RacerId)
 		{
-			// A mine goes off when the car's centre is within its radius: a round spot to drive around.
+			// The driver's own trail does nothing to it.
+			continue;
+		}
+		if (Object.Type == ETrackObjectType::Mine || Object.Type == ETrackObjectType::Trail)
+		{
+			// A mine (or a piece of a trail) goes off when the car's centre is within its radius: a round spot to drive around.
 			FRaceAIZoneSpot& Spot = ZoneSpots.AddDefaulted_GetRef();
 			Spot.TrackDistance = Object.TrackDistance;
 			Spot.LateralOffset = Object.Lateral;
@@ -706,6 +715,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 				continue;
 			}
 			FRaceAIOtherCar& Other = OtherCars.AddDefaulted_GetRef();
+			Other.RacerId = Id;
 			Other.TrackDistance = Racer.TrackDistance;
 			Other.LateralOffset = Racer.LateralOffset;
 			Other.Speed = Racer.ProgressSpeed;
@@ -725,6 +735,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	Input.ElapsedSimTime = Context.ElapsedSimTime;
 	Input.BoostCharge = Context.State ? Context.State->DriftBoost.BoostCharge : 0.f;
 	Input.bBoosting = Context.State && Context.State->DriftBoost.bBoosting;
+	Input.bJetBoosting = Context.State && Context.State->DriftBoost.IsJetBoosting();
 	Input.SlipstreamLevel = Context.State ? Context.State->DriftBoost.SlipstreamLevel : 0.f;
 	Input.DriftDirection = Context.State && Context.State->DriftBoost.bDrifting ? Context.State->DriftBoost.DriftDirection : 0.f;
 	if (Context.State)
@@ -732,6 +743,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 		Input.WallClearanceLeft = Context.State->WallProbes[0].Clearance;
 		Input.WallClearanceRight = Context.State->WallProbes[1].Clearance;
 	}
+	Input.RamTargetRacerId = Context.State && CVarRamChase.GetValueOnAnyThread() != 0 ? Context.State->AbilityChaseRacerId : INDEX_NONE;
 	Input.Others = OtherCars;
 	if (const URaceTrackerComponent* RaceTracker = Tracker.Get())
 	{

@@ -17,6 +17,9 @@ namespace
 
 	// Placeholder look. The mine: red, round, shallow (developer decision).
 	const FLinearColor MineColour(0.9f, 0.05f, 0.05f);
+	/** A piece of Veyro's trail: a bright flat disc as wide as its trigger. */
+	const FLinearColor TrailColour(0.3f, 1.f, 0.9f);
+	constexpr float TrailHeight = 8.f;
 	constexpr float MineDiameter = 160.f;
 	constexpr float MineHeight = 25.f;
 
@@ -73,7 +76,9 @@ void ATrackObjectActor::Init(const FTrackObject& InObject, const UItemSystemComp
 	Object = InObject;
 	Items = InItems;
 
-	const bool bMine = Object.Type == ETrackObjectType::Mine;
+	const bool bTrail = Object.Type == ETrackObjectType::Trail;
+	// A mine and a trail piece are one round part.
+	const bool bMine = Object.Type == ETrackObjectType::Mine || bTrail;
 	// A wall with N holes has at most N + 1 stretches of wall.
 	const int32 NumParts = bMine ? 1 : (Object.Holes.Num() + 1) * WallBarsPerStretch;
 	const UVehicleTuningData* Tuning = GetDefault<UCosmicHotshotsSettings>()->DefaultVehicleTuning.LoadSynchronous();
@@ -81,7 +86,7 @@ void ATrackObjectActor::Init(const FTrackObject& InObject, const UItemSystemComp
 	if (Placeholder)
 	{
 		Material = UMaterialInstanceDynamic::Create(Placeholder, this);
-		Material->SetVectorParameterValue(ColourParameter, bMine ? MineColour : WallColour);
+		Material->SetVectorParameterValue(ColourParameter, bTrail ? TrailColour : bMine ? MineColour : WallColour);
 	}
 
 	for (int32 Index = 0; Index < NumParts; ++Index)
@@ -103,8 +108,10 @@ void ATrackObjectActor::Init(const FTrackObject& InObject, const UItemSystemComp
 
 	if (bMine)
 	{
-		Parts[0]->SetRelativeLocation(FVector(0.0, 0.0, MineHeight * 0.5));
-		Parts[0]->SetRelativeScale3D(FVector(MineDiameter, MineDiameter, MineHeight) / ShapeSize);
+		const float Diameter = bTrail ? 2.f * Object.TriggerRadius : MineDiameter;
+		const float Height = bTrail ? TrailHeight : MineHeight;
+		Parts[0]->SetRelativeLocation(FVector(0.0, 0.0, Height * 0.5));
+		Parts[0]->SetRelativeScale3D(FVector(Diameter, Diameter, Height) / ShapeSize);
 		SetActorTickEnabled(false);
 	}
 	else

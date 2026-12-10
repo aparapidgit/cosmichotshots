@@ -189,6 +189,8 @@ struct FRaceAIDriverParams
 /** Another car, as the race tracker saw it after the previous step. */
 struct FRaceAIOtherCar
 {
+	/** The car's racer id in the race. */
+	int32 RacerId = INDEX_NONE;
 	float TrackDistance = 0.f;
 	float LateralOffset = 0.f;
 	/** Speed along the track (cm/s). */
@@ -263,8 +265,12 @@ struct FRaceAIDriverInput
 	float BoostCharge = 0.f;
 	/** Malware race: this driver's car carries the Malware. */
 	bool bCarriesMalware = false;
+	/** The car's running ability wants this racer driven into (Rokka's ram); INDEX_NONE = nobody. */
+	int32 RamTargetRacerId = INDEX_NONE;
 	/** The boost was running after the car's previous step. */
 	bool bBoosting = false;
+	/** A free boost (Jet Boost item, an ability's boost) was running after the car's previous step: it needs no button. */
+	bool bJetBoosting = false;
 	/** Slipstream built up behind another car, 0..1, after the car's previous step. */
 	float SlipstreamLevel = 0.f;
 	/** Drift state after the car's previous step: +1 drifting right, -1 left, 0 not drifting. */

@@ -415,7 +415,7 @@ void UItemSystemComponent::StepProjectiles(const FRaceStepView& Race, float Delt
 					Objects.RemoveAt(ObjectIndex);
 				}
 			}
-			else if (Past >= 0.f && Track->WrappedDelta(Object.TrackDistance, OldDistance) < 0.f && Past <= Shot.Speed * DeltaTime * 2.f
+			else if (Object.Type == ETrackObjectType::Wallmesh && Past >= 0.f && Track->WrappedDelta(Object.TrackDistance, OldDistance) < 0.f && Past <= Shot.Speed * DeltaTime * 2.f
 				&& !Object.FitsThroughHole(Shot.Lateral, StepTime, Shot.HalfWidth))
 			{
 				Ended = TEXT("stopped by a Wallmesh");
@@ -483,18 +483,40 @@ int32 UItemSystemComponent::AddTrackObject(FTrackObject Object)
 {
 	Object.Id = NextObjectId++;
 
-	FItemEvent& Event = StepEvents.AddDefaulted_GetRef();
-	Event.Type = EItemEventType::ObjectPlaced;
-	Event.RacerId = Object.OwnerRacerId;
-	Event.Vehicle = StepVehicles.IsValidIndex(Object.OwnerRacerId) ? StepVehicles[Object.OwnerRacerId] : nullptr;
-	Event.Item = Object.Item;
-	Event.ObjectId = Object.Id;
-	UE_LOG(LogCosmicRace, Log, TEXT("OBJECT %s#%d t=%.3f placed by %s at=%.0f side=%.0f"), *GetItemName(Object.Item), Object.Id, StepRaceTime,
-		*GetNameSafe(Event.Vehicle), Object.TrackDistance, Object.Lateral);
+	// A trail is many pieces and no item: no event and no log line per piece.
+	if (Object.Type != ETrackObjectType::Trail)
+	{
+		FItemEvent& Event = StepEvents.AddDefaulted_GetRef();
+		Event.Type = EItemEventType::ObjectPlaced;
+		Event.RacerId = Object.OwnerRacerId;
+		Event.Vehicle = StepVehicles.IsValidIndex(Object.OwnerRacerId) ? StepVehicles[Object.OwnerRacerId] : nullptr;
+		Event.Item = Object.Item;
+		Event.ObjectId = Object.Id;
+		UE_LOG(LogCosmicRace, Log, TEXT("OBJECT %s#%d t=%.3f placed by %s at=%.0f side=%.0f"), *GetItemName(Object.Item), Object.Id, StepRaceTime,
+			*GetNameSafe(Event.Vehicle), Object.TrackDistance, Object.Lateral);
+	}
 
 	StepObjectsAdded.Add(Object);
 	Objects.Add(MoveTemp(Object));
 	return Objects.Last().Id;
+}
+
+void UItemSystemComponent::QueueTrackObject(FTrackObject Object, float SimTime)
+{
+	Object.QueuedAtSimTime = SimTime;
+	QueuedObjects.Add(MoveTemp(Object));
+}
+
+int32 UItemSystemComponent::NewTrailId()
+{
+	TrailHits.Add(0);
+	TrailSpentAt.Add(-1.f);
+	return TrailHits.Num();
+}
+
+bool UItemSystemComponent::IsTrailSpent(int32 TrailId, float SimTime) const
+{
+	return TrailSpentAt.IsValidIndex(TrailId - 1) && TrailSpentAt[TrailId - 1] >= 0.f && TrailSpentAt[TrailId - 1] < SimTime;
 }
 
 void UItemSystemComponent::SetOffTrackObject(const FTrackObject& Object, const FRaceStepView& Race, int32 RacerId, float Side, float SimTime)
@@ -508,17 +530,25 @@ void UItemSystemComponent::SetOffTrackObject(const FTrackObject& Object, const F
 	Context.Track = Tracker->GetTrack().Get();
 	Context.QueueHitOn(RacerId, Object.Hit, Side);
 
+	ARaceVehicle* Vehicle = StepVehicles.IsValidIndex(RacerId) ? StepVehicles[RacerId] : nullptr;
+	StepObjectsRemoved.Add(Object.Id);
+	if (Object.Type == ETrackObjectType::Trail)
+	{
+		// Not an item: no item event.
+		UE_LOG(LogCosmicRace, Log, TEXT("OBJECT Trail#%d t=%.3f of %s hit %s"), Object.Id, Race.RaceTime,
+			*GetNameSafe(StepVehicles.IsValidIndex(Object.OwnerRacerId) ? StepVehicles[Object.OwnerRacerId] : nullptr), *GetNameSafe(Vehicle));
+		return;
+	}
 	FItemEvent& Event = StepEvents.AddDefaulted_GetRef();
 	Event.Type = EItemEventType::ObjectHit;
 	Event.RacerId = RacerId;
-	Event.Vehicle = StepVehicles.IsValidIndex(RacerId) ? StepVehicles[RacerId] : nullptr;
+	Event.Vehicle = Vehicle;
 	Event.Item = Object.Item;
 	Event.ObjectId = Object.Id;
-	StepObjectsRemoved.Add(Object.Id);
 	UE_LOG(LogCosmicRace, Log, TEXT("OBJECT %s#%d t=%.3f hit %s"), *GetItemName(Object.Item), Object.Id, Race.RaceTime, *GetNameSafe(Event.Vehicle));
 }
 
-void UItemSystemComponent::StepTrackObjects(const FRaceStepView& Race, float SimTime)
+void UItemSystemComponent::StepTrackObjects(const FRaceStepView& Race, float DeltaTime, float SimTime)
 {
 	const FTrackSplineTable* Track = Tracker->GetTrack().Get();
 	if (!Track || !Track->IsValid())
@@ -526,11 +556,43 @@ void UItemSystemComponent::StepTrackObjects(const FRaceStepView& Race, float Sim
 		return;
 	}
 
+	// What other components asked for in an earlier step (the same step waits for the next one, so the
+	// order in which the components step does not matter).
+	for (int32 Index = 0; Index < QueuedObjects.Num();)
+	{
+		if (QueuedObjects[Index].QueuedAtSimTime >= SimTime)
+		{
+			++Index;
+			continue;
+		}
+		AddTrackObject(MoveTemp(QueuedObjects[Index]));
+		QueuedObjects.RemoveAt(Index);
+	}
+
+	TrailSpareRemaining.SetNumZeroed(Race.Racers.Num());
+	for (float& Spare : TrailSpareRemaining)
+	{
+		Spare = FMath::Max(Spare - DeltaTime, 0.f);
+	}
+
 	for (int32 ObjectIndex = 0; ObjectIndex < Objects.Num(); ++ObjectIndex)
 	{
 		FTrackObject& Object = Objects[ObjectIndex];
 		Object.LastAhead.SetNum(Race.Racers.Num());
 		bool bSetOff = false;
+
+		// A trail piece is gone by itself after its time, or when its trail caught as many cars as it may.
+		if (Object.Type == ETrackObjectType::Trail && Object.TimeRemaining > 0.f)
+		{
+			Object.TimeRemaining -= DeltaTime;
+			const bool bTrailSpent = Object.TrailMaxHits > 0 && TrailHits.IsValidIndex(Object.TrailId - 1) && TrailHits[Object.TrailId - 1] >= Object.TrailMaxHits;
+			if (Object.TimeRemaining <= 0.f || bTrailSpent)
+			{
+				StepObjectsRemoved.Add(Object.Id);
+				Objects.RemoveAt(ObjectIndex--);
+				continue;
+			}
+		}
 
 		// In driver order, so the first car is the same at every frame rate.
 		for (int32 RacerId = 0; RacerId < Race.Racers.Num() && !bSetOff; ++RacerId)
@@ -545,13 +607,25 @@ void UItemSystemComponent::StepTrackObjects(const FRaceStepView& Race, float Sim
 			const float Ahead = Track->WrappedDelta(Object.TrackDistance, Racer.TrackDistance);
 			const float Side = Racer.LateralOffset - Object.Lateral;
 
-			if (Object.Type == ETrackObjectType::Mine)
+			if (Object.Type == ETrackObjectType::Mine || Object.Type == ETrackObjectType::Trail)
 			{
-				if (FMath::Square(Ahead) + FMath::Square(Side) <= FMath::Square(Object.TriggerRadius))
+				const bool bTrail = Object.Type == ETrackObjectType::Trail;
+				const bool bSpared = (Object.bSpareOwner && RacerId == Object.OwnerRacerId) || (bTrail && TrailSpareRemaining[RacerId] > 0.f);
+				if (!bSpared && FMath::Square(Ahead) + FMath::Square(Side) <= FMath::Square(Object.TriggerRadius))
 				{
 					// The car is thrown away from the mine.
 					SetOffTrackObject(Object, Race, RacerId, Side >= 0.f ? 1.f : -1.f, SimTime);
 					bSetOff = true;
+					if (bTrail)
+					{
+						TrailSpareRemaining[RacerId] = Object.RehitDelay;
+						if (TrailHits.IsValidIndex(Object.TrailId - 1) && ++TrailHits[Object.TrailId - 1] == Object.TrailMaxHits)
+						{
+							TrailSpentAt[Object.TrailId - 1] = SimTime;
+							UE_LOG(LogCosmicRace, Log, TEXT("OBJECT trail of %s t=%.3f caught %d cars: gone"),
+								*GetNameSafe(StepVehicles.IsValidIndex(Object.OwnerRacerId) ? StepVehicles[Object.OwnerRacerId] : nullptr), Race.RaceTime, Object.TrailMaxHits);
+						}
+					}
 				}
 				continue;
 			}
@@ -897,7 +971,7 @@ void UItemSystemComponent::AsyncPhysicsTickComponent(float DeltaTime, float SimT
 		}
 	}
 
-	StepTrackObjects(Race, SimTime);
+	StepTrackObjects(Race, DeltaTime, SimTime);
 	StepProjectiles(Race, DeltaTime, SimTime);
 
 	// Keep the two newest box states for other components' physics steps.
