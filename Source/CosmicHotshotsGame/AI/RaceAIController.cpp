@@ -33,6 +33,8 @@ namespace
 
 	/** Test helper ch.Test.StrandAIAt: how far past the track edge (cm) the driver is thrown. */
 	constexpr float StrandSideDistance = 3000.f;
+	/** A driver takes the road as wide as its narrowest place within this many seconds ahead. */
+	constexpr float WidthLookAheadTime = 1.5f;
 
 	/** Lap statistics: a car this close ahead (cm along the track) and in the same lane (cm sideways) means driving in a queue behind it. */
 	constexpr float StatsQueueAheadDistance = 2000.f;
@@ -478,8 +480,12 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	}
 	if (Track.IsValid())
 	{
-		Params.TrackHalfWidth = Track->GetHalfWidth();
-		Params.UsableHalfWidth = FMath::Max(Track->GetHalfWidth() - Data->WallMargin, 0.f);
+		// The road from here to where the car is in WidthLookAheadTime seconds: a narrowing ahead already counts.
+		const float RoadHalfWidth = DriverState.TrackDistance >= 0.f
+			? Track->GetNarrowestHalfWidth(DriverState.TrackDistance, static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime)
+			: Track->GetHalfWidth();
+		Params.TrackHalfWidth = RoadHalfWidth;
+		Params.UsableHalfWidth = FMath::Max(RoadHalfWidth - Data->WallMargin, 0.f);
 	}
 
 	// Difficulty, bent by this driver's personality.
@@ -783,7 +789,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	RecoveryParams.BackDistance = Data->RecoveryBackDistance;
 	RecoveryParams.Speed = Data->RecoverySpeedKmh * AIKmhToCmPerSecond;
 	PendingRespawn = Recovery.Step(*Track, RecoveryParams, Context.Location, Context.Rotation, DriverState.TrackDistance, DriverState.LateralOffset,
-		Track->GetHalfWidth(),
+		Track->GetHalfWidthAt(DriverState.TrackDistance),
 		[this, &RecoveryParams](float SpotDistance, float Lateral)
 		{
 			for (const FRaceAIOtherCar& Other : OtherCars)
@@ -805,7 +811,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 		bStranded = true;
 		const FTrackFrame Frame = Track->GetFrameAtDistance(DriverState.TrackDistance);
 		FVehicleRespawn Strand;
-		Strand.Location = Context.Location + Frame.Right * (Track->GetHalfWidth() + StrandSideDistance);
+		Strand.Location = Context.Location + Frame.Right * (Track->GetHalfWidthAt(DriverState.TrackDistance) + StrandSideDistance);
 		Strand.Rotation = Context.Rotation;
 		TOptional<FVehicleRespawn> StrandMove(Strand);
 		PendingRespawn = StrandMove;

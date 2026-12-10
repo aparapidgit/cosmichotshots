@@ -82,17 +82,69 @@ float FTrackSplineTable::GetStripWidth(float Distance, bool bRightSide) const
 
 float FTrackSplineTable::GetEdgeHalfWidth(float Distance, float LateralOffset) const
 {
-	return HalfWidth + GetStripWidth(Distance, LateralOffset > 0.f);
+	return GetHalfWidthAt(Distance) + GetStripWidth(Distance, LateralOffset > 0.f);
+}
+
+void FTrackSplineTable::SetRoadShape(TArray<float> InHalfWidths, TArray<bool> InOpenLeft, TArray<bool> InOpenRight)
+{
+	// One entry per table point, or the data is not used: say so loudly, a track without it drives as one width.
+	ensureMsgf(InHalfWidths.Num() == Points.Num() && InOpenLeft.Num() == Points.Num() && InOpenRight.Num() == Points.Num(),
+		TEXT("Road shape must have one entry per track table point"));
+	RoadHalfWidths = InHalfWidths.Num() == Points.Num() ? MoveTemp(InHalfWidths) : TArray<float>();
+	OpenEdges[0] = InOpenLeft.Num() == Points.Num() ? MoveTemp(InOpenLeft) : TArray<bool>();
+	OpenEdges[1] = InOpenRight.Num() == Points.Num() ? MoveTemp(InOpenRight) : TArray<bool>();
+}
+
+float FTrackSplineTable::GetHalfWidthAt(float Distance) const
+{
+	// No width data: the one half width, exactly as before.
+	if (RoadHalfWidths.Num() == 0 || !IsValid())
+	{
+		return HalfWidth;
+	}
+	const float Wrapped = WrapDistance(Distance);
+	const int32 Segment = SegmentAtDistance(Wrapped);
+	const float SegmentLength = Distances[Segment + 1] - Distances[Segment];
+	const float Alpha = SegmentLength > 0.f ? (Wrapped - Distances[Segment]) / SegmentLength : 0.f;
+	return FMath::Lerp(RoadHalfWidths[Segment], RoadHalfWidths[(Segment + 1) % RoadHalfWidths.Num()], Alpha);
+}
+
+float FTrackSplineTable::GetNarrowestHalfWidth(float Distance, float Length) const
+{
+	if (RoadHalfWidths.Num() == 0 || !IsValid())
+	{
+		return HalfWidth;
+	}
+	float Narrowest = GetHalfWidthAt(Distance);
+	const int32 Num = RoadHalfWidths.Num();
+	const int32 First = SegmentAtDistance(Distance);
+	const int32 Count = FMath::Clamp(FMath::CeilToInt32(FMath::Max(Length, 0.f) * Num / LapLength), 0, Num);
+	for (int32 Step = 1; Step <= Count; ++Step)
+	{
+		Narrowest = FMath::Min(Narrowest, RoadHalfWidths[(First + Step) % Num]);
+	}
+	return Narrowest;
+}
+
+bool FTrackSplineTable::IsEdgeOpen(float Distance, bool bRightSide) const
+{
+	const TArray<bool>& Side = OpenEdges[bRightSide ? 1 : 0];
+	return Side.Num() > 0 && IsValid() && Side[SegmentAtDistance(Distance)];
 }
 
 const FTrackSurfaceParams* FTrackSplineTable::GetSurfaceAt(float Distance, float LateralOffset) const
 {
-	if (!HasStrips() || !IsValid() || FMath::Abs(LateralOffset) <= HalfWidth)
+	if (!HasStrips() || !IsValid())
+	{
+		return nullptr;
+	}
+	const float RoadHalfWidth = GetHalfWidthAt(Distance);
+	if (FMath::Abs(LateralOffset) <= RoadHalfWidth)
 	{
 		return nullptr;
 	}
 	const bool bRightSide = LateralOffset > 0.f;
-	if (FMath::Abs(LateralOffset) > HalfWidth + GetStripWidth(Distance, bRightSide))
+	if (FMath::Abs(LateralOffset) > RoadHalfWidth + GetStripWidth(Distance, bRightSide))
 	{
 		return nullptr;
 	}

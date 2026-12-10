@@ -20,6 +20,48 @@ class UTrackSurfaceDefinition;
  * A strip of slow ground beside the road, from one distance along the spline to another. Its width
  * grows from nothing over TaperLength at each end, so the wall at its outer edge has no step.
  */
+/**
+ * A stretch where the road is narrower or wider than the track's half width (a bridge, a narrowing, an
+ * open area). The width changes over TaperLength at each end.
+ */
+USTRUCT(BlueprintType)
+struct FTrackWidthSpan
+{
+	GENERATED_BODY()
+
+	/** Where the stretch begins and ends: distances along the spline (cm). End before Start = it runs across the start line. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Width")
+	float StartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Width")
+	float EndDistance = 0.f;
+
+	/** Half of the road's width on this stretch (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Width", meta = (ClampMin = "100.0"))
+	float HalfWidth = 1200.f;
+
+	/** Length (cm) over which the width changes at the start and changes back at the end. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Width", meta = (ClampMin = "0.0"))
+	float TaperLength = 3000.f;
+};
+
+/** A stretch where one edge of the track has no wall: the car can drive off it (a cliff, a platform). */
+USTRUCT(BlueprintType)
+struct FTrackOpenEdgeSpan
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edge")
+	float StartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edge")
+	float EndDistance = 0.f;
+
+	/** Right (true) or left of the driving direction. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edge")
+	bool bRightSide = true;
+};
+
 USTRUCT(BlueprintType)
 struct FTrackStripSpan
 {
@@ -69,6 +111,14 @@ public:
 
 	const TArray<FTrackStripSpan>& GetStrips() const { return Strips; }
 
+	/** Half of the road's width (cm) at a distance along the spline. The track builder script asks this. */
+	UFUNCTION(BlueprintCallable, Category = "Track")
+	float GetHalfWidthAtSplineDistance(float SplineDistance) const;
+
+	/** True where the edge on that side has no wall, at a distance along the spline. */
+	UFUNCTION(BlueprintCallable, Category = "Track")
+	bool IsEdgeOpenAtSplineDistance(float SplineDistance, bool bRightSide) const;
+
 	/**
 	 * Width (cm) of the slow ground beside the road at a distance along the spline; 0 = none. The track
 	 * builder script asks this to put the ground and the walls where the race will find them.
@@ -87,6 +137,14 @@ protected:
 	/** Half of the drivable width (cm): centre line to the wall. The AI keeps its racing line inside it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Track", meta = (ClampMin = "100.0"))
 	float TrackHalfWidth = 1500.f;
+
+	/** Stretches where the road is narrower or wider than TrackHalfWidth. The first one covering a place counts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackWidthSpan> Widths;
+
+	/** Stretches where an edge has no wall. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackOpenEdgeSpan> OpenEdges;
 
 	/** Strips of slow ground beside the road. Where a side has none, the wall stands at the road edge. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")

@@ -159,7 +159,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			{
 				// The sideways push, delivered as one step of acceleration; away from a wall that is near.
 				const FTrackProjection Here = Track->Project(Location);
-				const float Room = Track->GetHalfWidth() - Here.LateralOffset * FMath::Sign(Effect.SlideSpeed);
+				const float Room = Track->GetHalfWidthAt(Here.Distance) - Here.LateralOffset * FMath::Sign(Effect.SlideSpeed);
 				const float Slide = Room < Effect.SlideMinRoom ? -Effect.SlideSpeed : Effect.SlideSpeed;
 				Result.Acceleration += Track->GetFrameAtDistance(Here.Distance).Right * (Slide / DeltaTime);
 			}
@@ -279,7 +279,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		{
 			const FTrackProjection Here = Track->Project(Location);
 			const float Push = SwayAcceleration * FMath::Sin(UE_TWO_PI * SwayElapsed / SwayPeriod);
-			const float RoomAhead = Track->GetHalfWidth() - Here.LateralOffset * FMath::Sign(Push);
+			const float RoomAhead = Track->GetHalfWidthAt(Here.Distance) - Here.LateralOffset * FMath::Sign(Push);
 			if (RoomAhead > SwayWallMargin)
 			{
 				Result.Acceleration += Track->GetFrameAtDistance(Here.Distance).Right * Push;

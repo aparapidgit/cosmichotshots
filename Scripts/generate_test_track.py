@@ -84,6 +84,8 @@ PATH = None
 # False = no walls are built: a track with slow ground beside the road builds its own at the outer
 # edge of that ground (create_track_terrain.py).
 BUILD_WALLS = True
+# False = no road pieces either: a track whose road changes its width builds its own (create_track_elements.py).
+BUILD_ROAD = True
 PATH_DENSE_STEP_M = 0.5
 PATH_CLOSE_TOLERANCE_M = 0.5
 
@@ -237,9 +239,10 @@ def build_in_unreal():
             nx, ny = -math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
             lift = 0.003 * (i % 2)  # tiny offset against z-fighting
 
-            _spawn_box(sub, mesh, (mid[0], mid[1], mid[2] - ROAD_THICK_M / 2 + lift),
-                       yaw, pitch, (seg_len, TRACK_WIDTH_M, ROAD_THICK_M),
-                       "Road_%03d" % i, FOLDER + "/Road")
+            if BUILD_ROAD:
+                _spawn_box(sub, mesh, (mid[0], mid[1], mid[2] - ROAD_THICK_M / 2 + lift),
+                           yaw, pitch, (seg_len, TRACK_WIDTH_M, ROAD_THICK_M),
+                           "Road_%03d" % i, FOLDER + "/Road")
 
             off = TRACK_WIDTH_M / 2 + WALL_THICK_M / 2
             for side, nm in (((1, "L"), (-1, "R")) if BUILD_WALLS else ()):

@@ -120,10 +120,10 @@ int32 ULaserPulseItemEffect::FindTarget(const FItemUseContext& Context, bool bSt
 	float Reach = Def->Range;
 	if (bStopAtWalls && Context.Track)
 	{
-		const float HalfWidth = Context.Track->GetHalfWidth();
 		for (float Along = BeamWallSampleStep; Along <= Def->Range; Along += BeamWallSampleStep)
 		{
-			if (FMath::Abs(Context.Track->Project(Origin + Forward * Along).LateralOffset) > HalfWidth)
+			const FTrackProjection Spot = Context.Track->Project(Origin + Forward * Along);
+			if (FMath::Abs(Spot.LateralOffset) > Context.Track->GetHalfWidthAt(Spot.Distance))
 			{
 				Reach = Along;
 				break;
@@ -191,7 +191,7 @@ void UMineItemEffect::Use(const FItemUseContext& Context) const
 	Mine.OwnerRacerId = Context.RacerId;
 	Mine.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance - Def->DropBehind);
 	// On the track, even when the car itself is against a wall.
-	const float MaxLateral = FMath::Max(Context.Track->GetHalfWidth() - Def->TriggerRadius, 0.f);
+	const float MaxLateral = FMath::Max(Context.Track->GetHalfWidthAt(Mine.TrackDistance) - Def->TriggerRadius, 0.f);
 	Mine.Lateral = FMath::Clamp(Self.LateralOffset, -MaxLateral, MaxLateral);
 	Mine.TriggerRadius = Def->TriggerRadius;
 	Mine.Hit = Def->Hit;
@@ -235,7 +235,7 @@ void UWallmeshItemEffect::Use(const FItemUseContext& Context) const
 	Wall.Item = Def;
 	Wall.OwnerRacerId = Context.RacerId;
 	Wall.TrackDistance = Context.Track->WrapDistance(Context.Self().TrackDistance - Def->DropBehind);
-	Wall.TrackHalfWidth = Context.Track->GetHalfWidth();
+	Wall.TrackHalfWidth = Context.Track->GetHalfWidthAt(Wall.TrackDistance);
 	Wall.CarHalfWidth = Def->CarHalfWidth;
 	Wall.Hit = Def->Hit;
 
@@ -312,7 +312,8 @@ void UBuzznukaItemEffect::Use(const FItemUseContext& Context) const
 	Shot.OwnerRacerId = Context.RacerId;
 	Shot.TargetRacerId = Target;
 	Shot.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance + Def->LaunchAhead);
-	Shot.Lateral = FMath::Clamp(Self.LateralOffset, -Context.Track->GetHalfWidth(), Context.Track->GetHalfWidth());
+	const float LaunchHalfWidth = Context.Track->GetHalfWidthAt(Shot.TrackDistance);
+	Shot.Lateral = FMath::Clamp(Self.LateralOffset, -LaunchHalfWidth, LaunchHalfWidth);
 	Shot.Speed = Def->Speed;
 	Shot.SteerSpeed = Def->SteerSpeed;
 	const float TurnRadiusOverride = CVarBuzznukaTurnRadius.GetValueOnAnyThread();

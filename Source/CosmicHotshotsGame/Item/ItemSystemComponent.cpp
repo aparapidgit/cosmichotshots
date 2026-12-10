@@ -394,7 +394,7 @@ void UItemSystemComponent::StepProjectiles(const FRaceStepView& Race, float Delt
 			}
 			Shot.Age += DeltaTime;
 			Shot.Lateral += Steer + Shot.OutwardSpeed * DeltaTime;
-			if (FMath::Abs(Shot.Lateral) > Track->GetHalfWidth())
+			if (FMath::Abs(Shot.Lateral) > Track->GetHalfWidthAt(Shot.TrackDistance))
 			{
 				Ended = TEXT("hit the wall");
 			}

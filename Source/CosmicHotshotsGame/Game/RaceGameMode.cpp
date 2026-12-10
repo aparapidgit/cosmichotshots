@@ -238,7 +238,7 @@ void ARaceGameMode::SetupTrackZones()
 		Entry.Name = Actor->GetName();
 		Entry.TrackDistance = Projection.Distance;
 		Entry.Lateral = Projection.LateralOffset;
-		Entry.HalfWidth = Definition->HalfWidth > 0.f ? Definition->HalfWidth : Track->GetHalfWidth();
+		Entry.HalfWidth = Definition->HalfWidth > 0.f ? Definition->HalfWidth : Track->GetHalfWidthAt(Projection.Distance);
 		Entry.WorldLocation = Actor->GetActorLocation();
 		Entry.ArrowDirection = Actor->GetActorForwardVector().GetSafeNormal2D();
 		Entry.Seed = Index;

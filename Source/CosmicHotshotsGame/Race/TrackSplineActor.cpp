@@ -54,6 +54,24 @@ TSharedPtr<const FTrackSplineTable> ATrackSplineActor::GetTable()
 	NewTable->Build(MoveTemp(Samples));
 	NewTable->SetHalfWidth(TrackHalfWidth);
 
+	// Road shape: the half width and the open edges at each table point.
+	if (Widths.Num() > 0 || OpenEdges.Num() > 0)
+	{
+		TArray<float> HalfWidths;
+		TArray<bool> Open[2];
+		HalfWidths.SetNum(Count);
+		Open[0].SetNum(Count);
+		Open[1].SetNum(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float SplineDistance = Length * Index / Count;
+			HalfWidths[Index] = GetHalfWidthAtSplineDistance(SplineDistance);
+			Open[0][Index] = IsEdgeOpenAtSplineDistance(SplineDistance, false);
+			Open[1][Index] = IsEdgeOpenAtSplineDistance(SplineDistance, true);
+		}
+		NewTable->SetRoadShape(MoveTemp(HalfWidths), MoveTemp(Open[0]), MoveTemp(Open[1]));
+	}
+
 	// Slow ground beside the road: baked per table point, with a plain copy of each surface's values.
 	if (Strips.Num() > 0)
 	{
@@ -137,4 +155,61 @@ const FTrackStripSpan* ATrackSplineActor::FindStrip(float SplineDistance, bool b
 		}
 	}
 	return Best;
+}
+
+namespace
+{
+	/** How far a distance lies into a span that runs from Start to End around a loop of Length; negative = outside it. */
+	float AlongSpan(float Distance, float Start, float End, float Length, float& OutSpanLength)
+	{
+		const auto Wrap = [Length](float Value)
+		{
+			const float Wrapped = FMath::Fmod(Value, Length);
+			return Wrapped < 0.f ? Wrapped + Length : Wrapped;
+		};
+		OutSpanLength = Wrap(End - Start);
+		const float Along = Wrap(Distance - Start);
+		return Along <= OutSpanLength ? Along : -1.f;
+	}
+}
+
+float ATrackSplineActor::GetHalfWidthAtSplineDistance(float SplineDistance) const
+{
+	const float Length = Spline->GetSplineLength();
+	if (Length <= 0.f)
+	{
+		return TrackHalfWidth;
+	}
+	for (const FTrackWidthSpan& Span : Widths)
+	{
+		float SpanLength = 0.f;
+		const float Along = AlongSpan(SplineDistance, Span.StartDistance, Span.EndDistance, Length, SpanLength);
+		if (Along < 0.f)
+		{
+			continue;
+		}
+		// From the track's width to the span's and back, over the taper at each end.
+		const float Taper = FMath::Min(Span.TaperLength, SpanLength * 0.5f);
+		const float Share = Taper > 0.f ? FMath::Min3(1.f, Along / Taper, (SpanLength - Along) / Taper) : 1.f;
+		return FMath::Lerp(TrackHalfWidth, Span.HalfWidth, Share);
+	}
+	return TrackHalfWidth;
+}
+
+bool ATrackSplineActor::IsEdgeOpenAtSplineDistance(float SplineDistance, bool bRightSide) const
+{
+	const float Length = Spline->GetSplineLength();
+	if (Length <= 0.f)
+	{
+		return false;
+	}
+	for (const FTrackOpenEdgeSpan& Span : OpenEdges)
+	{
+		float SpanLength = 0.f;
+		if (Span.bRightSide == bRightSide && AlongSpan(SplineDistance, Span.StartDistance, Span.EndDistance, Length, SpanLength) >= 0.f)
+		{
+			return true;
+		}
+	}
+	return false;
 }

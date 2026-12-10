@@ -542,7 +542,7 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 		bTestStranded = true;
 		const FTrackFrame Frame = RecoveryTrack->GetFrameAtDistance(Self.TrackDistance);
 		FVehicleRespawn Strand;
-		Strand.Location = FVector(Body.X()) + Frame.Right * (RecoveryTrack->GetHalfWidth() + PlayerStrandSideDistance);
+		Strand.Location = FVector(Body.X()) + Frame.Right * (RecoveryTrack->GetHalfWidthAt(Self.TrackDistance) + PlayerStrandSideDistance);
 		Strand.Rotation = FQuat(Body.R());
 		ApplyRespawn(Body, Strand, false);
 		UE_LOG(LogCosmicRace, Log, TEXT("PLAYER_STRAND %s t=%.3f dist=%.0f"), *GetNameSafe(GetOwner()), ElapsedSimTime, Self.TrackDistance);
@@ -566,7 +566,7 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 
 	const FTrackSplineTable& Track = *RecoveryTrack;
 	const TOptional<FVehicleRespawn> Respawn = PlayerRecovery.Step(Track, PlayerRecoveryParams, FVector(Body.X()), FQuat(Body.R()),
-		Self.TrackDistance, Self.LateralOffset, Track.GetHalfWidth(),
+		Self.TrackDistance, Self.LateralOffset, Track.GetHalfWidthAt(Self.TrackDistance),
 		[this, &Race, &Track](float SpotDistance, float Lateral)
 		{
 			for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)

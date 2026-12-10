@@ -80,9 +80,28 @@ public:
 	 */
 	float GetCurvatureAtDistance(float Distance) const;
 
-	/** Half of the drivable track width in cm (centre line to wall). */
+	/**
+	 * Half of the road's width in cm (centre line to the road edge) where the track says nothing else: the
+	 * width of the whole track when it has no width data. Ask GetHalfWidthAt for a place on the track.
+	 */
 	float GetHalfWidth() const { return HalfWidth; }
 	void SetHalfWidth(float InHalfWidth) { HalfWidth = InHalfWidth; }
+
+	// Road shape along the track: the road can be narrower or wider in places (a bridge, an open area), and
+	// an edge can be OPEN (no wall: a cliff, a platform) on either side. A track without this data has
+	// the one half width everywhere and a wall on both sides.
+
+	/** One half width per table point, and per side whether the edge is open there. Empty arrays = none of it. */
+	void SetRoadShape(TArray<float> InHalfWidths, TArray<bool> InOpenLeft, TArray<bool> InOpenRight);
+
+	/** Half of the road's width (cm) at a distance. */
+	float GetHalfWidthAt(float Distance) const;
+
+	/** The smallest half width (cm) from a distance on over Length cm (a driver looking ahead for a narrowing). */
+	float GetNarrowestHalfWidth(float Distance, float Length) const;
+
+	/** True where the edge on that side has no wall (the car can drive off it). */
+	bool IsEdgeOpen(float Distance, bool bRightSide) const;
 
 	// Slow ground beside the road. The half width above is the ROAD (the fast ground); where a track has
 	// a strip, the wall stands at the strip's outer edge instead of the road's. A track without strips
@@ -132,4 +151,9 @@ private:
 	TArray<FTrackSurfaceParams> Surfaces;
 	/** [0] = left of the driving direction, [1] = right. Empty, or one entry per point. */
 	TArray<FTrackStripPoint> Strips[2];
+
+	/** Empty, or the road's half width at each point. */
+	TArray<float> RoadHalfWidths;
+	/** [0] = left, [1] = right. Empty, or per point whether the edge is open. */
+	TArray<bool> OpenEdges[2];
 };
