@@ -137,6 +137,17 @@ void UFreyaSurgeAbility::Activate(const FAbilityContext& Context)
 	}
 }
 
+void UFreyaSurgeAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	for (const FFreyaClone& Clone : Clones)
+	{
+		if (bActive && !Clone.bGone)
+		{
+			Look.ClonePlaces.Add(FVector2f(Clone.TrackDistance, Clone.Lateral));
+		}
+	}
+}
+
 FVector2D UFreyaSurgeAbility::GetFormationOffset(int32 Index) const
 {
 	const UFreyaSurgeDefinition* Def = GetDefinitionAs<UFreyaSurgeDefinition>();
@@ -257,6 +268,8 @@ void USulgwenSurgeAbility::Activate(const FAbilityContext& Context)
 	Context.Modifiers->AddOrRefresh(MakeAbilityModifier(SulgwenAbilitySource, EVehicleStat::MaxSpeed, Def->SelfMaxSpeed, Def->ActiveTime, Def->FadeOut));
 
 	// The thread pushes her along the track ...
+	++Threads;
+	ThreadRacer = INDEX_NONE;
 	// Both moves follow the track where the car is, and both cars are ghosts meanwhile.
 	FAbilityRemoteEffect Push;
 	Push.bAlongTrack = true;
@@ -275,10 +288,17 @@ void USulgwenSurgeAbility::Activate(const FAbilityContext& Context)
 			Pull.AlongTrackAcceleration = -Def->LeaderPullAcceleration;
 			Pull.Duration = Def->LeaderPullTime;
 			Pull.GhostTime = Def->GhostTime;
+			ThreadRacer = OtherId;
 			Pull.bHostile = true;
 			Context.QueueEffectOn(OtherId, Pull);
 		}
 	}
+}
+
+void USulgwenSurgeAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	Look.ThreadCount = Threads;
+	Look.ThreadRacer = ThreadRacer;
 }
 
 // ---------------------------------------------------------------------------- Veyro
@@ -305,6 +325,13 @@ void UVeyroTrailAbility::Activate(const FAbilityContext& Context)
 	LastTrackDistance = Context.Self().TrackDistance;
 	Pieces = 0;
 	TrailId = Context.Items->NewTrailId();
+
+	FAbilityRemoteEffect FreeBoost;
+	FreeBoost.JetBoostTime = GetDefinitionAs<UVeyroTrailDefinition>()->FreeBoostTime;
+	if (FreeBoost.JetBoostTime > 0.f)
+	{
+		Context.QueueEffectOn(Context.RacerId, FreeBoost);
+	}
 }
 
 bool UVeyroTrailAbility::StepActive(const FAbilityContext& Context, float DeltaTime)
@@ -454,6 +481,8 @@ bool UKilljokeDisruptionAbility::CanActivate(const FAbilityContext& Context) con
 void UKilljokeDisruptionAbility::Activate(const FAbilityContext& Context)
 {
 	const UKilljokeDisruptionDefinition* Def = GetDefinitionAs<UKilljokeDisruptionDefinition>();
+	++Strikes;
+	StruckMask = 0;
 	// Every rival ahead is struck the same: no control, spinning on the spot (no push to the side).
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{
@@ -466,8 +495,15 @@ void UKilljokeDisruptionAbility::Activate(const FAbilityContext& Context)
 			Strike.SpinThrustShare = Def->ThrustShare;
 			Strike.SpinContactWeight = Def->ContactWeight;
 			Context.QueueEffectOn(OtherId, Strike);
+			StruckMask |= 1u << OtherId;
 		}
 	}
+}
+
+void UKilljokeDisruptionAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	Look.StrikeCount = Strikes;
+	Look.StruckMask = StruckMask;
 }
 
 // ---------------------------------------------------------------------------- Glick
@@ -488,6 +524,12 @@ bool UGlickMagnetAbility::IsInRange(const FAbilityContext& Context, int32 OtherI
 	return FMath::Sqrt(Ahead * Ahead + Sideways * Sideways) <= GetDefinitionAs<UGlickMagnetDefinition>()->Range;
 }
 
+void UGlickMagnetAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	Look.PulseCount = Pulses;
+	Look.PulseRange = GetDefinitionAs<UGlickMagnetDefinition>()->Range;
+}
+
 bool UGlickMagnetAbility::CanActivate(const FAbilityContext& Context) const
 {
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
@@ -505,6 +547,7 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 	const UGlickMagnetDefinition* Def = GetDefinitionAs<UGlickMagnetDefinition>();
 	const FTrackFrame OwnFrame = Context.Track->GetFrameAtDistance(Context.Self().TrackDistance);
 	const FVector OwnPlace = OwnFrame.Location + OwnFrame.Right * Context.Self().LateralOffset;
+	++Pulses;
 
 	// Each car in range is thrown away from where Glick is now and has no control for a while.
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
@@ -601,6 +644,17 @@ void USparkTeleportAbility::Activate(const FAbilityContext& Context)
 	Move.TrackDistance = Context.Race->Racers[Target].TrackDistance - GetDefinitionAs<USparkTeleportDefinition>()->BehindDistance;
 	Move.Lateral = Context.Race->Racers[Target].LateralOffset;
 	Context.QueueEffectOn(Context.RacerId, Move);
+	++Glitches;
+	LeftPlace = FVector2f(Context.Self().TrackDistance, Context.Self().LateralOffset);
+}
+
+void USparkTeleportAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	Look.GlitchCount = Glitches;
+	if (Glitches > 0)
+	{
+		Look.GlitchPlaces.Add(LeftPlace);
+	}
 }
 
 // ---------------------------------------------------------------------------- Wilqis
@@ -637,6 +691,18 @@ void UWilqisSwapAbility::Activate(const FAbilityContext& Context)
 
 	Context.QueueEffectOn(Context.RacerId, ToRivalsPlace);
 	Context.QueueEffectOn(Target, ToOwnPlace);
+	++Glitches;
+	LeftPlaces[0] = FVector2f(Context.Self().TrackDistance, Context.Self().LateralOffset);
+	LeftPlaces[1] = FVector2f(Rival.TrackDistance, Rival.LateralOffset);
+}
+
+void UWilqisSwapAbility::FillLook(FAbilityLook& Look, bool bActive) const
+{
+	Look.GlitchCount = Glitches;
+	if (Glitches > 0)
+	{
+		Look.GlitchPlaces.Append(LeftPlaces, UE_ARRAY_COUNT(LeftPlaces));
+	}
 }
 
 // ---------------------------------------------------------------------------- Computer drivers: is now a good moment?

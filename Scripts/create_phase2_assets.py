@@ -85,7 +85,7 @@ STAT_LEVELS = {
     "DA_Character_Killjoke": (4, 2, 3, 3),
     "DA_Character_Glick": (2, 3, 3, 4),
     "DA_Character_Wilqis": (3, 3, 4, 2),
-    "DA_Character_Slot7": (2, 3, 4, 3),
+    "DA_Character_Slot7": (3, 4, 4, 1),
     "DA_Character_Slot8": (3, 2, 3, 4),
 }
 STAT_LEVEL_BUDGET = 12

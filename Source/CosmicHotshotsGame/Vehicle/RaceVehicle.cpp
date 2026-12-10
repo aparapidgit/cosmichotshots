@@ -11,6 +11,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Passive/PassiveBase.h"
 #include "Passive/VehiclePassiveComponent.h"
+#include "Ability/AbilityLookComponent.h"
 #include "Ability/VehicleAbilityComponent.h"
 #include "Zone/VehicleZoneComponent.h"
 #include "Vehicle/HoverMovementComponent.h"
@@ -178,6 +179,7 @@ ARaceVehicle::ARaceVehicle()
 	Passive = CreateDefaultSubobject<UVehiclePassiveComponent>(TEXT("Passive"));
 	Zones = CreateDefaultSubobject<UVehicleZoneComponent>(TEXT("Zones"));
 	Ability = CreateDefaultSubobject<UVehicleAbilityComponent>(TEXT("Ability"));
+	AbilityLook = CreateDefaultSubobject<UAbilityLookComponent>(TEXT("AbilityLook"));
 
 	HoverMovement = CreateDefaultSubobject<UHoverMovementComponent>(TEXT("HoverMovement"));
 

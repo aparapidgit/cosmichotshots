@@ -89,6 +89,12 @@ FAbilityHudState UVehicleAbilityComponent::GetHudState() const
 	return HudState;
 }
 
+FAbilityLookState UVehicleAbilityComponent::GetLookState() const
+{
+	FScopeLock Lock(&HudLock);
+	return LookState;
+}
+
 FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float SimTime, const FVector& Location, const FVector& Velocity,
 	bool bAbilityPressed, FHoverSimState& State, FVehicleModifierStack* Modifiers, int32 BoostSegments, bool& bOutLegacyPress)
 {
@@ -421,8 +427,40 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		}
 	}
 
+	// What there is to see: the ability's places on the track, as places in the world at the car's height above the road.
+	FAbilityLook Look;
+	Ability->FillLook(Look, ActiveRemaining > 0.f);
+	FAbilityLookState NewLook;
+	NewLook.PulseCount = Look.PulseCount;
+	NewLook.PulseRange = Look.PulseRange;
+	NewLook.StrikeCount = Look.StrikeCount;
+	NewLook.StruckMask = Look.StruckMask;
+	NewLook.ThreadCount = Look.ThreadCount;
+	NewLook.ThreadRacer = Look.ThreadRacer;
+	NewLook.GlitchCount = Look.GlitchCount;
+	NewLook.bGlow = Look.bGlow;
+	if (Look.ClonePlaces.Num() + Look.GlitchPlaces.Num() > 0 && Track.IsValid() && Track->IsValid())
+	{
+		const double Height = Location.Z - Track->GetFrameAtDistance(Track->Project(Location).Distance).Location.Z;
+		const auto ToWorld = [this, Height](const FVector2f& Place)
+		{
+			const FTrackFrame Frame = Track->GetFrameAtDistance(Track->WrapDistance(Place.X));
+			return FTransform(FRotationMatrix::MakeFromX(Frame.Direction.GetSafeNormal2D()).ToQuat(),
+				Frame.Location + Frame.Right * Place.Y + FVector(0.0, 0.0, Height));
+		};
+		for (const FVector2f& Place : Look.ClonePlaces)
+		{
+			NewLook.Clones.Add(ToWorld(Place));
+		}
+		for (const FVector2f& Place : Look.GlitchPlaces)
+		{
+			NewLook.GlitchPlaces.Add(ToWorld(Place));
+		}
+	}
+
 	{
 		FScopeLock Lock(&HudLock);
+		LookState = MoveTemp(NewLook);
 		HudState.ActiveRemaining = ActiveRemaining;
 		HudState.CooldownRemaining = CooldownRemaining;
 		HudState.CooldownTotal = Def->Cooldown;

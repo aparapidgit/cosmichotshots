@@ -19,6 +19,7 @@ class UStaticMeshComponent;
 class UVehicleHullComponent;
 class UVehicleModifierComponent;
 class UVehicleAbilityComponent;
+class UAbilityLookComponent;
 class UVehiclePassiveComponent;
 class UVehicleZoneComponent;
 class UVehicleStatsComponent;
@@ -75,6 +76,8 @@ public:
 	UVehiclePassiveComponent* GetPassive() const { return Passive; }
 	UVehicleZoneComponent* GetZones() const { return Zones; }
 	UVehicleAbilityComponent* GetAbility() const { return Ability; }
+	/** The car's visible mesh (for looks that copy it). */
+	const UStaticMeshComponent* GetVisualMesh() const { return VisualMesh; }
 
 	/** Mass of the vehicle's rigid body in kg. */
 	float GetBodyMass() const;
@@ -150,6 +153,10 @@ protected:
 	/** Runs the character's active ability. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
 	TObjectPtr<UVehicleAbilityComponent> Ability;
+
+	/** Draws the placeholder looks of the active ability (clones, rings). Display only. */
+	UPROPERTY(VisibleAnywhere, Category = "Vehicle")
+	TObjectPtr<UAbilityLookComponent> AbilityLook;
 
 	/** What the track's zones do to this car. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")

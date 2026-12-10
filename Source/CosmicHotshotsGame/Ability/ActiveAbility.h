@@ -100,6 +100,27 @@ struct FAbilityRemoteEffect
 	bool bHostile = false;
 };
 
+/** What an ability shows (placeholder looks, drawn on the game thread by UAbilityLookComponent). */
+struct FAbilityLook
+{
+	/** Number of pulses fired so far (a new one starts the rings) and how far they reach (cm). */
+	int32 PulseCount = 0;
+	float PulseRange = 0.f;
+	/** Ghost clones on the track: X = distance along the track (cm), Y = offset to the right (cm). */
+	TArray<FVector2f, TInlineAllocator<4>> ClonePlaces;
+	/** Lightning: number of strikes so far (a new one starts the bolts) and the racers struck by the last one (one bit each). */
+	int32 StrikeCount = 0;
+	uint32 StruckMask = 0;
+	/** Thread: number of threads so far (a new one shows it) and the racer the last one ties the car to. */
+	int32 ThreadCount = 0;
+	int32 ThreadRacer = INDEX_NONE;
+	/** Glitch: number of jumps so far (a new one shows the afterimages) and the places on the track cars left in the last one. */
+	int32 GlitchCount = 0;
+	TArray<FVector2f, TInlineAllocator<2>> GlitchPlaces;
+	/** The car glows. */
+	bool bGlow = false;
+};
+
 /** What an ability sees when it is asked whether it can fire, and when it fires. */
 struct FAbilityContext
 {
@@ -214,6 +235,9 @@ public:
 	/** Computer drivers: the racer to drive INTO while the ability runs (INDEX_NONE = nobody), after the last StepActive. */
 	virtual int32 GetAIChaseTarget() const { return INDEX_NONE; }
 
+	/** What there is to see of the ability after this step. bActive = it is running. Physics step. */
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const {}
+
 protected:
 	/** Does the track run (nearly) straight from this distance along it, as far as the definition's AIStraightLength? */
 	bool IsTrackStraightFrom(const FAbilityContext& Context, float TrackDistance) const;
@@ -319,6 +343,7 @@ public:
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
 
 private:
 	/** Where clone number Index rides relative to her at this age of the ability (cm ahead, cm to the right). */
@@ -383,6 +408,12 @@ public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
+
+private:
+	/** Threads thrown so far and the leader the last one tied her to (for the look). */
+	int32 Threads = 0;
+	int32 ThreadRacer = INDEX_NONE;
 };
 
 // ---------------------------------------------------------------------------- Rokka: ram boost
@@ -451,6 +482,7 @@ public:
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
 	virtual bool StepActive(const FAbilityContext& Context, float DeltaTime) override;
 	virtual int32 GetAIChaseTarget() const override { return ChaseTarget; }
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override { Look.bGlow = bActive; }
 
 private:
 	/** Rivals hit since it fired, and the time left before each rival can be hit again. */
@@ -498,6 +530,10 @@ public:
 	/** Seconds a piece stays when nobody drives over it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.1"))
 	float PieceLifetime = 3.f;
+
+	/** A free boost when it fires (s; a boost of its own like the Jet Boost item), so he can get ahead of the cars to catch. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0"))
+	float FreeBoostTime = 2.f;
 
 	/** One trail catches at most this many cars; then all of it is gone and the ability ends (0 = no limit). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0"))
@@ -589,6 +625,12 @@ public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
+
+private:
+	/** Strikes so far and the racers the last one struck, one bit each (for the look). */
+	int32 Strikes = 0;
+	uint32 StruckMask = 0;
 };
 
 // ---------------------------------------------------------------------------- Glick: magnetic field
@@ -639,9 +681,13 @@ public:
 	virtual void Activate(const FAbilityContext& Context) override;
 	/** Computer drivers: worth it with enough cars in reach. */
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
 
 private:
 	bool IsInRange(const FAbilityContext& Context, int32 OtherId) const;
+
+	/** Pulses fired so far (the look starts its rings when this goes up). */
+	int32 Pulses = 0;
 };
 
 // ---------------------------------------------------------------------------- Spark: teleport
@@ -688,10 +734,15 @@ public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
 
 private:
 	/** The rival to appear behind, or INDEX_NONE when the teleport is not possible now. */
 	int32 FindTarget(const FAbilityContext& Context) const;
+
+	/** Jumps so far and the place on the track he left in the last one (for the look). */
+	int32 Glitches = 0;
+	FVector2f LeftPlace = FVector2f::ZeroVector;
 };
 
 // ---------------------------------------------------------------------------- Wilqis: position swap
@@ -722,4 +773,10 @@ public:
 	virtual bool CanActivate(const FAbilityContext& Context) const override;
 	virtual void Activate(const FAbilityContext& Context) override;
 	virtual bool IsWorthUsing(const FAbilityContext& Context) const override;
+	virtual void FillLook(FAbilityLook& Look, bool bActive) const override;
+
+private:
+	/** Swaps so far and the two places on the track the cars left in the last one (for the look). */
+	int32 Glitches = 0;
+	FVector2f LeftPlaces[2] = { FVector2f::ZeroVector, FVector2f::ZeroVector };
 };

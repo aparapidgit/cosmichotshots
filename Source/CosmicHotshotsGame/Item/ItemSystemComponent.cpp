@@ -943,11 +943,15 @@ void UItemSystemComponent::AsyncPhysicsTickComponent(float DeltaTime, float SimT
 				continue;
 			}
 
+			// The box breaks for every car, but a car that still holds an item keeps it and gets nothing new
+			// (developer decision; a box used to replace the held item).
 			Box.RespawnRemaining = RespawnTime;
+			if (Slot.State != EItemSlotState::Empty)
+			{
+				continue;
+			}
 			const int32 Rank = Race.Racers.IsValidIndex(RacerId) && Race.Racers[RacerId].Rank > 0 ? Race.Racers[RacerId].Rank : StepVehicles.Num();
 
-			// A new item always replaces what is in the slot, used or not (developer decision).
-			const bool bReplaced = Slot.State != EItemSlotState::Empty;
 			const int32 NumRacing = Race.NumInRace > 0 ? Race.NumInRace : StepVehicles.Num();
 			// How far behind the leader the car is, along the race (some items are only for a car far behind).
 			double LeaderProgress = 0.0;
@@ -960,14 +964,13 @@ void UItemSystemComponent::AsyncPhysicsTickComponent(float DeltaTime, float SimT
 			}
 			const float GapToLeader = Race.Racers.IsValidIndex(RacerId) && Race.Racers[RacerId].bInRace
 				? static_cast<float>(FMath::Max(LeaderProgress - Race.Racers[RacerId].Progress, 0.0)) : 0.f;
-			Slot.Item = RollItem(Rank, NumRacing, Movement->IsShieldedForStep(SimTime), bReplaced ? Slot.Item.Get() : nullptr, GapToLeader);
+			Slot.Item = RollItem(Rank, NumRacing, Movement->IsShieldedForStep(SimTime), nullptr, GapToLeader);
 			Slot.State = EItemSlotState::Rolling;
 			Slot.RollTimeRemaining = RollDuration;
 			Slot.ReadyTime = 0.f;
 			Slot.WorthTime = 0.f;
 			Slot.bUsable = false;
-			Slot.ReplaceCount += bReplaced ? 1 : 0;
-			AddEvent(bReplaced ? EItemEventType::Replace : EItemEventType::Pickup, RacerId, Vehicle, Slot.Item, BoxIndex);
+			AddEvent(EItemEventType::Pickup, RacerId, Vehicle, Slot.Item, BoxIndex);
 		}
 	}
 

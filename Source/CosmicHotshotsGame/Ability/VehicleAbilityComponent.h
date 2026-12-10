@@ -51,6 +51,21 @@ struct FAbilityHudState
 	bool bConditionMet = false;
 };
 
+/** What the ability shows after the newest physics step, in world space (see UAbilityLookComponent). */
+struct FAbilityLookState
+{
+	int32 PulseCount = 0;
+	float PulseRange = 0.f;
+	TArray<FTransform, TInlineAllocator<4>> Clones;
+	int32 StrikeCount = 0;
+	uint32 StruckMask = 0;
+	int32 ThreadCount = 0;
+	int32 ThreadRacer = INDEX_NONE;
+	int32 GlitchCount = 0;
+	TArray<FTransform, TInlineAllocator<2>> GlitchPlaces;
+	bool bGlow = false;
+};
+
 UCLASS(ClassGroup = (Vehicle))
 class COSMICHOTSHOTSGAME_API UVehicleAbilityComponent : public UActorComponent
 {
@@ -80,6 +95,9 @@ public:
 
 	/** Game thread: the ability's state for the HUD. */
 	FAbilityHudState GetHudState() const;
+
+	/** Game thread: what the ability shows (placeholder looks). */
+	FAbilityLookState GetLookState() const;
 
 private:
 	struct FActivePull
@@ -125,4 +143,5 @@ private:
 
 	mutable FCriticalSection HudLock;
 	FAbilityHudState HudState;
+	FAbilityLookState LookState;
 };

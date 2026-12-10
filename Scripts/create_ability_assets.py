@@ -44,9 +44,9 @@ ABILITIES = {
     }),
     "Veyro": (unreal.VeyroTrailDefinition, {
         "display_name": "Glowing Trail",
-        "description": "Leaves a glowing trail for 6 s; a rival that drives over it loses control. Wider in a drift. Gone after three rivals.",
+        "description": "Leaves a glowing trail for 6 s; a rival that drives over it loses control. Wider in a drift. Gone after three rivals. A short free boost.",
         "active_time": 6.0, "cooldown": 2.0,
-        "piece_spacing": 400.0, "drop_behind": 350.0, "piece_radius": 200.0, "drift_piece_radius": 400.0, "piece_lifetime": 3.0, "rehit_delay": 4.0, "max_hits": 3,
+        "piece_spacing": 400.0, "drop_behind": 350.0, "piece_radius": 200.0, "drift_piece_radius": 400.0, "piece_lifetime": 3.0, "rehit_delay": 4.0, "max_hits": 3, "free_boost_time": 2.0,
         "control_loss_time": 1.2, "spin_turns": 1.0, "speed_keep": 0.6,
     }),
     "Rokka": (unreal.RokkaRamDefinition, {
