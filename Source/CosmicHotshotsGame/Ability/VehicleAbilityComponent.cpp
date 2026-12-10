@@ -174,6 +174,14 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 			}
 			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s slowed for %.2f s, top speed x%.2f, acceleration x%.2f"), *VehicleName, Effect.SlowTime, Effect.SlowMaxSpeed, Effect.SlowAcceleration);
 		}
+		if (Effect.SwayTime > 0.f)
+		{
+			SwayRemaining = Effect.SwayTime;
+			SwayElapsed = 0.f;
+			SwayAcceleration = Effect.SwayAcceleration;
+			SwayPeriod = FMath::Max(Effect.SwayPeriod, UE_KINDA_SMALL_NUMBER);
+			SwayWallMargin = Effect.SwayWallMargin;
+		}
 		if (Effect.JetBoostTime > 0.f)
 		{
 			Boost.JetBoostTimeRemaining = FMath::Max(Boost.JetBoostTimeRemaining, Effect.JetBoostTime);
@@ -214,6 +222,23 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	}
 	bShieldWasOn = State.IsShielded();
 	SeenShieldAbsorbs = State.ShieldAbsorbCount;
+
+	// A sway: left and right across the track, by itself, but never into a wall that is near.
+	if (SwayRemaining > 0.f)
+	{
+		if (Track.IsValid() && Track->IsValid())
+		{
+			const FTrackProjection Here = Track->Project(Location);
+			const float Push = SwayAcceleration * FMath::Sin(UE_TWO_PI * SwayElapsed / SwayPeriod);
+			const float RoomAhead = Track->GetHalfWidth() - Here.LateralOffset * FMath::Sign(Push);
+			if (RoomAhead > SwayWallMargin)
+			{
+				Result.Acceleration += Track->GetFrameAtDistance(Here.Distance).Right * Push;
+			}
+		}
+		SwayElapsed += DeltaTime;
+		SwayRemaining -= DeltaTime;
+	}
 
 	for (int32 Index = Pulls.Num() - 1; Index >= 0; --Index)
 	{

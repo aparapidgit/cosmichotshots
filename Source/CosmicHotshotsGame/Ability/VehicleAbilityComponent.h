@@ -112,6 +112,12 @@ private:
 	bool bShieldWasOn = false;
 	int32 SeenShieldAbsorbs = 0;
 	TArray<FActivePull> Pulls;
+	/** A running sway (FAbilityRemoteEffect::SwayTime): seconds left, seconds run, and its values. */
+	float SwayRemaining = 0.f;
+	float SwayElapsed = 0.f;
+	float SwayAcceleration = 0.f;
+	float SwayPeriod = 1.f;
+	float SwayWallMargin = 0.f;
 
 	mutable FCriticalSection HudLock;
 	FAbilityHudState HudState;

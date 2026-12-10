@@ -57,6 +57,15 @@ struct FAbilityRemoteEffect
 	float SlowMaxSpeed = 1.f;
 	float SlowAcceleration = 1.f;
 	float SlowFadeOut = 0.f;
+	/**
+	 * A sway: for SwayTime seconds the car is pushed left and right across the track by itself, up to
+	 * SwayAcceleration (cm/s^2), one swing there and back every SwayPeriod seconds. Never towards a wall
+	 * nearer than SwayWallMargin (cm). It shows that something has hold of the car.
+	 */
+	float SwayTime = 0.f;
+	float SwayAcceleration = 0.f;
+	float SwayPeriod = 1.f;
+	float SwayWallMargin = 0.f;
 	/** Seconds of Jet Boost to start (see FDriftBoostState::JetBoostTimeRemaining). A longer one already running is kept. */
 	float JetBoostTime = 0.f;
 	/** Longest time (s) of a Shield to start (see FHoverSimState::ShieldTimeRemaining), and its multiplier on RamPower and Stability while it lasts. */

@@ -330,9 +330,9 @@ void UBuzznukaItemEffect::Use(const FItemUseContext& Context) const
 
 UDarkStratusItemDefinition::UDarkStratusItemDefinition()
 {
-	// A short disturbance: one turn in a second, most of the speed kept.
-	Hit.ControlLossTime = 1.f;
-	Hit.SpinTurns = 1.f;
+	// Four seconds without control (developer decision), two turns, most of the speed kept.
+	Hit.ControlLossTime = 4.f;
+	Hit.SpinTurns = 2.f;
 	Hit.SpeedKeep = 0.85f;
 	Hit.SlideSpeed = 200.f;
 	Hit.ThrustShare = 0.5f;
@@ -389,6 +389,13 @@ void UTimelessSpeedItemEffect::Use(const FItemUseContext& Context) const
 	Slow.SlowFadeOut = Def->FadeOut;
 	Slow.ControlLossTime = Def->ControlLossTime;
 	Slow.SpeedKeep = Def->SpeedKeep;
+	if (Def->SwayAcceleration > 0.f)
+	{
+		Slow.SwayTime = Def->Duration;
+		Slow.SwayAcceleration = Def->SwayAcceleration;
+		Slow.SwayPeriod = Def->SwayPeriod;
+		Slow.SwayWallMargin = Def->SwayWallMargin;
+	}
 	const double Own = Context.Self().Progress;
 	for (int32 OtherId = 0; OtherId < Context.Race->Racers.Num(); ++OtherId)
 	{

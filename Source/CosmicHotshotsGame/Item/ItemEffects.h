@@ -404,6 +404,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed")
 	bool bSpareCarsBehind = true;
 
+	/**
+	 * What shows that the item has hold of a car (developer decision): while it lasts the car sways left and
+	 * right across the track by itself, pushed with up to this acceleration (cm/s^2), one swing there and back
+	 * every SwayPeriod seconds, never towards a wall nearer than SwayWallMargin (cm). 0 = no sway.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed", meta = (ClampMin = "0.0"))
+	float SwayAcceleration = 2500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed", meta = (ClampMin = "0.2"))
+	float SwayPeriod = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed", meta = (ClampMin = "0.0"))
+	float SwayWallMargin = 300.f;
+
 	/** Share of its speed every other car keeps at the moment the item is used. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SpeedKeep = 0.8f;

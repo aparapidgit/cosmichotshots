@@ -41,8 +41,8 @@ WALL_HIT.set_editor_property("thrust_share", 0.2)
 # The effect classes are not Blueprint types, so Python finds them by name.
 # What a Dark Stratus does to every car it passes: a short disturbance.
 SWEEP_HIT = unreal.ItemHit()
-SWEEP_HIT.set_editor_property("control_loss_time", 1.0)
-SWEEP_HIT.set_editor_property("spin_turns", 1.0)
+SWEEP_HIT.set_editor_property("control_loss_time", 4.0)
+SWEEP_HIT.set_editor_property("spin_turns", 2.0)
 SWEEP_HIT.set_editor_property("speed_keep", 0.85)
 SWEEP_HIT.set_editor_property("slide_speed", 200.0)
 SWEEP_HIT.set_editor_property("thrust_share", 0.5)
@@ -98,6 +98,8 @@ ITEMS = {
         "display_name": "Timeless Speed",
         "duration": 4.5, "max_speed_multiplier": 0.7, "acceleration_multiplier": 0.7, "fade_out": 0.5,
         "control_loss_time": 4.5, "speed_keep": 0.8, "spare_cars_behind": True,
+        # The slowed cars sway left and right by themselves: cm/s^2, seconds per swing, room kept to a wall (cm).
+        "sway_acceleration": 2500.0, "sway_period": 1.5, "sway_wall_margin": 300.0,
     }),
     # Never for the leader (min_rank 2): it has nobody ahead to chase.
     "Buzznuka": (unreal.BuzznukaItemDefinition, "BuzznukaItemEffect", {
