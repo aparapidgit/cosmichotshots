@@ -53,6 +53,32 @@ namespace
 	constexpr float VortexTurnRate = 150.f;
 	const FLinearColor VortexBarColour(1.f, 0.45f, 0.05f, 1.f);
 
+	// Magnetonium (placeholder): a disc as wide as its reach, a tall block where the magnet stands, and rows of
+	// arrowheads on the road that point at the magnet and slide across the track towards it. The arrowheads grow
+	// towards the magnet, as the pull gets stronger.
+	constexpr float MagnetRockHeight = 900.f;
+	constexpr float MagnetRockThickness = 220.f;
+	constexpr int32 MagnetRowsPerSide = 4;
+	constexpr int32 MagnetArrowsPerRow = 3;
+	/** Bars in one arrowhead. */
+	constexpr int32 MagnetArrowBars = 2;
+	constexpr float MagnetStripSpeed = 700.f;
+	/** Length and width of one bar of an arrowhead at the edge of the reach and at the magnet. */
+	constexpr float MagnetArrowLengthFar = 120.f;
+	constexpr float MagnetArrowLengthNear = 420.f;
+	constexpr float MagnetArrowWidthFar = 25.f;
+	constexpr float MagnetArrowWidthNear = 90.f;
+	/** Degrees between a bar of an arrowhead and the line to the magnet. */
+	constexpr float MagnetArrowAngle = 40.f;
+	/** The arrowheads of a row are spread over this share of the reach along the track at the row's place. */
+	constexpr float MagnetStripLengthShare = 0.6f;
+	/** The disc is this much darker than the zone's colour, so the strips stand out on it. */
+	constexpr float MagnetPlateBrightness = 0.06f;
+	/** Zones that overlap (two magnets side by side) lie at slightly different heights, so they do not flicker. */
+	constexpr int32 ZoneLayerCount = 4;
+	constexpr float ZoneLayerStep = 1.5f;
+	constexpr float MagnetStripHeight = ZonePlateHeight + ZoneLayerCount * ZoneLayerStep + ZonePlateThickness;
+
 	// Debug drawing (ch.Debug.Zones).
 	constexpr float ZoneDebugHeight = 150.f;
 	constexpr float ZoneDebugThickness = 6.f;
@@ -75,6 +101,13 @@ ATrackZone::ATrackZone()
 	VortexPivot = CreateDefaultSubobject<USceneComponent>(TEXT("VortexPivot"));
 	VortexPivot->SetupAttachment(RootComponent);
 
+	MagnetRock = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MagnetRock"));
+	MagnetRock->SetupAttachment(RootComponent);
+	MagnetRock->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MagnetRock->SetMobility(EComponentMobility::Movable);
+	MagnetRock->SetCastShadow(false);
+	MagnetRock->SetVisibility(false);
+
 	MeteorMarker = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeteorMarker"));
 	MeteorMarker->SetupAttachment(RootComponent);
 	MeteorMarker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -92,11 +125,14 @@ ATrackZone::ATrackZone()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMesh.Succeeded())
 	{
+		CubeShape = CubeMesh.Object;
 		Plate->SetStaticMesh(CubeMesh.Object);
+		MagnetRock->SetStaticMesh(CubeMesh.Object);
 	}
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (CylinderMesh.Succeeded())
 	{
+		CylinderShape = CylinderMesh.Object;
 		MeteorMarker->SetStaticMesh(CylinderMesh.Object);
 	}
 }
@@ -134,18 +170,69 @@ void ATrackZone::UpdateLook()
 	const bool bRound = Definition->Type == ETrackZoneType::Magnetonium || Definition->Type == ETrackZoneType::DustVortex;
 	const float HalfWidth = bPlaced ? PlacedHalfWidth : FMath::Max(Definition->HalfWidth, Definition->HalfLength);
 	const FVector HalfSize = bRound ? FVector(Definition->Radius, Definition->Radius, 0.f) : FVector(Definition->HalfLength, HalfWidth, 0.f);
-	Plate->SetRelativeLocation(FVector(0.0, 0.0, ZonePlateHeight));
+	const bool bMagnet = Definition->Type == ETrackZoneType::Magnetonium;
+	const float Layer = (((Seed % ZoneLayerCount) + ZoneLayerCount) % ZoneLayerCount) * ZoneLayerStep;
+	if (UStaticMesh* PlateShape = bMagnet ? CylinderShape : CubeShape)
+	{
+		Plate->SetStaticMesh(PlateShape);
+	}
+	Plate->SetRelativeLocation(FVector(0.0, 0.0, ZonePlateHeight + (bMagnet ? Layer : 0.f)));
 	Plate->SetRelativeScale3D(FVector(2.f * HalfSize.X / ZoneShapeSize, 2.f * HalfSize.Y / ZoneShapeSize, ZonePlateThickness / ZoneShapeSize));
 
+	const FLinearColor PlateColour = bMagnet ? Definition->Colour * MagnetPlateBrightness : Definition->Colour;
 	if (!PlateMaterial)
 	{
-		PlateMaterial = MakeZoneMaterial(Plate, this, Definition->Colour);
+		PlateMaterial = MakeZoneMaterial(Plate, this, PlateColour);
 	}
 	else
 	{
-		PlateMaterial->SetVectorParameterValue(ZoneColourParameter, Definition->Colour);
+		PlateMaterial->SetVectorParameterValue(ZoneColourParameter, PlateColour);
+		Plate->SetMaterial(0, PlateMaterial);
 	}
 	Label->SetText(Definition->DisplayName);
+	Label->SetRelativeLocation(FVector(0.0, 0.0, bMagnet ? MagnetRockHeight + ZoneLabelSize : ZoneLabelHeight));
+
+	// Magnetonium: the block where the magnet stands and the strips sliding towards it.
+	MagnetRock->SetVisibility(bMagnet);
+	if (bMagnet)
+	{
+		MagnetRock->SetRelativeLocation(FVector(0.0, 0.0, MagnetRockHeight * 0.5));
+		MagnetRock->SetRelativeScale3D(FVector(MagnetRockThickness, MagnetRockThickness, MagnetRockHeight) / ZoneShapeSize);
+		if (!MagnetMaterial)
+		{
+			MagnetMaterial = MakeZoneMaterial(MagnetRock, this, Definition->Colour);
+		}
+		else
+		{
+			MagnetMaterial->SetVectorParameterValue(ZoneColourParameter, Definition->Colour);
+		}
+		if (MagnetStrips.IsEmpty() && CubeShape)
+		{
+			for (int32 Index = 0; Index < 2 * MagnetRowsPerSide * MagnetArrowsPerRow * MagnetArrowBars; ++Index)
+			{
+				UStaticMeshComponent* Strip = NewObject<UStaticMeshComponent>(this);
+				Strip->SetMobility(EComponentMobility::Movable);
+				Strip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Strip->SetCastShadow(false);
+				Strip->SetStaticMesh(CubeShape);
+				Strip->SetupAttachment(RootComponent);
+				Strip->RegisterComponent();
+				if (MagnetMaterial)
+				{
+					Strip->SetMaterial(0, MagnetMaterial);
+				}
+				MagnetStrips.Add(Strip);
+			}
+		}
+	}
+	for (UStaticMeshComponent* Strip : MagnetStrips)
+	{
+		Strip->SetVisibility(bMagnet);
+	}
+	if (bMagnet)
+	{
+		PlaceMagnetStrips(0.f);
+	}
 	Label->SetTextRenderColor(Definition->Colour.ToFColor(true));
 
 	// Dust Vortex: the turning bars, standing on the edge of the eye (the part that spins a car).
@@ -158,7 +245,7 @@ void ATrackZone::UpdateLook()
 			Bar->SetMobility(EComponentMobility::Movable);
 			Bar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Bar->SetCastShadow(false);
-			Bar->SetStaticMesh(Plate->GetStaticMesh());
+			Bar->SetStaticMesh(CubeShape);
 			Bar->SetupAttachment(VortexPivot);
 			Bar->RegisterComponent();
 			if (!VortexMaterial)
@@ -183,6 +270,42 @@ void ATrackZone::UpdateLook()
 	}
 }
 
+void ATrackZone::PlaceMagnetStrips(float Time)
+{
+	if (!Definition || Definition->Radius <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const float Radius = Definition->Radius;
+	const float Layer = (((Seed % ZoneLayerCount) + ZoneLayerCount) % ZoneLayerCount) * ZoneLayerStep;
+	const float Spacing = Radius / MagnetRowsPerSide;
+	const int32 BarsPerRow = MagnetArrowsPerRow * MagnetArrowBars;
+	const float ArmSin = FMath::Sin(FMath::DegreesToRadians(MagnetArrowAngle));
+	const float ArmCos = FMath::Cos(FMath::DegreesToRadians(MagnetArrowAngle));
+	for (int32 Index = 0; Index < MagnetStrips.Num(); ++Index)
+	{
+		// Half of the rows on each side of the magnet (across the track), each sliding from the edge to the magnet.
+		const int32 Row = Index / BarsPerRow;
+		const int32 Arrow = (Index % BarsPerRow) / MagnetArrowBars;
+		const float Arm = Index % MagnetArrowBars == 0 ? 1.f : -1.f;
+		const float Side = Row < MagnetRowsPerSide ? 1.f : -1.f;
+		const float Travelled = FMath::Fmod((Row % MagnetRowsPerSide) * Spacing + Time * MagnetStripSpeed, Radius);
+		const float FromMagnet = Radius - Travelled;
+		const float Nearness = Travelled / Radius;
+		const float RowLength = 2.f * FMath::Sqrt(FMath::Max(0.f, Radius * Radius - FromMagnet * FromMagnet)) * MagnetStripLengthShare;
+		const float Along = MagnetArrowsPerRow > 1 ? RowLength * (float(Arrow) / (MagnetArrowsPerRow - 1) - 0.5f) : 0.f;
+		const float Length = FMath::Lerp(MagnetArrowLengthFar, MagnetArrowLengthNear, Nearness);
+		const float Width = FMath::Lerp(MagnetArrowWidthFar, MagnetArrowWidthNear, Nearness);
+		// The two bars meet at the tip, which is the end nearest the magnet; each runs back and out from there.
+		const FVector Tip(Along, Side * FromMagnet, MagnetStripHeight + Layer);
+		const FVector Back(Arm * ArmSin, Side * ArmCos, 0.0);
+		MagnetStrips[Index]->SetRelativeLocation(Tip + Back * (Length * 0.5f));
+		MagnetStrips[Index]->SetRelativeRotation(Back.Rotation());
+		MagnetStrips[Index]->SetRelativeScale3D(FVector(Length, Width, ZonePlateThickness) / ZoneShapeSize);
+	}
+}
+
 void ATrackZone::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -196,6 +319,10 @@ void ATrackZone::Tick(float DeltaSeconds)
 	if (Definition->Type == ETrackZoneType::DustVortex)
 	{
 		VortexPivot->AddLocalRotation(FRotator(0.f, VortexTurnRate * DeltaSeconds, 0.f));
+	}
+	else if (Definition->Type == ETrackZoneType::Magnetonium)
+	{
+		PlaceMagnetStrips(World->GetTimeSeconds());
 	}
 
 	// Meteor Cluster: show where the next meteor lands, growing until it does. The spot comes from the

@@ -42,6 +42,9 @@ protected:
 private:
 	void UpdateLook();
 
+	/** Puts the Magnetonium's arrowheads where they are after sliding for this long (seconds). */
+	void PlaceMagnetStrips(float Time);
+
 	UPROPERTY(VisibleAnywhere, Category = "Zone")
 	TObjectPtr<UStaticMeshComponent> Plate;
 
@@ -61,6 +64,23 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> VortexMaterial;
+
+	/** Magnetonium: a tall block where the magnet stands (the centre of the pull), seen from far away. */
+	UPROPERTY(VisibleAnywhere, Category = "Zone")
+	TObjectPtr<UStaticMeshComponent> MagnetRock;
+
+	/** Magnetonium: arrowheads on the road that slide across the track towards the magnet, so the driver sees which way it pulls. Two bars each. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> MagnetStrips;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MagnetMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CubeShape;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CylinderShape;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PlateMaterial;
