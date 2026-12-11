@@ -12,6 +12,13 @@ namespace
 
 	/** Heading change is measured between points this far before and after (cm). */
 	constexpr float CurvatureSmoothingDistance = 1000.f;
+	// A crossing: two places of the line this near each other seen from above (cm), this far apart along the
+	// track (cm) and at least this far apart in height (cm).
+	constexpr float CrossingFlatDistance = 2000.f;
+	constexpr float CrossingMinAlong = 10000.f;
+	constexpr float CrossingMinHeight = 300.f;
+	/** On a track with a crossing, a height difference counts this many times when a car's place is looked for. */
+	constexpr float CrossingHeightWeight = 3.f;
 }
 
 void FTrackSplineTable::Build(TArray<FVector> InPoints)
@@ -49,6 +56,23 @@ void FTrackSplineTable::Build(TArray<FVector> InPoints)
 		const float HeadingChange = FMath::FindDeltaAngleRadians(FMath::Atan2(Before.Y, Before.X), FMath::Atan2(After.Y, After.X));
 		const float Stretch = 2.f * Span * LapLength / Num;
 		Curvatures[Index] = Stretch > 0.f ? HeadingChange / Stretch : 0.f;
+	}
+
+	// Does the track cross over itself?
+	bHasCrossing = false;
+	for (int32 A = 0; A < Num && !bHasCrossing; ++A)
+	{
+		for (int32 Other = A + 1; Other < Num; ++Other)
+		{
+			const float Along = Distances[Other] - Distances[A];
+			if (FMath::Min(Along, LapLength - Along) >= CrossingMinAlong
+				&& FMath::Abs(Points[A].Z - Points[Other].Z) >= CrossingMinHeight
+				&& FVector::DistSquared2D(Points[A], Points[Other]) <= FMath::Square(CrossingFlatDistance))
+			{
+				bHasCrossing = true;
+				break;
+			}
+		}
 	}
 }
 
@@ -258,6 +282,9 @@ FTrackProjection FTrackSplineTable::ProjectOnSegment(int32 Index, const FVector&
 	Result.Direction = Directions[Index];
 	Result.Distance = WrapDistance(Distances[Index] + FMath::Min(FVector::Dist(From, Closest), SegmentLength));
 	Result.DistanceToLine = FVector::Dist(Location, Closest);
+	Result.SelectionDistance = bHasCrossing
+		? FMath::Sqrt(FVector::DistSquared2D(Location, Closest) + FMath::Square(CrossingHeightWeight * (Location.Z - Closest.Z)))
+		: Result.DistanceToLine;
 	Result.LateralOffset = FVector::DotProduct(Location - Closest, HorizontalRight(Result.Direction));
 	return Result;
 }
@@ -273,7 +300,7 @@ FTrackProjection FTrackSplineTable::Project(const FVector& Location) const
 	for (int32 Index = 0; Index < Points.Num(); ++Index)
 	{
 		const FTrackProjection Candidate = ProjectOnSegment(Index, Location);
-		if (!Best.bValid || Candidate.DistanceToLine < Best.DistanceToLine)
+		if (!Best.bValid || Candidate.SelectionDistance < Best.SelectionDistance)
 		{
 			Best = Candidate;
 		}
@@ -296,6 +323,8 @@ FTrackProjection FTrackSplineTable::ProjectNear(const FVector& Location, float H
 	FTrackProjection Best;
 	for (int32 Step = 0; Step < Count; ++Step)
 	{
+		// Around the place the car was at, the plain distance decides: the hint already tells the levels of a
+		// crossing apart. The height rule is for a search of the whole track (Project).
 		const FTrackProjection Candidate = ProjectOnSegment((First + Step) % Points.Num(), Location);
 		if (!Best.bValid || Candidate.DistanceToLine < Best.DistanceToLine)
 		{
@@ -306,7 +335,7 @@ FTrackProjection FTrackSplineTable::ProjectNear(const FVector& Location, float H
 	if (!Best.bValid || Best.DistanceToLine > ReacquireDistance)
 	{
 		const FTrackProjection Full = Project(Location);
-		if (Full.bValid && (!Best.bValid || Full.DistanceToLine < Best.DistanceToLine))
+		if (Full.bValid && (!Best.bValid || Full.SelectionDistance < Best.SelectionDistance))
 		{
 			return Full;
 		}

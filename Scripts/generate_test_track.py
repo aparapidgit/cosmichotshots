@@ -127,7 +127,8 @@ def _trace_path():
                 dense.append((x, y))
     gap = math.hypot(x, y)
     turned = math.degrees(heading)
-    if gap > PATH_CLOSE_TOLERANCE_M or abs(abs(turned) - 360.0) > 0.01:
+    # A loop turns once round (360 degrees); a figure of eight turns as much left as right (0).
+    if gap > PATH_CLOSE_TOLERANCE_M or min(abs(abs(turned) - 360.0), abs(turned)) > 0.01:
         raise ValueError("PATH does not close: ends %.2f m from the start after turning %.2f degrees" % (gap, turned))
     dense[-1] = dense[0]
     return dense

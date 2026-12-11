@@ -527,4 +527,6 @@ def main():
     create_track_definition()
 
 
-main()
+# Another script builds its own track with this one's code (create_track_crossing.py): it sets this first.
+if os.environ.get("CH_ELEMENTS_NO_MAIN", "") != "1":
+    main()

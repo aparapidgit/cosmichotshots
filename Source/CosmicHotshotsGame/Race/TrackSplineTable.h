@@ -18,6 +18,12 @@ struct FTrackProjection
 	float LateralOffset = 0.f;
 	/** 3D distance from the location to the closest point of the line. */
 	float DistanceToLine = 0.f;
+	/**
+	 * What the nearest piece of the line is chosen by: DistanceToLine, except on a track that crosses over
+	 * itself, where a difference in height counts several times (a car under a bridge belongs to the road
+	 * it is on, not to the bridge's line that may be nearer).
+	 */
+	float SelectionDistance = 0.f;
 	/** Driving direction of the track at that point (unit vector). */
 	FVector Direction = FVector::ForwardVector;
 	bool bValid = false;
@@ -124,6 +130,9 @@ public:
 	/** One half width per table point, and per side whether the edge is open there. Empty arrays = none of it. */
 	void SetRoadShape(TArray<float> InHalfWidths, TArray<bool> InOpenLeft, TArray<bool> InOpenRight);
 
+	/** True when the track crosses over itself (a bridge over another part of the road). */
+	bool HasCrossing() const { return bHasCrossing; }
+
 	bool HasRoadShape() const { return RoadHalfWidths.Num() > 0; }
 
 	/** Half of the road's width (cm) at a distance. */
@@ -196,6 +205,8 @@ private:
 	TArray<FVector> Directions;
 	/** Signed curvature at each point (radians per cm, positive = right turn). */
 	TArray<float> Curvatures;
+	/** The track crosses over itself somewhere (found in Build). */
+	bool bHasCrossing = false;
 	float LapLength = 0.f;
 	float HalfWidth = 1500.f;
 

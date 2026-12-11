@@ -131,6 +131,10 @@ void URaceTrackerComponent::BeginPlay()
 	// physics step, which logs the real one (RACE_START).
 	UE_LOG(LogCosmicRace, Log, TEXT("RACE_SETUP lapLength=%.0f defaultLaps=%d checkpoints=%d"),
 		Track->GetLapLength(), Params.NumLaps, Params.CheckpointDistances.Num());
+	if (Track->HasCrossing())
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("RACE_SETUP the track crosses over itself: a car's place is looked for by height too"));
+	}
 
 	// The game mode may spawn cars in its pre-physics tick (test dummy); register them in the same frame.
 	if (AGameModeBase* GameMode = GetWorld()->GetAuthGameMode())
