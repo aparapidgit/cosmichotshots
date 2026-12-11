@@ -438,15 +438,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.01"))
 	float SlipstreamFadeTime = 0.8f;
 
-	/** A hit shown as a bounce: this many hops over the time without control, the first this high (cm), each next one this share of the one before. Display only. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "1"))
-	int32 HitBounceCount = 3;
-
+	/**
+	 * A hit shown as a bounce (developer decisions, 2026-12-12): the car is catapulted straight up, suddenly and
+	 * fast, to HitBounceHeight (cm) within HitBounceRiseShare of the time without control; it comes down far more
+	 * gently over HitBounceFallShare of that time, rocking left and right (HitBounceRockAngle degrees at first,
+	 * HitBounceRockCount swings, dying away until the time is over). Display only.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0"))
-	float HitBounceHeight = 120.f;
+	float HitBounceHeight = 320.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float HitBounceDecay = 0.55f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01", ClampMax = "0.5"))
+	float HitBounceRiseShare = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01", ClampMax = "0.5"))
+	float HitBounceFallShare = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float HitBounceRockAngle = 18.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.5"))
+	float HitBounceRockCount = 3.f;
 
 	/** A hit shown as a slide with a swinging nose: the nose goes this far to each side (degrees) at first, this many swings there and back, dying away. Display only. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "90.0"))

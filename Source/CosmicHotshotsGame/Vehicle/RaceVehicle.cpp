@@ -416,6 +416,14 @@ void ARaceVehicle::SetVisualYaw(float YawDegrees)
 	}
 }
 
+void ARaceVehicle::SetVisualRotation(const FRotator& Rotation)
+{
+	if (VisualMesh && !VisualMesh->GetRelativeRotation().Equals(Rotation, 0.01))
+	{
+		VisualMesh->SetRelativeRotation(Rotation);
+	}
+}
+
 void ARaceVehicle::SetVisualLift(float Height)
 {
 	if (VisualMesh && !FMath::IsNearlyEqual(VisualMesh->GetRelativeLocation().Z, Height, 0.01))

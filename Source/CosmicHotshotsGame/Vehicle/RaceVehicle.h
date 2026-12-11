@@ -55,6 +55,8 @@ public:
 
 	/** Turns the car's mesh around its up axis against the body (the spin of an item hit). Display only. */
 	void SetVisualYaw(float YawDegrees);
+	/** Display only: the car's mesh turned against the car itself (the spin, the swing and the tumble after a hit). */
+	void SetVisualRotation(const FRotator& Rotation);
 	/** Display only: the car's mesh this far (cm) above where the car is (the hops after a hit). */
 	void SetVisualLift(float Height);
 

@@ -1686,16 +1686,28 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		// What hit the car decides how it is shown (EHitReaction): a spin, hops on the spot, or a nose that swings.
 		float SpinYaw = 0.f;
 		float HitLift = 0.f;
+		float HitRoll = 0.f;
 		if (SimState.SpinTimeRemaining > 0.f && SimState.SpinDuration > 0.f)
 		{
 			const float Left = SimState.SpinTimeRemaining / SimState.SpinDuration;
 			const float Done = 1.f - Left;
 			if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Bounce) && Tuning)
 			{
-				// Hops of equal length; each one a parabola, lower than the one before.
-				const float Hops = Done * Tuning->HitBounceCount;
-				const float InHop = FMath::Frac(Hops);
-				HitLift = Tuning->HitBounceHeight * FMath::Pow(Tuning->HitBounceDecay, FMath::FloorToFloat(Hops)) * 4.f * InHop * (1.f - InHop);
+				// Catapulted up (fastest at the start), then let down gently, rocking from side to side until it is over.
+				const float Rise = Tuning->HitBounceRiseShare;
+				if (Done < Rise)
+				{
+					const float ToTop = 1.f - Done / Rise;
+					HitLift = Tuning->HitBounceHeight * (1.f - ToTop * ToTop);
+				}
+				else
+				{
+					const float Fallen = FMath::Clamp((Done - Rise) / Tuning->HitBounceFallShare, 0.f, 1.f);
+					HitLift = Tuning->HitBounceHeight * (1.f - FMath::SmoothStep(0.f, 1.f, Fallen));
+					const float Rocked = (Done - Rise) / (1.f - Rise);
+					const float Side = SimState.SpinYawTotal < 0.f ? -1.f : 1.f;
+					HitRoll = Side * Tuning->HitBounceRockAngle * (1.f - Rocked) * FMath::Sin(Rocked * Tuning->HitBounceRockCount * UE_TWO_PI);
+				}
 			}
 			else if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Swing) && Tuning)
 			{
@@ -1707,7 +1719,7 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 				SpinYaw = SimState.SpinYawTotal * (1.f - Left * Left);
 			}
 		}
-		Vehicle->SetVisualYaw(SpinYaw);
+		Vehicle->SetVisualRotation(FRotator(0.f, SpinYaw, HitRoll));
 		Vehicle->SetVisualLift(HitLift);
 
 		// Aim lines while the car's player holds an item fired straight ahead, and its beam for a moment after it was used.
