@@ -704,6 +704,19 @@ FString UItemSystemComponent::GetItemName(const UItemDefinition* Item) const
 	return Item ? Item->ItemId.ToString() : FString(TEXT("None"));
 }
 
+void UItemSystemComponent::SetAIPatienceScale(int32 RacerId, float Scale)
+{
+	if (RacerId < 0 || RacerId >= UCosmicHotshotsSettings::MaxGridSize)
+	{
+		return;
+	}
+	if (AIPatienceScales.Num() != UCosmicHotshotsSettings::MaxGridSize)
+	{
+		AIPatienceScales.Init(1.f, UCosmicHotshotsSettings::MaxGridSize);
+	}
+	AIPatienceScales[RacerId] = Scale;
+}
+
 float UItemSystemComponent::GetComebackWeightScale()
 {
 	if (!bComebackScaleResolved)
@@ -948,7 +961,7 @@ void UItemSystemComponent::AsyncPhysicsTickComponent(float DeltaTime, float SimT
 		{
 			const bool bWorth = bCanUse && (!Effect || Effect->IsWorthUsing(Context));
 			Slot.WorthTime = bWorth ? Slot.WorthTime + DeltaTime : 0.f;
-			if ((bWorth && Slot.WorthTime >= AIUseDelay) || (bCanUse && Slot.ReadyTime >= AIUseDelay + AIUsePatience))
+			if ((bWorth && Slot.WorthTime >= AIUseDelay) || (bCanUse && Slot.ReadyTime >= AIUseDelay + AIUsePatience * (AIPatienceScales.IsValidIndex(RacerId) ? AIPatienceScales[RacerId] : 1.f)))
 			{
 				bUse = true;
 			}

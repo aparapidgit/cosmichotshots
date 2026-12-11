@@ -77,6 +77,11 @@ namespace
 	constexpr float StyleDrifterTightness = 0.85f;
 	/** Drifter: boosts out of a drift that ends below this share of the speed it went in with. */
 	constexpr float StyleDrifterExitSpeedShare = 0.93f;
+	/** Box hunter: leaves its line by up to this much for a box (cm; never less than the difficulty's), and keeps a held item this share of the patience shorter. */
+	constexpr float StyleBoxHunterSidestep = 1100.f;
+	constexpr float StyleBoxHunterPatienceShare = 0.8f;
+	/** Booster: starts a boost on a straight only with this much more in the meter, so its boosts are fewer and longer. */
+	constexpr float StyleBoosterMinCharge = 0.25f;
 	constexpr float OvertakePatienceCareful = 1.5f;
 	constexpr float OvertakePatienceAggressive = 0.5f;
 
@@ -107,6 +112,9 @@ namespace
 	TAutoConsoleVariable<int32> CVarStyles(
 		TEXT("ch.AI.Styles"), 1,
 		TEXT("0 = computer drivers drive without their character's driving style (every trait 0), for comparing."), ECVF_Cheat);
+	TAutoConsoleVariable<int32> CVarRandomStyles(
+		TEXT("ch.AI.RandomStyles"), 0,
+		TEXT("1 = every computer driver drives with ANOTHER character's driving style, shuffled by the race's seed (to see whether a style wins whoever drives it)."), ECVF_Cheat);
 	TAutoConsoleVariable<float> CVarStyleStrength(
 		TEXT("ch.AI.StyleStrength"), -1.f,
 		TEXT("Override how strongly the driving styles show (0..1). Negative = the difficulty's own value."), ECVF_Cheat);
@@ -572,8 +580,9 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	if (!bStyleLogged)
 	{
 		bStyleLogged = true;
-		UE_LOG(LogCosmicRace, Log, TEXT("AI_STYLE %s drifter=%.2f boxHunter=%.2f safe=%.2f booster=%.2f fighter=%.2f"),
-			*VehicleName, Style.Drifter, Style.BoxHunter, Style.Safe, Style.Booster, Style.Fighter);
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_STYLE %s drifter=%.2f boxHunter=%.2f safe=%.2f booster=%.2f fighter=%.2f styleOf=%s"),
+			*VehicleName, Style.Drifter, Style.BoxHunter, Style.Safe, Style.Booster, Style.Fighter,
+			CVarRandomStyles.GetValueOnAnyThread() != 0 ? *ShuffledStyleName : TEXT("own"));
 	}
 
 	// Difficulty, bent by this driver's personality.
@@ -651,7 +660,8 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.MistakeLiftTime = Data->MistakeLiftTime;
 	Params.MistakeWideOffset = Data->MistakeWideOffset;
 	Params.MistakeSeed = Personality.MistakeSeed;
-	Params.ItemBoxMaxSidestep = Data->ItemBoxMaxSidestep;
+	// (A box hunter leaves its line further for a box.)
+	Params.ItemBoxMaxSidestep = FMath::Lerp(Data->ItemBoxMaxSidestep, FMath::Max(Data->ItemBoxMaxSidestep, StyleBoxHunterSidestep), Style.BoxHunter);
 	Params.ZoneLookAheadTime = CVarZoneAwareness.GetValueOnAnyThread() != 0 ? Data->ZoneLookAheadTime : 0.f;
 	Params.SolidLookAheadTime = SolidLookAheadTime;
 	Params.ZoneMaxSidestep = Data->ZoneMaxSidestep;
@@ -665,8 +675,42 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.MalwareBrakeMinSpeed = Data->MalwareBrakeMinSpeed;
 	Params.MalwareFleeRange = bMalwareAware ? Data->MalwareFleeRange : 0.f;
 	Params.bUseBoost = Data->bUseBoost;
-	Params.BoostMinCharge = FMath::Clamp(OverrideOr(CVarBoostMinCharge, Data->BoostMinCharge) + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
+	// (A booster waits for more in the meter, so its boosts on a straight are longer.)
+	Params.BoostMinCharge = FMath::Clamp(OverrideOr(CVarBoostMinCharge, Data->BoostMinCharge) + Personality.BoostPatience * Data->BoostChargeSpread + Style.Booster * StyleBoosterMinCharge, MinBoostStartCharge, 1.f);
 	return Params;
+}
+
+void ARaceAIController::AssignShuffledStyles(const TArray<ARaceAIController*>& Drivers, int32 RaceSeed)
+{
+	// The styles of the roster's characters, in roster order.
+	TArray<const UCharacterDefinition*> Styled;
+	for (const TSoftObjectPtr<UCharacterDefinition>& Entry : GetDefault<UCosmicHotshotsSettings>()->Characters)
+	{
+		const UCharacterDefinition* Character = Entry.LoadSynchronous();
+		if (Character && Character->AIStyle)
+		{
+			Styled.Add(Character);
+		}
+	}
+	if (Styled.IsEmpty())
+	{
+		return;
+	}
+	// Shuffled by the race's seed (and the test seed, so a measurement over seeds gets other hand-outs).
+	FRandomStream Stream(static_cast<int32>(MurmurFinalize32(HashCombineFast(static_cast<uint32>(RaceSeed), static_cast<uint32>(CVarTestSeed.GetValueOnGameThread())))));
+	for (int32 Index = Styled.Num() - 1; Index > 0; --Index)
+	{
+		Styled.Swap(Index, Stream.RandRange(0, Index));
+	}
+	for (int32 Index = 0; Index < Drivers.Num(); ++Index)
+	{
+		if (ARaceAIController* Driver = Drivers[Index])
+		{
+			const UCharacterDefinition* Source = Styled[Index % Styled.Num()];
+			Driver->ShuffledStyle = Source->AIStyle->Style;
+			Driver->ShuffledStyleName = GetNameSafe(Source);
+		}
+	}
 }
 
 FAIDriverStyle ARaceAIController::GetStyle() const
@@ -680,11 +724,12 @@ FAIDriverStyle ARaceAIController::GetStyle() const
 		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
 	};
 	FAIDriverStyle Style;
-	Style.Drifter = TraitOr(CVarStyleDrifter, CharacterStyle.Drifter);
-	Style.BoxHunter = TraitOr(CVarStyleBoxHunter, CharacterStyle.BoxHunter);
-	Style.Safe = TraitOr(CVarStyleSafe, CharacterStyle.Safe);
-	Style.Booster = TraitOr(CVarStyleBooster, CharacterStyle.Booster);
-	Style.Fighter = TraitOr(CVarStyleFighter, CharacterStyle.Fighter);
+	const FAIDriverStyle& Base = CVarRandomStyles.GetValueOnAnyThread() != 0 ? ShuffledStyle : CharacterStyle;
+	Style.Drifter = TraitOr(CVarStyleDrifter, Base.Drifter);
+	Style.BoxHunter = TraitOr(CVarStyleBoxHunter, Base.BoxHunter);
+	Style.Safe = TraitOr(CVarStyleSafe, Base.Safe);
+	Style.Booster = TraitOr(CVarStyleBooster, Base.Booster);
+	Style.Fighter = TraitOr(CVarStyleFighter, Base.Fighter);
 	return Style.Scaled(TraitOr(CVarStyleStrength, GetDifficulty()->StyleStrength));
 }
 
@@ -920,8 +965,14 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 		const ARaceGameState* RaceState = GetWorld() ? GetWorld()->GetGameState<ARaceGameState>() : nullptr;
 		ItemSystem = RaceState ? RaceState->GetItemSystem() : nullptr;
 	}
-	if (const UItemSystemComponent* Items = ItemSystem.Get())
+	if (UItemSystemComponent* Items = ItemSystem.Get())
 	{
+		// (A box hunter uses a held item sooner, good moment or not.)
+		const float BoxHunter = GetStyle().BoxHunter;
+		if (BoxHunter > 0.f)
+		{
+			Items->SetAIPatienceScale(RacerId, 1.f - BoxHunter * StyleBoxHunterPatienceShare);
+		}
 		const TArray<bool>& BoxesActive = Items->GetBoxesActiveForStep(Context.SimTime);
 		for (int32 BoxIndex = 0; BoxIndex < BoxSpots.Num(); ++BoxIndex)
 		{

@@ -441,6 +441,7 @@ void ARaceGameMode::SpawnAIOpponents()
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+	TArray<ARaceAIController*> Drivers;
 	for (int32 Index = 0; Index < Requested; ++Index)
 	{
 		if (FreeGridSlots.IsEmpty())
@@ -479,7 +480,10 @@ void ARaceGameMode::SpawnAIOpponents()
 		// drivers, and another race puts different ones on the same slots.
 		Driver->Configure(Difficulty, bHasConfig ? static_cast<int32>(HashCombineFast(::GetTypeHash(Flow->GetRaceConfig().AIDriverSeed), ::GetTypeHash(Slot))) : Slot);
 		Driver->Possess(Vehicle);
+		Drivers.Add(Driver);
 	}
+	// For the Debug switch "random styles": every driver also learns the style it would drive with then.
+	ARaceAIController::AssignShuffledStyles(Drivers, bHasConfig ? static_cast<int32>(::GetTypeHash(Flow->GetRaceConfig().AIDriverSeed)) : 0);
 }
 
 void ARaceGameMode::SpawnFinishDrivers()

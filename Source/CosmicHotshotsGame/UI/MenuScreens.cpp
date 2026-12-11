@@ -75,6 +75,8 @@ namespace
 			{ TEXT("Passives"), TEXT("ch.Passives.Enabled"), OffOn },
 			{ TEXT("Character stats"), TEXT("ch.Stats.Enabled"), OffOn },
 			{ TEXT("AI rubber banding"), TEXT("ch.AI.RubberBanding"), OffOn },
+			{ TEXT("AI driving styles"), TEXT("ch.AI.Styles"), OffOn },
+			{ TEXT("AI styles handed out at random"), TEXT("ch.AI.RandomStyles"), OffOn },
 		};
 		return Rows;
 	}

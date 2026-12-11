@@ -39,6 +39,13 @@ public:
 	 */
 	void Configure(const UAIDifficultyData* InDifficulty, int32 InSeed);
 
+	/**
+	 * For the Debug switch ch.AI.RandomStyles: the roster's driving styles are shuffled by the race's seed and
+	 * every driver is given the style of another character (each style once while there are enough). The
+	 * drivers use it only while the switch is on. Call after the drivers have their cars.
+	 */
+	static void AssignShuffledStyles(const TArray<ARaceAIController*>& Drivers, int32 RaceSeed);
+
 	const UAIDifficultyData* GetDifficulty() const;
 
 	/**
@@ -101,6 +108,9 @@ private:
 	FAIDriverStyle GetStyle() const;
 	/** The style of the driven car's character, as its asset has it. */
 	FAIDriverStyle CharacterStyle;
+	/** The style this driver has while ch.AI.RandomStyles is on (another character's, by the race's seed). */
+	FAIDriverStyle ShuffledStyle;
+	FString ShuffledStyleName;
 	mutable bool bStyleLogged = false;
 
 	TSharedPtr<const FTrackSplineTable> Track;

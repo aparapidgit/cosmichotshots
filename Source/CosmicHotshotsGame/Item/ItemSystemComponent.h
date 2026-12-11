@@ -186,6 +186,9 @@ public:
 	/** How often the boxes give comeback items in this race against the loot table; settled at the first box. */
 	float GetComebackWeightScale();
 
+	/** A computer driver says how patient it is with a held item, as a share of the shared patience (physics step). */
+	void SetAIPatienceScale(int32 RacerId, float Scale);
+
 	/**
 	 * The objects on the track after the PREVIOUS physics step, and the time their holes moved by then. For code
 	 * inside another component's physics step (the AI): the same pattern as GetBoxesActiveForStep.
@@ -256,6 +259,8 @@ private:
 	float PickupRadius = 250.f;
 	float AIUseDelay = 1.f;
 	float AIUsePatience = 6.f;
+	/** Per racer: this driver's share of AIUsePatience (a box hunter uses its item sooner). 1 where nothing was set. */
+	TArray<float> AIPatienceScales;
 
 	// Owned by the physics step.
 	TArray<FBoxState> Boxes;
