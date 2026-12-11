@@ -331,8 +331,14 @@ void UBuzznukaItemEffect::Use(const FItemUseContext& Context) const
 
 // ---------------------------------------------------------------------------- Dark Stratus
 
+UTimelessSpeedItemDefinition::UTimelessSpeedItemDefinition()
+{
+	bComebackItem = true;
+}
+
 UDarkStratusItemDefinition::UDarkStratusItemDefinition()
 {
+	bComebackItem = true;
 	// Four seconds without control (developer decision), two turns, most of the speed kept.
 	Hit.ControlLossTime = 4.f;
 	Hit.SpinTurns = 2.f;

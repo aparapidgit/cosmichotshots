@@ -3,7 +3,11 @@
 #include "CosmicHotshotsGame.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "AI/AIDifficultyData.h"
+#include "Engine/GameInstance.h"
 #include "Game/CosmicHotshotsSettings.h"
+#include "Game/GameFlowSubsystem.h"
+#include "Race/RaceDebug.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Item/ItemBox.h"
@@ -25,6 +29,11 @@ namespace
 	TAutoConsoleVariable<int32> CVarNoPositionBias(
 		TEXT("ch.Item.NoPositionBias"), 0,
 		TEXT("Dev: 1 = the race place does not influence which item a box gives."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarComebackScale(
+		TEXT("ch.Item.ComebackScale"), -1.f,
+		TEXT("How often the boxes give comeback items (Dark Stratus, Timeless Speed) against the loot table. Negative = the race's AI difficulty decides. Read when a race starts."),
+		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarItemSeed(
 		TEXT("ch.Item.Seed"), 1234,
@@ -67,7 +76,7 @@ namespace
 			TMap<FName, int32> Counts;
 			for (int32 Roll = 0; Roll < NumRolls; ++Roll)
 			{
-				const UItemDefinition* Item = Table->Pick(Rank, NumRacing, bShielded, nullptr, GapToLeader, Stream, CVarNoPositionBias.GetValueOnGameThread() == 0);
+				const UItemDefinition* Item = Table->Pick(Rank, NumRacing, bShielded, nullptr, GapToLeader, RaceState->GetItemSystem()->GetComebackWeightScale(), Stream, CVarNoPositionBias.GetValueOnGameThread() == 0);
 				Counts.FindOrAdd(Item ? Item->ItemId : FName(TEXT("(nothing)")))++;
 			}
 			for (const TPair<FName, int32>& Count : Counts)
@@ -104,6 +113,19 @@ void UItemSystemComponent::BeginPlay()
 	{
 		Tuning = GetDefault<URaceTuningData>();
 	}
+	// The race's AI difficulty says how often the comeback items come out of the boxes.
+	const UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const UGameFlowSubsystem* Flow = GameInstance ? GameInstance->GetSubsystem<UGameFlowSubsystem>() : nullptr;
+	// (Kept per difficulty: a test sets the difficulty by console variable after this, so the first box decides.)
+	ConfigDifficulty = Flow && Flow->HasRaceConfig() ? Flow->GetRaceConfig().AIDifficulty : INDEX_NONE;
+	DefaultDifficulty = Settings->DefaultAIDifficulty;
+	ComebackScales.Reset();
+	for (int32 Index = 0; Index < Settings->AIDifficulties.Num(); ++Index)
+	{
+		ComebackScales.Add(Settings->GetAIDifficulty(Index)->ComebackItemWeightScale);
+	}
+	bComebackScaleResolved = false;
+
 	RespawnTime = Tuning->ItemBoxRespawnTime;
 	RollDuration = Tuning->ItemRollDuration;
 	PickupRadius = Tuning->ItemPickupRadius;
@@ -682,6 +704,20 @@ FString UItemSystemComponent::GetItemName(const UItemDefinition* Item) const
 	return Item ? Item->ItemId.ToString() : FString(TEXT("None"));
 }
 
+float UItemSystemComponent::GetComebackWeightScale()
+{
+	if (!bComebackScaleResolved)
+	{
+		bComebackScaleResolved = true;
+		const int32 Wanted = ConfigDifficulty != INDEX_NONE ? ConfigDifficulty : CosmicHotshots::RaceCVars::AIDifficulty.GetValueOnAnyThread();
+		const int32 Index = FMath::Clamp(Wanted >= 0 ? Wanted : DefaultDifficulty, 0, FMath::Max(ComebackScales.Num() - 1, 0));
+		const float Override = CVarComebackScale.GetValueOnAnyThread();
+		ComebackWeightScale = Override >= 0.f ? Override : (ComebackScales.IsValidIndex(Index) ? ComebackScales[Index] : 1.f);
+		UE_LOG(LogCosmicRace, Log, TEXT("ITEM_SETUP comebackItemScale=%.2f"), ComebackWeightScale);
+	}
+	return ComebackWeightScale;
+}
+
 const UItemDefinition* UItemSystemComponent::RollItem(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader)
 {
 	if (!LootTable)
@@ -701,7 +737,7 @@ const UItemDefinition* UItemSystemComponent::RollItem(int32 Rank, int32 NumRacin
 #else
 	const bool bUseBias = true;
 #endif
-	return LootTable->Pick(Rank, NumRacing, bShielded, HeldItem, GapToLeader, Random, bUseBias);
+	return LootTable->Pick(Rank, NumRacing, bShielded, HeldItem, GapToLeader, GetComebackWeightScale(), Random, bUseBias);
 }
 
 void UItemSystemComponent::AddEvent(EItemEventType Type, int32 RacerId, ARaceVehicle* Vehicle, const UItemDefinition* Item, int32 BoxIndex)

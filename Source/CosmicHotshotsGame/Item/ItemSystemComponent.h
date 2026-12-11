@@ -183,6 +183,8 @@ public:
 
 	/** The item system's seeded random stream, for an effect that needs chance (the holes of a Wallmesh). Physics step only. */
 	FRandomStream& GetStepRandom() { return Random; }
+	/** How often the boxes give comeback items in this race against the loot table; settled at the first box. */
+	float GetComebackWeightScale();
 
 	/**
 	 * The objects on the track after the PREVIOUS physics step, and the time their holes moved by then. For code
@@ -261,6 +263,12 @@ private:
 	TArray<ARaceVehicle*> StepVehicles;
 	TArray<FItemEvent> StepEvents;
 	FRandomStream Random;
+	/** How often the boxes give comeback items in this race, against the loot table (from the race's AI difficulty). */
+	float ComebackWeightScale = 1.f;
+	bool bComebackScaleResolved = false;
+	int32 ConfigDifficulty = INDEX_NONE;
+	int32 DefaultDifficulty = 0;
+	TArray<float> ComebackScales;
 	int64 StepCount = 0;
 	/** Test helpers (ch.Test.StartItem, ch.Test.UseItemAt) already done. */
 	bool bTestStartItemGiven = false;

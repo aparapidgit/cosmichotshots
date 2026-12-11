@@ -71,6 +71,8 @@ AI_DIFFICULTIES = {
     # drifts corners of about 105 m radius or tighter the way a human does (no braking for them, short ones too,
     # lets go near a wall, no strong drift; hardly any on the test track), rare small slips.
     "DA_AIDifficulty_Hard": {
+        # Items: the boxes give Dark Stratus and Timeless Speed half as often (developer decision: the leader is harder to catch on Hard).
+        "comeback_item_weight_scale": 0.5,
         "top_speed_factor": 1.0, "corner_acceleration": 4500.0, "corner_steering_share": 1.0, "planned_braking": 2600.0,
         "apex_offset": 900.0, "apex_full_curvature": 0.00003, "wall_margin": 250.0, "wall_hug_clearance": 60.0,
         "item_box_max_sidestep": 250.0, "steering_speed": 8.0,

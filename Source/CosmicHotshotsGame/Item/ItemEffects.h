@@ -378,6 +378,8 @@ class COSMICHOTSHOTSGAME_API UTimelessSpeedItemDefinition : public UItemDefiniti
 	GENERATED_BODY()
 
 public:
+	UTimelessSpeedItemDefinition();
+
 	/** Seconds every other car is slowed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timeless Speed", meta = (ClampMin = "0.1"))
 	float Duration = 4.5f;

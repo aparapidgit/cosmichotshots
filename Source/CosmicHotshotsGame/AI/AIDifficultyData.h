@@ -213,6 +213,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SlipstreamSeek = 0.f;
 
+	/**
+	 * Items: in a race of this difficulty the boxes give the comeback items (UItemDefinition::bComebackItem:
+	 * Dark Stratus, Timeless Speed) this many times as often as the loot table says. Below 1 the cars at the
+	 * front are caught less often from behind (developer decision for Hard). It is the RACE's difficulty:
+	 * the same for the human and the computer drivers in it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.0"))
+	float ComebackItemWeightScale = 1.f;
+
 	/** How far ahead (cm) the driver looks for a car to tuck in behind. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
 	float SlipstreamSeekRange = 4000.f;

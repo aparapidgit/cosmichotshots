@@ -55,7 +55,7 @@ public:
 	 * rules exclude the car (UItemDefinition::CanBeGiven: its place, last place, a shield it
 	 * already has, its gap to the leader) are never given. Null when nothing fits.
 	 */
-	const UItemDefinition* Pick(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader, FRandomStream& Random, bool bUsePositionBias) const;
+	const UItemDefinition* Pick(int32 Rank, int32 NumRacing, bool bShielded, const UItemDefinition* HeldItem, float GapToLeader, float ComebackWeightScale, FRandomStream& Random, bool bUsePositionBias) const;
 
 	/** Item with this id anywhere in the table, or null. */
 	const UItemDefinition* FindItem(FName ItemId) const;

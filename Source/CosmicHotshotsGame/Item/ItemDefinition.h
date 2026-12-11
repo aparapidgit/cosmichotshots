@@ -162,6 +162,13 @@ public:
 	float MinGapToLeader = 0.f;
 
 	/**
+	 * A comeback item (Dark Stratus, Timeless Speed): it reaches the cars at the front from far behind. The
+	 * race's AI difficulty scales how often a box gives one (UAIDifficultyData::ComebackItemWeightScale).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	bool bComebackItem = false;
+
+	/**
 	 * Can a box give this item to a car in this race place, of this many cars racing, with a shield running or not,
 	 * holding this item (unused, may be null), this far (cm along the track) behind the leader?
 	 */
