@@ -26,6 +26,7 @@ bool FItemUseContext::QueueHitOn(int32 OtherId, const FItemHit& Hit, float Side)
 	Effect.ControlLossTime = Hit.ControlLossTime;
 	Effect.SpinTurns = Hit.SpinTurns * Side;
 	Effect.SpeedKeep = Hit.SpeedKeep;
+	Effect.Reaction = Hit.Reaction;
 	Effect.SlideSpeed = Hit.SlideSpeed * Side;
 	Effect.SlideMinRoom = Hit.SlideMinRoom;
 	Effect.SpinContactWeight = Hit.ContactWeight;
@@ -220,6 +221,16 @@ bool UMineItemEffect::IsWorthUsing(const FItemUseContext& Context) const
 
 // ---------------------------------------------------------------------------- Wallmesh
 
+ULaserPulseItemDefinition::ULaserPulseItemDefinition()
+{
+	Hit.Reaction = EHitReaction::Swing;
+}
+
+UMineItemDefinition::UMineItemDefinition()
+{
+	Hit.Reaction = EHitReaction::Bounce;
+}
+
 UWallmeshItemDefinition::UWallmeshItemDefinition()
 {
 	Hit.ControlLossTime = 2.f;
@@ -343,10 +354,11 @@ UTimelessSpeedItemDefinition::UTimelessSpeedItemDefinition()
 UDarkStratusItemDefinition::UDarkStratusItemDefinition()
 {
 	bComebackItem = true;
-	// Four seconds without control (developer decision), two turns, most of the speed kept.
+	// Four seconds without control (developer decision), a slide with the nose swinging; the car nearly stops, as after every hit.
 	Hit.ControlLossTime = 4.f;
 	Hit.SpinTurns = 2.f;
-	Hit.SpeedKeep = 0.85f;
+	Hit.SpeedKeep = 0.2f;
+	Hit.Reaction = EHitReaction::Swing;
 	Hit.SlideSpeed = 200.f;
 	Hit.ThrustShare = 0.5f;
 }

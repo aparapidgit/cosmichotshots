@@ -438,6 +438,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.01"))
 	float SlipstreamFadeTime = 0.8f;
 
+	/** A hit shown as a bounce: this many hops over the time without control, the first this high (cm), each next one this share of the one before. Display only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "1"))
+	int32 HitBounceCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0"))
+	float HitBounceHeight = 120.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitBounceDecay = 0.55f;
+
+	/** A hit shown as a slide with a swinging nose: the nose goes this far to each side (degrees) at first, this many swings there and back, dying away. Display only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float HitSwingAngle = 35.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.5"))
+	float HitSwingCount = 2.5f;
+
 	/** Seconds for slow ground beside the road (grass, snow, mud, water) to take full hold of the car, and to let go of it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain", meta = (ClampMin = "0.01"))
 	float SurfaceBlendTime = 0.3f;

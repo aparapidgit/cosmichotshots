@@ -127,6 +127,8 @@ class COSMICHOTSHOTSGAME_API ULaserPulseItemDefinition : public UItemDefinition
 	GENERATED_BODY()
 
 public:
+	ULaserPulseItemDefinition();
+
 	virtual bool GetAimIndicator(float& OutRange, float& OutHalfWidth) const override;
 
 	/** Reach of the beam (cm) from the car. */
@@ -167,6 +169,8 @@ class COSMICHOTSHOTSGAME_API UMineItemDefinition : public UItemDefinition
 	GENERATED_BODY()
 
 public:
+	UMineItemDefinition();
+
 	/** The mine is left this far (cm) behind the car along the track, at the car's place across it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mine", meta = (ClampMin = "0.0"))
 	float DropBehind = 500.f;

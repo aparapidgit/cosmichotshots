@@ -55,6 +55,8 @@ public:
 
 	/** Turns the car's mesh around its up axis against the body (the spin of an item hit). Display only. */
 	void SetVisualYaw(float YawDegrees);
+	/** Display only: the car's mesh this far (cm) above where the car is (the hops after a hit). */
+	void SetVisualLift(float Height);
 
 	/**
 	 * Aim lines of an item fired straight ahead: where the beam runs and how far to each side it still hits.

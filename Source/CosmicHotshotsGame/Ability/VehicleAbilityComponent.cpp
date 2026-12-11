@@ -115,6 +115,13 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		}
 		// What would hit the car (take boost, take control) is taken by a running shield instead, which ends.
 		const bool bHostile = Effect.bHostile || Effect.BoostSegmentsDelta < 0.f || Effect.ControlLossTime > 0.f || Effect.SlowTime > 0.f;
+		// A car that bounces after a hit is a ghost to everything: nothing else reaches it until it has landed (developer decision).
+		if (bHostile && State.SpinTimeRemaining > 0.f && State.HitReaction == static_cast<uint8>(EHitReaction::Bounce))
+		{
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s is bouncing: a hit passed through it"), *VehicleName);
+			QueuedEffects.RemoveAt(Index);
+			continue;
+		}
 		if (bHostile && State.AbsorbHit())
 		{
 			QueuedEffects.RemoveAt(Index);
@@ -152,10 +159,16 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 				State.SpinTimeRemaining = Effect.ControlLossTime;
 				State.SpinYawTotal = Effect.SpinTurns * 360.f;
 				State.SpinThrustShare = Effect.SpinThrustShare;
+				State.HitReaction = static_cast<uint8>(Effect.Reaction);
 				++State.SpinCount;
+				if (Effect.Reaction == EHitReaction::Bounce)
+				{
+					// Other cars pass through it while it bounces (the ghost check of the next step).
+					State.GhostTimeRemaining = FMath::Max(State.GhostTimeRemaining, Effect.ControlLossTime);
+				}
 			}
 			Result.VelocityScale *= Effect.SpeedKeep;
-			if (Effect.SlideSpeed != 0.f && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
+			if (Effect.SlideSpeed != 0.f && Effect.Reaction != EHitReaction::Bounce && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
 			{
 				// The sideways push, delivered as one step of acceleration; away from a wall that is near.
 				const FTrackProjection Here = Track->Project(Location);
@@ -176,8 +189,10 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 					Modifiers->AddOrRefresh(Spec);
 				}
 			}
-			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s control lost for %.2f s, spin %.1f turns, speed x%.2f, slide %.0f, thrust x%.2f"),
-				*VehicleName, Effect.ControlLossTime, Effect.SpinTurns, Effect.SpeedKeep, Effect.SlideSpeed, Effect.SpinThrustShare);
+			static const TCHAR* ReactionNames[] = { TEXT("spin"), TEXT("bounce"), TEXT("swing") };
+			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s control lost for %.2f s, spin %.1f turns, speed x%.2f, slide %.0f, thrust x%.2f, shown as %s"),
+				*VehicleName, Effect.ControlLossTime, Effect.SpinTurns, Effect.SpeedKeep, Effect.SlideSpeed, Effect.SpinThrustShare,
+				ReactionNames[FMath::Min<int32>(static_cast<int32>(Effect.Reaction), UE_ARRAY_COUNT(ReactionNames) - 1)]);
 		}
 		if (Effect.SlowTime > 0.f)
 		{

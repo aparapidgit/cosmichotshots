@@ -18,6 +18,7 @@
 #include "CoreMinimal.h"
 #include "Ability/ActiveAbility.h"
 #include "Engine/DataAsset.h"
+#include "Vehicle/HitReaction.h"
 #include "ItemDefinition.generated.h"
 
 class ARaceVehicle;
@@ -42,9 +43,13 @@ struct FItemHit
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
 	float SpinTurns = 2.f;
 
-	/** Share of its speed the car keeps. */
+	/** Share of its speed the car keeps: a hit car nearly stops (developer decision, 2026-12-12; it was 0.6). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.6f;
+	float SpeedKeep = 0.2f;
+
+	/** How the hit car is shown while it has no control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit")
+	EHitReaction Reaction = EHitReaction::Spin;
 
 	/**
 	 * Sideways push (cm/s), away from whoever hit the car. Strong (developer decision): the car is thrown out

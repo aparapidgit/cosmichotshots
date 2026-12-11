@@ -1683,13 +1683,32 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		Vehicle->SetShieldShown(SimState.IsShielded());
 
 		// The spin of an item hit: the mesh turns fast at first and settles into the car's real heading.
+		// What hit the car decides how it is shown (EHitReaction): a spin, hops on the spot, or a nose that swings.
 		float SpinYaw = 0.f;
+		float HitLift = 0.f;
 		if (SimState.SpinTimeRemaining > 0.f && SimState.SpinDuration > 0.f)
 		{
 			const float Left = SimState.SpinTimeRemaining / SimState.SpinDuration;
-			SpinYaw = SimState.SpinYawTotal * (1.f - Left * Left);
+			const float Done = 1.f - Left;
+			if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Bounce) && Tuning)
+			{
+				// Hops of equal length; each one a parabola, lower than the one before.
+				const float Hops = Done * Tuning->HitBounceCount;
+				const float InHop = FMath::Frac(Hops);
+				HitLift = Tuning->HitBounceHeight * FMath::Pow(Tuning->HitBounceDecay, FMath::FloorToFloat(Hops)) * 4.f * InHop * (1.f - InHop);
+			}
+			else if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Swing) && Tuning)
+			{
+				// To the side the hit turned it first, then back and forth, dying away to straight.
+				SpinYaw = FMath::Sign(SimState.SpinYawTotal) * Tuning->HitSwingAngle * Left * FMath::Sin(Done * Tuning->HitSwingCount * UE_TWO_PI);
+			}
+			else
+			{
+				SpinYaw = SimState.SpinYawTotal * (1.f - Left * Left);
+			}
 		}
 		Vehicle->SetVisualYaw(SpinYaw);
+		Vehicle->SetVisualLift(HitLift);
 
 		// Aim lines while the car's player holds an item fired straight ahead, and its beam for a moment after it was used.
 		const ARaceGameState* RaceState = GetWorld()->GetGameState<ARaceGameState>();

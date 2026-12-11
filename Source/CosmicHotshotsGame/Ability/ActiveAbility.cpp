@@ -373,6 +373,7 @@ bool UVeyroTrailAbility::StepActive(const FAbilityContext& Context, float DeltaT
 	Piece.Hit.ControlLossTime = Def->ControlLossTime;
 	Piece.Hit.SpinTurns = Def->SpinTurns;
 	Piece.Hit.SpeedKeep = Def->SpeedKeep;
+	Piece.Hit.Reaction = Def->Reaction;
 	Context.Items->QueueTrackObject(MoveTemp(Piece), Context.SimTime);
 	++Pieces;
 	return true;
@@ -494,6 +495,7 @@ void UKilljokeDisruptionAbility::Activate(const FAbilityContext& Context)
 			Strike.ControlLossTime = Def->ControlLossTime;
 			Strike.SpinTurns = Def->SpinTurns;
 			Strike.SpeedKeep = Def->SpeedKeep;
+			Strike.Reaction = Def->Reaction;
 			Strike.SpinThrustShare = Def->ThrustShare;
 			Strike.SpinContactWeight = Def->ContactWeight;
 			Context.QueueEffectOn(OtherId, Strike);
@@ -589,6 +591,7 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 		Throw.ControlLossTime = Def->ControlLossTime;
 		Throw.SpinTurns = Def->SpinTurns;
 		Throw.SpeedKeep = Def->SpeedKeep;
+		Throw.Reaction = Def->Reaction;
 		Throw.SpinThrustShare = Def->ThrustShare;
 		Throw.SpinContactWeight = Def->ContactWeight;
 		Context.QueueEffectOn(OtherId, Throw);

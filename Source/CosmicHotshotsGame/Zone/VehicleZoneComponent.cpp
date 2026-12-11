@@ -213,6 +213,7 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 								// Spun the way the car is off the eye's centre, like by a weapon's hit.
 								State.SpinDuration = Def->ControlLossTime;
 								State.SpinTimeRemaining = Def->ControlLossTime;
+								State.HitReaction = 0;
 								State.SpinYawTotal = Def->SpinTurns * 360.f * (Side >= 0.f ? 1.f : -1.f);
 								State.SpinThrustShare = Def->SpinThrustShare;
 								++State.SpinCount;

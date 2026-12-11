@@ -21,6 +21,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Vehicle/HitReaction.h"
 #include "ActiveAbility.generated.h"
 
 class FTrackSplineTable;
@@ -47,6 +48,8 @@ struct FAbilityRemoteEffect
 	 */
 	float SpinTurns = 0.f;
 	float SpeedKeep = 1.f;
+	/** How the car is shown while control is lost. A bounce is never thrown to the side, and the car is a ghost that no other hit reaches while it lasts. */
+	EHitReaction Reaction = EHitReaction::Spin;
 	float SlideSpeed = 0.f;
 	/** The push goes the other way when the wall on its side is nearer than this (cm). */
 	float SlideMinRoom = 0.f;
@@ -300,7 +303,7 @@ public:
 	float SpinTurns = 2.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.6f;
+	float SpeedKeep = 0.2f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Clones", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ThrustShare = 0.2f;
@@ -447,7 +450,7 @@ public:
 
 	/** Share of its speed a hit rival keeps, and of its thrust while it spins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.6f;
+	float SpeedKeep = 0.2f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ram boost", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ThrustShare = 0.2f;
@@ -547,7 +550,11 @@ public:
 	float SpinTurns = 1.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.6f;
+	float SpeedKeep = 0.2f;
+
+	/** How the hit car is shown while it has no control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	EHitReaction Reaction = EHitReaction::Swing;
 
 	/** Computer drivers: worth it with a rival at most this far behind (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
@@ -598,7 +605,11 @@ public:
 
 	/** Share of its speed a struck rival keeps at once. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.6f;
+	float SpeedKeep = 0.2f;
+
+	/** How the hit car is shown while it has no control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption")
+	EHitReaction Reaction = EHitReaction::Swing;
 
 	/** Share of its thrust a struck rival has while it spins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -667,7 +678,11 @@ public:
 	float SpinTurns = 2.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float SpeedKeep = 0.8f;
+	float SpeedKeep = 0.2f;
+
+	/** How the hit car is shown while it has no control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse")
+	EHitReaction Reaction = EHitReaction::Bounce;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pulse", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ThrustShare = 0.2f;

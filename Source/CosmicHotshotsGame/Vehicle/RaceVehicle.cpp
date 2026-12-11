@@ -416,6 +416,15 @@ void ARaceVehicle::SetVisualYaw(float YawDegrees)
 	}
 }
 
+void ARaceVehicle::SetVisualLift(float Height)
+{
+	if (VisualMesh && !FMath::IsNearlyEqual(VisualMesh->GetRelativeLocation().Z, Height, 0.01))
+	{
+		const FVector Location = VisualMesh->GetRelativeLocation();
+		VisualMesh->SetRelativeLocation(FVector(Location.X, Location.Y, Height));
+	}
+}
+
 void ARaceVehicle::SetAimLines(bool bAim, bool bFired, float Range, float HalfWidth)
 {
 	for (int32 Index = 0; Index < AimLines.Num(); ++Index)
