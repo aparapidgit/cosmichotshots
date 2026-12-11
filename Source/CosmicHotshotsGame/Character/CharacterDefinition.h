@@ -9,6 +9,7 @@
 #include "CharacterDefinition.generated.h"
 
 class UActiveAbilityDefinition;
+class UAIDriverStyleData;
 class UPassiveDefinition;
 class UStaticMesh;
 class UTexture2D;
@@ -105,4 +106,8 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Race Bonuses", meta = (ClampMin = "0.0"))
 	float SlipstreamMultiplier = 1.f;
+
+	/** How this character drives as a computer driver (a mix of traits). Empty = the plain driver. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI")
+	TObjectPtr<const UAIDriverStyleData> AIStyle;
 };

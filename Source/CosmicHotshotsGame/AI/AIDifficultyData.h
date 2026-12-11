@@ -222,6 +222,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0.0"))
 	float ComebackItemWeightScale = 1.f;
 
+	/**
+	 * How strongly a character's driving style (UAIDriverStyleData) shows at this difficulty: every trait is
+	 * multiplied by it. The style is the same in every difficulty, only weaker or stronger (developer decision).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Style", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StyleStrength = 1.f;
+
 	/** How far ahead (cm) the driver looks for a car to tuck in behind. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slipstream", meta = (ClampMin = "0.0"))
 	float SlipstreamSeekRange = 4000.f;

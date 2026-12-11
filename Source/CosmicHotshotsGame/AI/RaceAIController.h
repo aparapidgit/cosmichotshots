@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "AI/AIDriverStyle.h"
 #include "CoreMinimal.h"
 #include "AI/RaceAIDriverSim.h"
 #include "Race/CornerLog.h"
@@ -95,6 +96,12 @@ private:
 
 	/** What makes this driver differ from the others; drawn from its seed. */
 	FRaceAIPersonality Personality;
+
+	/** The character's driving style at this difficulty's strength (console overrides applied), for this step. */
+	FAIDriverStyle GetStyle() const;
+	/** The style of the driven car's character, as its asset has it. */
+	FAIDriverStyle CharacterStyle;
+	mutable bool bStyleLogged = false;
 
 	TSharedPtr<const FTrackSplineTable> Track;
 	TWeakObjectPtr<URaceTrackerComponent> Tracker;

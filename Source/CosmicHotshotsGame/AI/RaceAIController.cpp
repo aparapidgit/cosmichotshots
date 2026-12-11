@@ -57,6 +57,26 @@ namespace
 	constexpr float ForcePassGapChange = 200.f;
 
 	/** The difficulty's OvertakePatience is scaled from this (most careful driver) to this (most aggressive). */
+	// Driving styles: how far a trait at 1 moves a value (first values, to tune by measuring).
+	/** Safe: more room to the wall (cm). */
+	constexpr float StyleSafeWallRoom = 150.f;
+	/** Safe: this share of the driver's own line offset is taken away (nearer the middle). */
+	constexpr float StyleSafeLineShare = 0.7f;
+	/** Fighter: seconds behind a car before it forces a pass, for a slight and for a full fighter. */
+	constexpr float StyleFighterPatienceWeak = 4.f;
+	constexpr float StyleFighterPatienceFull = 1.5f;
+	/** Fighter: share of the meter kept for passing. */
+	constexpr float StyleFighterBoostStore = 0.3f;
+	/** Fighter: boosts past a car this far ahead beside its lane, and away from one this close behind (cm). */
+	constexpr float StyleFighterPassRange = 2500.f;
+	constexpr float StyleFighterDefendRange = 1500.f;
+	/** Drifter: the smallest curvature it drifts is lower by this share; the shortest corner by this share. */
+	constexpr float StyleDrifterCurvatureShare = 0.3f;
+	constexpr float StyleDrifterCornerTimeShare = 0.4f;
+	/** Drifter: the tightness margin of a full drifter (lower = more corners drifted; never above the difficulty's). */
+	constexpr float StyleDrifterTightness = 0.85f;
+	/** Drifter: boosts out of a drift that ends below this share of the speed it went in with. */
+	constexpr float StyleDrifterExitSpeedShare = 0.93f;
 	constexpr float OvertakePatienceCareful = 1.5f;
 	constexpr float OvertakePatienceAggressive = 0.5f;
 
@@ -83,6 +103,23 @@ namespace
 	TAutoConsoleVariable<int32> CVarPatchAwareness(
 		TEXT("ch.AI.PatchAwareness"), 1,
 		TEXT("0 = computer drivers do not see slow ground lying on the road (a puddle, a water crossing), for comparing."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarStyles(
+		TEXT("ch.AI.Styles"), 1,
+		TEXT("0 = computer drivers drive without their character's driving style (every trait 0), for comparing."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleStrength(
+		TEXT("ch.AI.StyleStrength"), -1.f,
+		TEXT("Override how strongly the driving styles show (0..1). Negative = the difficulty's own value."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleDrifter(
+		TEXT("ch.AI.Style.Drifter"), -1.f, TEXT("Test helper: every computer driver's Drifter trait (0..1). Negative = the character's."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleBoxHunter(
+		TEXT("ch.AI.Style.BoxHunter"), -1.f, TEXT("Test helper: every computer driver's BoxHunter trait (0..1). Negative = the character's."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleSafe(
+		TEXT("ch.AI.Style.Safe"), -1.f, TEXT("Test helper: every computer driver's Safe trait (0..1). Negative = the character's."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleBooster(
+		TEXT("ch.AI.Style.Booster"), -1.f, TEXT("Test helper: every computer driver's Booster trait (0..1). Negative = the character's."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarStyleFighter(
+		TEXT("ch.AI.Style.Fighter"), -1.f, TEXT("Test helper: every computer driver's Fighter trait (0..1). Negative = the character's."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarOpenEdgeMargin(
 		TEXT("ch.AI.OpenEdgeMargin"), -1.f,
@@ -365,6 +402,10 @@ void ARaceAIController::TakeVehicle(ARaceVehicle* Vehicle, bool bInOnlyAfterFini
 	BoostLog = FBoostLog();
 	StatsForcePassRemaining = -1.f;
 
+	const UCharacterDefinition* StyleCharacter = Vehicle ? Vehicle->GetCharacter() : nullptr;
+	CharacterStyle = StyleCharacter && StyleCharacter->AIStyle ? StyleCharacter->AIStyle->Style : FAIDriverStyle();
+	bStyleLogged = bInOnlyAfterFinish;
+
 	// Who drives this car (not for the stand-by driver of a human's car: it may never drive).
 	if (Vehicle && !bInOnlyAfterFinish)
 	{
@@ -481,6 +522,10 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	const UAIDifficultyData* Data = GetDifficulty();
 	const ARaceVehicle* Vehicle = DrivenVehicle.Get();
 
+	// The character's driving style (the test overrides are set after the race has begun, so it is worked
+	// out per step and logged once). Every trait at 0 leaves each value below exactly as it was.
+	const FAIDriverStyle Style = GetStyle();
+
 	FRaceAIDriverParams Params;
 	if (Vehicle)
 	{
@@ -513,7 +558,8 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 			? Track->GetNarrowestHalfWidth(DriverState.TrackDistance, static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime)
 			: Track->GetHalfWidth();
 		Params.TrackHalfWidth = RoadHalfWidth;
-		Params.UsableHalfWidth = FMath::Max(RoadHalfWidth - Data->WallMargin, 0.f);
+		// (A safe driver keeps more room to the wall.)
+		Params.UsableHalfWidth = FMath::Max(RoadHalfWidth - Data->WallMargin - Style.Safe * StyleSafeWallRoom, 0.f);
 		// An edge without a wall anywhere on that stretch: more room is kept on that side.
 		const float OpenMargin = CVarOpenEdgeMargin.GetValueOnAnyThread() >= 0.f ? CVarOpenEdgeMargin.GetValueOnAnyThread() : Data->OpenEdgeMargin;
 		const float OpenInset = FMath::Max(OpenMargin - Data->WallMargin, 0.f);
@@ -521,6 +567,13 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 		const bool bKnowsPlace = DriverState.TrackDistance >= 0.f && OpenInset > 0.f;
 		Params.OpenEdgeInsetLeft = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, false) ? OpenInset : 0.f;
 		Params.OpenEdgeInsetRight = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, true) ? OpenInset : 0.f;
+	}
+
+	if (!bStyleLogged)
+	{
+		bStyleLogged = true;
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_STYLE %s drifter=%.2f boxHunter=%.2f safe=%.2f booster=%.2f fighter=%.2f"),
+			*VehicleName, Style.Drifter, Style.BoxHunter, Style.Safe, Style.Booster, Style.Fighter);
 	}
 
 	// Difficulty, bent by this driver's personality.
@@ -535,11 +588,13 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.PlannedBraking = OverrideOr(CVarPlannedBraking, Data->PlannedBraking) * Courage;
 	Params.ApexOffset = OverrideOr(CVarApexOffset, Data->ApexOffset);
 	Params.ApexFullCurvature = OverrideOr(CVarApexFullCurvature, Data->ApexFullCurvature);
-	Params.PersonalOffset = Personality.LineBias * Data->PersonalLineSpread;
+	// (A safe driver's own line is nearer the middle.)
+	Params.PersonalOffset = Personality.LineBias * Data->PersonalLineSpread * (1.f - Style.Safe * StyleSafeLineShare);
 	Params.LineChangeSpeed = Data->LineChangeSpeed;
 	Params.SteeringSpeed = Data->SteeringSpeed;
 	Params.bUseDrift = Data->bUseDrift;
-	Params.DriftMinCurvature = Data->DriftMinCurvature;
+	// (A drifter drifts gentler corners too.)
+	Params.DriftMinCurvature = Data->DriftMinCurvature * (1.f - Style.Drifter * StyleDrifterCurvatureShare);
 #if !UE_BUILD_SHIPPING
 	// Test helper: drift corners gentler than the difficulty allows (the test track has no tight ones).
 	if (CVarDriftMinCurvature.GetValueOnAnyThread() >= 0.f)
@@ -548,7 +603,9 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 		Params.DriftMinCurvature = CVarDriftMinCurvature.GetValueOnAnyThread();
 	}
 #endif
-	Params.DriftTightnessMargin = CVarDriftTightness.GetValueOnAnyThread() >= MinDriftTightnessOverride ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
+	// (A drifter enters a drift with less in hand: more corners count as ones it can drift.)
+	const float BaseTightness = CVarDriftTightness.GetValueOnAnyThread() >= MinDriftTightnessOverride ? CVarDriftTightness.GetValueOnAnyThread() : Data->DriftTightnessMargin;
+	Params.DriftTightnessMargin = FMath::Lerp(BaseTightness, FMath::Min(BaseTightness, StyleDrifterTightness), Style.Drifter);
 	Params.bDriftWithoutBraking = CVarDriftNoBrake.GetValueOnAnyThread() >= 0 ? CVarDriftNoBrake.GetValueOnAnyThread() != 0 : Data->bDriftWithoutBraking;
 	Params.WallApproachTime = CVarWallApproachTime.GetValueOnAnyThread() >= 0.f ? CVarWallApproachTime.GetValueOnAnyThread() : Data->WallApproachTime;
 	Params.DriftInsideRoom = CVarDriftInsideRoom.GetValueOnAnyThread() >= 0.f ? CVarDriftInsideRoom.GetValueOnAnyThread() : Data->DriftInsideRoom;
@@ -558,23 +615,34 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.SlipstreamSeek = CVarSlipstreamSeek.GetValueOnAnyThread() >= 0.f ? FMath::Min(CVarSlipstreamSeek.GetValueOnAnyThread(), 1.f) : Data->SlipstreamSeek;
 	Params.SlipstreamSeekRange = Data->SlipstreamSeekRange;
 	Params.DriftMaxSlipAngle = CVarDriftMaxSlip.GetValueOnAnyThread() >= 0.f ? CVarDriftMaxSlip.GetValueOnAnyThread() : Data->DriftMaxSlipAngle;
-	Params.DriftMinCornerTime = CVarDriftMinCornerTime.GetValueOnAnyThread() >= 0.f ? CVarDriftMinCornerTime.GetValueOnAnyThread() : Data->DriftMinCornerTime;
+	// (A drifter drifts shorter corners too.)
+	Params.DriftMinCornerTime = (CVarDriftMinCornerTime.GetValueOnAnyThread() >= 0.f ? CVarDriftMinCornerTime.GetValueOnAnyThread() : Data->DriftMinCornerTime) * (1.f - Style.Drifter * StyleDrifterCornerTimeShare);
 	Params.BoostMaxCurvature = OverrideOr(CVarBoostMaxCurvature, Data->BoostMaxCurvature);
 	const float HugClearance = OverrideOr(CVarWallHugClearance, Data->WallHugClearance);
-	const bool bHugsWalls = HugClearance > 0.f && Personality.WallHugDraw < OverrideOr(CVarWallHugShare, Data->WallHugShare);
+	// (A safe driver hugs no wall.)
+	const bool bHugsWalls = HugClearance > 0.f && Personality.WallHugDraw < OverrideOr(CVarWallHugShare, Data->WallHugShare) * (1.f - Style.Safe);
 	Params.WallHugClearance = bHugsWalls ? HugClearance + Personality.WallCaution * Data->WallHugClearanceSpread : 0.f;
-	Params.DefendShift = Data->DefendMaxShift * Personality.Aggression;
-	Params.InsidePassShare = 1.f - Personality.Aggression;
+	// A fighter defends its line and takes the inside as the most aggressive driver does; a safe one does neither.
+	const float Aggression = FMath::Lerp(FMath::Lerp(Personality.Aggression, 1.f, Style.Fighter), 0.f, Style.Safe);
+	Params.DefendShift = Data->DefendMaxShift * Aggression;
+	Params.InsidePassShare = 1.f - Aggression;
 	Params.OvertakeBoostCharge = Data->OvertakeBoostCharge;
-	Params.OvertakePatience = (CVarOvertakePatience.GetValueOnAnyThread() >= 0.f ? CVarOvertakePatience.GetValueOnAnyThread() : Data->OvertakePatience)
-		* FMath::Lerp(OvertakePatienceCareful, OvertakePatienceAggressive, Personality.Aggression);
+	// A fighter forces a pass after queueing behind a car, the sooner the more of a fighter it is (the
+	// difficulties themselves have no forced pass: OvertakePatience 0).
+	const float BasePatience = CVarOvertakePatience.GetValueOnAnyThread() >= 0.f ? CVarOvertakePatience.GetValueOnAnyThread() : Data->OvertakePatience;
+	const float StylePatience = Style.Fighter > 0.f && BasePatience <= 0.f ? FMath::Lerp(StyleFighterPatienceWeak, StyleFighterPatienceFull, Style.Fighter) : BasePatience;
+	Params.OvertakePatience = StylePatience
+		* FMath::Lerp(OvertakePatienceCareful, OvertakePatienceAggressive, Aggression);
 	// The reserve differs a little from driver to driver, like the meter they start a boost with.
-	const float Reserve = OverrideOr(CVarBoostReserve, Data->BoostReserve);
+	// (A fighter keeps a store for passing: a boost on a clear straight only spends what is above it.)
+	const float Reserve = FMath::Max(OverrideOr(CVarBoostReserve, Data->BoostReserve), Style.Fighter * StyleFighterBoostStore);
 	Params.BoostReserve = Reserve > 0.f ? FMath::Clamp(Reserve + Personality.BoostPatience * Data->BoostChargeSpread * BoostReserveSpreadShare, 0.f, MaxBoostReserve) : 0.f;
 	Params.BoostStartHeadroom = OverrideOr(CVarBoostStartHeadroom, Data->BoostStartHeadroomKmh) * AIKmhToCmPerSecond;
-	Params.BoostPassRange = OverrideOr(CVarBoostPassRange, Data->BoostPassRange);
-	Params.BoostExitSpeedShare = OverrideOr(CVarBoostExitSpeedShare, Data->BoostExitSpeedShare);
-	Params.BoostDefendRange = OverrideOr(CVarBoostDefendRange, Data->BoostDefendRange);
+	// (A fighter boosts past a car beside its lane and boosts away from one closing in.)
+	Params.BoostPassRange = FMath::Max(OverrideOr(CVarBoostPassRange, Data->BoostPassRange), Style.Fighter * StyleFighterPassRange);
+	// (A drifter boosts out of a drift that left it slow.)
+	Params.BoostExitSpeedShare = FMath::Max(OverrideOr(CVarBoostExitSpeedShare, Data->BoostExitSpeedShare), Style.Drifter * StyleDrifterExitSpeedShare);
+	Params.BoostDefendRange = FMath::Max(OverrideOr(CVarBoostDefendRange, Data->BoostDefendRange), Style.Fighter * StyleFighterDefendRange);
 	Params.OvertakeMinCharge = OverrideOr(CVarOvertakeMinCharge, Data->OvertakeMinCharge);
 	Params.OvertakeMinSlipstream = OverrideOr(CVarOvertakeMinSlipstream, Data->OvertakeMinSlipstream);
 	Params.OvertakePullOutGap = OverrideOr(CVarOvertakePullOutGap, Data->OvertakePullOutGap);
@@ -599,6 +667,25 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.bUseBoost = Data->bUseBoost;
 	Params.BoostMinCharge = FMath::Clamp(OverrideOr(CVarBoostMinCharge, Data->BoostMinCharge) + Personality.BoostPatience * Data->BoostChargeSpread, MinBoostStartCharge, 1.f);
 	return Params;
+}
+
+FAIDriverStyle ARaceAIController::GetStyle() const
+{
+	if (CVarStyles.GetValueOnAnyThread() == 0)
+	{
+		return FAIDriverStyle();
+	}
+	const auto TraitOr = [](const TAutoConsoleVariable<float>& Override, float Value)
+	{
+		return Override.GetValueOnAnyThread() >= 0.f ? Override.GetValueOnAnyThread() : Value;
+	};
+	FAIDriverStyle Style;
+	Style.Drifter = TraitOr(CVarStyleDrifter, CharacterStyle.Drifter);
+	Style.BoxHunter = TraitOr(CVarStyleBoxHunter, CharacterStyle.BoxHunter);
+	Style.Safe = TraitOr(CVarStyleSafe, CharacterStyle.Safe);
+	Style.Booster = TraitOr(CVarStyleBooster, CharacterStyle.Booster);
+	Style.Fighter = TraitOr(CVarStyleFighter, CharacterStyle.Fighter);
+	return Style.Scaled(TraitOr(CVarStyleStrength, GetDifficulty()->StyleStrength));
 }
 
 void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
