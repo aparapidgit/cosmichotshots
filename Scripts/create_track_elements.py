@@ -14,11 +14,15 @@ The pieces, on the layout of Track_Terrain:
   water         1560 to 1590 m, from wall to wall
   bridge        1920 to 2030 m: 12 m wide and no wall on either side (also the platform a car can fall off)
   open area     1100 to 1400 m: the road is 48 m wide
-  chasm         240 to 248 m: no road (a test fixture for the rule for a fall; the real jump over a
-                chasm, with a ramp, comes with the elements with height)
+  jump          a Turbo Hub at 90 m, a ramp 120 to 160 m (2.5 m up), a chasm 160 to 192 m
+  small chasm   a ramp 302 to 330 m (1 m up), a chasm 330 to 338 m, no Turbo Hub
+  tunnel        400 to 550 m, over the narrowing
+  concave road  610 to 700 m, the edges 1.5 m higher than the middle
+  wavy road     860 to 935 m
+  rise          938 to 1080 m, 10 m up; the open area lies on top; downhill 1420 to 1542 m
   open edge     1790 to 2130 m: no wall on the LEFT (the car can drive off the road; the rule for a
                 fall is step 2, until then the off-track rule puts the car back)
-  grass         650 to 900 m on the left, 8 m: one strip of slow ground, beside a road of normal width
+  grass         710 to 900 m on the left, 8 m: one strip of slow ground, beside a road of normal width
 
 Creates what is missing and never replaces what exists:
   /Game/Maps/Track_Elements             the map
@@ -69,7 +73,7 @@ SEGMENT_OVERLAP = 1.5
 HILLS = []                                       # flat: rises and jumps come with the later track elements
 # All on straights, on the road, and well clear of the narrow parts: a row is 14 m wide, and drivers lining
 # up for a box at the end of the 12 m bridge drove off its edge (3 to 4 falls a race).
-ITEM_BOX_SPOTS = [0.084, 0.15, 0.33, 0.53, 0.785, 0.885]
+ITEM_BOX_SPOTS = [0.10, 0.33, 0.53, 0.785, 0.885]
 ITEM_BOX_LATERAL_M = [-7.0, 0.0, 7.0]
 FOLDER = "Track_Elements"
 
@@ -79,7 +83,7 @@ FOLDER = "Track_Elements"
 # is about 7 times the width: the wall closes in at about 8 degrees (at 17 to 20 degrees a car on the strip
 # hit it hard at the strip's end).
 STRIPS = [
-    (650.0, 900.0, "L", 8.0, 56.0, "Grass"),
+    (710.0, 900.0, "L", 8.0, 56.0, "Grass"),
 ]
 # Road width: (from m, to m, half width m, taper m). Elsewhere the road is TRACK_WIDTH_M wide.
 WIDTHS = [
@@ -107,8 +111,46 @@ ROCK_HEIGHT_M = 7.0
 # Chasms, no road: (from m, to m, run-up m). A car that falls in is put back the run-up before the chasm.
 # Whole road pieces are left out (SAMPLE_STEP_M each); their neighbours reach 1 m into the hole.
 GAPS = [
-    (240.0, 248.0, 150.0),
+    (160.0, 192.0, 110.0),           # the jump: 32 m, with a ramp and a Turbo Hub before it
+    (330.0, 338.0, 110.0),           # a smaller chasm: 8 m, a ramp alone
 ]
+# Ramps: (from m, to m, height m). The road rises ever more steeply up to the ramp's end, which must be a
+# chasm's start; past the chasm the road is back at the height it had before the ramp.
+RAMPS = [
+    (120.0, 160.0, 2.5),
+    (302.0, 330.0, 1.0),
+]
+# Turbo Hubs (boost pads): (at m, sideways m).
+TURBO_HUBS = [
+    (90.0, 0.0),
+]
+# Rises: (from m, to m, metres up; negative = a downhill). The road stays at the new height after it.
+RISES = [
+    (938.0, 1080.0, 10.0),           # up through the corner to the open area
+    (1420.0, 1542.0, -10.0),         # and down again through the S-bend
+]
+# Wavy road: (from m, to m, amplitude m, wavelength m). Whole half waves, so it ends level.
+WAVES = [
+    (860.0, 935.0, 0.8, 30.0),
+]
+# Concave road, rounded like the inside of a pipe: (from m, to m, metres the edges are higher than the
+# middle, m over which it comes on and goes off). On a stretch with walls, no strips and no patches.
+CONCAVE = [
+    (610.0, 700.0, 1.5, 30.0),
+]
+CONCAVE_FACETS = 8
+# Tunnels: (from m, to m). The walls are raised and a roof lies on them.
+TUNNELS = [
+    (400.0, 550.0),
+]
+# Higher walls: (from m, to m, height m). Beside a jump: a car is up to 3.7 m above the road in the air
+# (measured, with the Turbo Hub) and flew over the 4 m wall when it was pushed sideways.
+HIGH_WALLS = [
+    (120.0, 270.0, 9.0),
+    (302.0, 370.0, 7.0),
+]
+TUNNEL_HEIGHT_M = 7.0
+ROOF_THICK_M = 0.5
 # The floor of a strip reaches this far (m) past its wall, so no gap shows where the wall is slanted.
 STRIP_FLOOR_EXTRA_M = 1.0
 # Wall pieces share their end points; a little extra length hides the hairline between two of them.
@@ -134,6 +176,55 @@ def apply_layout():
     track.FOLDER = FOLDER
     track.BUILD_WALLS = False
     track.BUILD_ROAD = False
+    track.HEIGHT_FN = height_at
+
+
+def _smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def height_at(s, length):
+    """Height of the centre line (m) at s metres along the lap: rises, waves and ramps."""
+    z = 0.0
+    for start, end, up in RISES:
+        z += up * _smooth((s - start) / (end - start))
+    for start, end, amplitude, wavelength in WAVES:
+        if start <= s <= end:
+            z += amplitude * math.sin(2.0 * math.pi * (s - start) / wavelength)
+    for start, end, height in RAMPS:
+        if start <= s <= end:
+            t = (s - start) / (end - start)
+            z += height * t * t
+        else:
+            # Over the chasm the line comes down to the landing's height (nothing is built there).
+            for gap_start, gap_end, _ in GAPS:
+                if abs(gap_start - end) < 1e-6 and gap_start < s < gap_end:
+                    z += height * (gap_end - s) / (gap_end - gap_start)
+    return z
+
+
+def _in_span(metres, start, end, length):
+    return (metres - start) % length <= (end - start) % length
+
+
+def concave_depth(metres, length):
+    """How much higher (m) the road's edges are than its middle at a place."""
+    for start, end, depth, blend in CONCAVE:
+        if _in_span(metres, start, end, length):
+            return depth * _smooth(min(metres - start, end - metres) / blend)
+    return 0.0
+
+
+def spawn_box_rot(sub, mesh, loc_m, rot, size_m, label, folder):
+    """As the generator's _spawn_box, with any rotation."""
+    actor = sub.spawn_actor_from_class(unreal.StaticMeshActor,
+                                       unreal.Vector(loc_m[0] * track.UU, loc_m[1] * track.UU, loc_m[2] * track.UU), rot)
+    actor.set_actor_scale3d(unreal.Vector(size_m[0] * track.UU / 100.0, size_m[1] * track.UU / 100.0, size_m[2] * track.UU / 100.0))
+    actor.set_actor_label(label)
+    actor.set_folder_path(folder)
+    actor.static_mesh_component.set_static_mesh(mesh)
+    return actor
 
 
 def add_lights():
@@ -284,8 +375,17 @@ def build_terrain(sub):
         a, b = pts[i], pts[(i + 1) % count]
         ra, rb = right_at(i), right_at(i + 1)
         seg_yaw = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
-        seg_len = math.hypot(b[0] - a[0], b[1] - a[1])
+        flat_len = math.hypot(b[0] - a[0], b[1] - a[1])
+        seg_len = math.hypot(flat_len, b[2] - a[2])
+        seg_pitch = math.degrees(math.atan2(b[2] - a[2], flat_len))
+        seg_mid_m = (i + 0.5) * step
         mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+        dip = concave_depth(seg_mid_m, length)
+        in_tunnel = any(_in_span(seg_mid_m, start, end, length) for start, end in TUNNELS)
+        wall_height = TUNNEL_HEIGHT_M if in_tunnel else track.WALL_HEIGHT_M
+        for start, end, height in HIGH_WALLS:
+            if _in_span(seg_mid_m, start, end, length):
+                wall_height = max(wall_height, height)
         rm = (-math.sin(math.radians(seg_yaw)), math.cos(math.radians(seg_yaw)))
         lift = 0.003 * (i % 2)  # tiny offset against z-fighting, as the road has
         ha, hb = half_at(i), half_at(i + 1)
@@ -293,10 +393,28 @@ def build_terrain(sub):
 
         # The road, as wide as the wider end of this piece. A chasm has none.
         in_gap = actor.is_gap_at_spline_distance(spline_at(i) + spline_length / count * 0.5)
-        if not in_gap:
+        if not in_gap and dip > 0.0:
+            # Concave: facets across the road, each rolled to follow the round cross-section.
+            forward = unreal.Vector(math.cos(math.radians(seg_yaw)), math.sin(math.radians(seg_yaw)), 0.0)
+            for k in range(CONCAVE_FACETS):
+                l0 = -half + 2.0 * half * k / CONCAVE_FACETS
+                l1 = -half + 2.0 * half * (k + 1) / CONCAVE_FACETS
+                z0, z1 = dip * (l0 / half) ** 2, dip * (l1 / half) ** 2
+                across = unreal.Vector(rm[0] * (l1 - l0), rm[1] * (l1 - l0), z1 - z0)
+                rot = unreal.MathLibrary.make_rot_from_xy(forward, across)
+                lc, zc = (l0 + l1) * 0.5, (z0 + z1) * 0.5
+                spawn_box_rot(sub, mesh, (mid[0] + rm[0] * lc, mid[1] + rm[1] * lc, mid[2] + zc - track.ROAD_THICK_M * 0.5 + lift),
+                              rot, (seg_len * SEGMENT_OVERLAP, math.hypot(l1 - l0, z1 - z0) * 1.02, track.ROAD_THICK_M),
+                              "Road_%03d_%d" % (i, k), FOLDER + "/Road")
+        elif not in_gap:
             track._spawn_box(sub, mesh, (mid[0], mid[1], mid[2] - track.ROAD_THICK_M * 0.5 + lift),
-                             seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, 2.0 * half, track.ROAD_THICK_M),
+                             seg_yaw, seg_pitch, (seg_len * SEGMENT_OVERLAP, 2.0 * half, track.ROAD_THICK_M),
                              "Road_%03d" % i, FOLDER + "/Road")
+        # A roof of slats with a gap after each: a closed roof left the tunnel pitch black (no lights in it).
+        if in_tunnel and i % 2 == 0:
+            track._spawn_box(sub, mesh, (mid[0], mid[1], mid[2] + TUNNEL_HEIGHT_M - track.ROAD_THICK_M * 0.5 + ROOF_THICK_M * 0.5),
+                             seg_yaw, seg_pitch, (seg_len, 2.0 * (half + track.WALL_THICK_M), ROOF_THICK_M),
+                             "Roof_%03d" % i, FOLDER + "/Tunnel")
 
         # Slow ground on the road: a thin coloured sheet on top of the road piece.
         for index, (start_m, end_m, from_m, to_m, surface_name) in enumerate(PATCHES):
@@ -304,7 +422,7 @@ def build_terrain(sub):
                 continue
             side = (from_m + to_m) * 0.5
             sheet = track._spawn_box(sub, mesh, (mid[0] + rm[0] * side, mid[1] + rm[1] * side, mid[2] + PATCH_THICK_M * 0.5),
-                                     seg_yaw, 0.0, (seg_len, abs(to_m - from_m), PATCH_THICK_M),
+                                     seg_yaw, seg_pitch, (seg_len, abs(to_m - from_m), PATCH_THICK_M),
                                      "Patch%d_%03d" % (index, i), FOLDER + "/Terrain")
             if materials.get(surface_name) is not None:
                 sheet.static_mesh_component.set_material(0, materials[surface_name])
@@ -317,14 +435,14 @@ def build_terrain(sub):
             pb = (b[0] + rb[0] * sign * (hb + wb), b[1] + rb[1] * sign * (hb + wb))
             wall_yaw = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
             out = (-math.sin(wall_yaw) * sign, math.cos(wall_yaw) * sign)
-            wall_len = math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * WALL_OVERLAP
+            wall_len = math.hypot(math.hypot(pb[0] - pa[0], pb[1] - pa[1]), b[2] - a[2]) * WALL_OVERLAP
             centre = ((pa[0] + pb[0]) * 0.5 + out[0] * track.WALL_THICK_M * 0.5,
                       (pa[1] + pb[1]) * 0.5 + out[1] * track.WALL_THICK_M * 0.5,
-                      mid[2] + track.WALL_HEIGHT_M * 0.5 - track.ROAD_THICK_M * 0.5)
+                      mid[2] + dip + wall_height * 0.5 - track.ROAD_THICK_M * 0.5)
             # An open edge has no wall: the car can drive off the road there.
             if not actor.is_edge_open_at_spline_distance(spline_at(i), right_side):
-                track._spawn_box(sub, mesh, centre, math.degrees(wall_yaw), 0.0,
-                                 (wall_len, track.WALL_THICK_M, track.WALL_HEIGHT_M),
+                track._spawn_box(sub, mesh, centre, math.degrees(wall_yaw), seg_pitch,
+                                 (wall_len, track.WALL_THICK_M, wall_height + 2.0 * dip),
                                  "Wall%s_%03d" % (name, i), FOLDER + "/Walls")
 
             # Floor of the slow ground, flush with the road.
@@ -336,7 +454,7 @@ def build_terrain(sub):
             floor = track._spawn_box(sub, mesh,
                                      (mid[0] + rm[0] * sign * offset, mid[1] + rm[1] * sign * offset,
                                       mid[2] - track.ROAD_THICK_M * 0.5 + lift),
-                                     seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, floor_width, track.ROAD_THICK_M),
+                                     seg_yaw, seg_pitch, (seg_len * SEGMENT_OVERLAP, floor_width, track.ROAD_THICK_M),
                                      "Ground%s_%03d" % (name, i), FOLDER + "/Terrain")
             material = surface_material_at((i + 0.5) * step, name, length, materials)
             if material is not None:
@@ -347,6 +465,16 @@ def build_terrain(sub):
         a, ra = pts[i], right_at(i)
         track._spawn_box(sub, cylinder, (a[0] + ra[0] * side_m, a[1] + ra[1] * side_m, a[2] + ROCK_HEIGHT_M * 0.5),
                          0.0, 0.0, (2.0 * radius_m, 2.0 * radius_m, ROCK_HEIGHT_M), "Rock_%d" % index, FOLDER + "/Obstacles")
+    hub = unreal.EditorAssetLibrary.load_asset("/Game/Data/Zones/DA_Zone_TurboHub")
+    for index, (at_m, side_m) in enumerate(TURBO_HUBS):
+        pos, yaw = track.sample_at(pts, length, at_m)
+        right = (-math.sin(math.radians(yaw)), math.cos(math.radians(yaw)))
+        zone = sub.spawn_actor_from_class(unreal.TrackZone,
+                                          unreal.Vector((pos[0] + right[0] * side_m) * track.UU, (pos[1] + right[1] * side_m) * track.UU, pos[2] * track.UU),
+                                          unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw))
+        zone.set_actor_label("Zone_TurboHub_%d" % index)
+        zone.set_folder_path(FOLDER + "/Zones")
+        zone.set_editor_property("definition", hub)
     unreal.log_warning("road, slow ground and walls built: %d strips, %d widths, %d open edges" % (len(STRIPS), len(WIDTHS), len(OPEN_EDGES)))
 
 

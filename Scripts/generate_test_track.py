@@ -86,6 +86,9 @@ PATH = None
 BUILD_WALLS = True
 # False = no road pieces either: a track whose road changes its width builds its own (create_track_elements.py).
 BUILD_ROAD = True
+# None, or a function (metres along the lap, lap length) -> height in metres added to the centre line
+# (create_track_elements.py: rises, waves and ramps).
+HEIGHT_FN = None
 PATH_DENSE_STEP_M = 0.5
 PATH_CLOSE_TOLERANCE_M = 0.5
 
@@ -165,6 +168,8 @@ def build_centerline():
             s0 = frac * length
             if s0 <= s <= s0 + hl:
                 z += hh * 0.5 * (1.0 - math.cos(2.0 * math.pi * (s - s0) / hl))
+        if HEIGHT_FN is not None:
+            z += HEIGHT_FN(s, length)
         p[2] = z
     return [tuple(p) for p in pts], length
 

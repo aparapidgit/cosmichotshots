@@ -31,6 +31,7 @@ namespace CosmicHotshots::VehicleCVars
 	extern TAutoConsoleVariable<float> AutopilotBoostAt;
 	extern TAutoConsoleVariable<int32> AutopilotOffOpenEdge;
 	extern TAutoConsoleVariable<float> AutopilotMaxKmh;
+	extern TAutoConsoleVariable<float> AutopilotMaxKmhFrom;
 	extern TAutoConsoleVariable<float> AutopilotBoostFor;
 
 	/** Start boost overrides (window in s, kick in cm/s). Negative = use the asset. */

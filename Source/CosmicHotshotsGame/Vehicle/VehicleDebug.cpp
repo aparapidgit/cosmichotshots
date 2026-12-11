@@ -218,6 +218,10 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Test.AutopilotMaxKmh"), 0.f,
 		TEXT("Test helper: the scripted autopilot drives no faster than this (km/h). 0 = no limit."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> AutopilotMaxKmhFrom(
+		TEXT("ch.Test.AutopilotMaxKmhFrom"), 0.f,
+		TEXT("Test helper: ch.Test.AutopilotMaxKmh holds only from this distance along the lap (cm) on. 0 = everywhere."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> AutopilotBoostAt(
 		TEXT("ch.Test.AutopilotBoostAt"), 0.f,
 		TEXT("Test helper: the scripted autopilot holds the boost button from this simulation time (s) for ch.Test.AutopilotBoostFor seconds. 0 = off."), ECVF_Cheat);

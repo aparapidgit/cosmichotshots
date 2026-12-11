@@ -1285,7 +1285,9 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 				}
 			}
 			StepInput = bAutopilot
-				? GetAutopilotInput(*Body, AutopilotLateral, 1.f, DeltaTime, CosmicHotshots::VehicleCVars::AutopilotMaxKmh.GetValueOnAnyThread() * KmhToCmPerSecond)
+				? GetAutopilotInput(*Body, AutopilotLateral, 1.f, DeltaTime,
+					AutopilotDistance >= CosmicHotshots::VehicleCVars::AutopilotMaxKmhFrom.GetValueOnAnyThread()
+						? CosmicHotshots::VehicleCVars::AutopilotMaxKmh.GetValueOnAnyThread() * KmhToCmPerSecond : 0.f)
 				: GetScriptedTestInput(ScriptedMode, ElapsedSimTime);
 			const float BoostAt = CosmicHotshots::VehicleCVars::AutopilotBoostAt.GetValueOnAnyThread();
 			if (bAutopilot && BoostAt > 0.f && ElapsedSimTime >= BoostAt
