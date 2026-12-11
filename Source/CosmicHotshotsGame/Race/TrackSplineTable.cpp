@@ -152,12 +152,25 @@ bool FTrackSplineTable::IsEdgeOpen(float Distance, bool bRightSide) const
 
 const FTrackSurfaceParams* FTrackSplineTable::GetSurfaceAt(float Distance, float LateralOffset) const
 {
-	if (!HasStrips() || !IsValid())
+	if (!HasSlowGround() || !IsValid())
 	{
 		return nullptr;
 	}
 	const float RoadHalfWidth = GetHalfWidthAt(Distance);
 	if (FMath::Abs(LateralOffset) <= RoadHalfWidth)
+	{
+		// On the road: a patch of slow ground, or the road itself.
+		for (const FTrackPatch& Patch : Patches)
+		{
+			if (LateralOffset >= Patch.LateralMin && LateralOffset <= Patch.LateralMax
+				&& WrapDistance(Distance - Patch.Start) <= WrapDistance(Patch.End - Patch.Start))
+			{
+				return &Patch.Surface;
+			}
+		}
+		return nullptr;
+	}
+	if (!HasStrips())
 	{
 		return nullptr;
 	}

@@ -69,6 +69,13 @@ void UVehicleSurfaceLookComponent::BeginPlay()
 				Surfaces.Add(Span.Surface->GetFName(), Span.Surface);
 			}
 		}
+		for (const FTrackSurfacePatch& Patch : Track->GetPatches())
+		{
+			if (Patch.Surface)
+			{
+				Surfaces.Add(Patch.Surface->GetFName(), Patch.Surface);
+			}
+		}
 	}
 	SetComponentTickEnabled(Surfaces.Num() > 0);
 }

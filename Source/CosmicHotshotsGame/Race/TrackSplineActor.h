@@ -79,6 +79,46 @@ struct FTrackGapSpan
 	float RunUpDistance = 15000.f;
 };
 
+/** A patch of slow ground ON the road: a puddle to go around, or a crossing from edge to edge. */
+USTRUCT(BlueprintType)
+struct FTrackSurfacePatch
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patch")
+	float StartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patch")
+	float EndDistance = 0.f;
+
+	/** Sideways from the track line (cm, right = positive): the patch lies from LateralFrom to LateralTo. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patch")
+	float LateralFrom = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patch")
+	float LateralTo = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patch")
+	TObjectPtr<UTrackSurfaceDefinition> Surface;
+};
+
+/** Something solid standing on the road (a huge rock). The builder script puts a body with collision there. */
+USTRUCT(BlueprintType)
+struct FTrackObstacleSpot
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Obstacle")
+	float Distance = 0.f;
+
+	/** Sideways from the track line (cm, right = positive). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Obstacle")
+	float Lateral = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Obstacle", meta = (ClampMin = "0.0"))
+	float Radius = 500.f;
+};
+
 USTRUCT(BlueprintType)
 struct FTrackStripSpan
 {
@@ -127,6 +167,7 @@ public:
 	USplineComponent* GetSpline() const { return Spline; }
 
 	const TArray<FTrackStripSpan>& GetStrips() const { return Strips; }
+	const TArray<FTrackSurfacePatch>& GetPatches() const { return Patches; }
 
 	/** Half of the road's width (cm) at a distance along the spline. The track builder script asks this. */
 	UFUNCTION(BlueprintCallable, Category = "Track")
@@ -166,6 +207,14 @@ protected:
 	/** Stretches where an edge has no wall. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
 	TArray<FTrackOpenEdgeSpan> OpenEdges;
+
+	/** Slow ground on the road itself: puddles and crossings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackSurfacePatch> Patches;
+
+	/** Solid things standing on the road. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackObstacleSpot> Obstacles;
 
 	/** Chasms: stretches with no road. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")

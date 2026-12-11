@@ -7,8 +7,12 @@ for the checkpoints, grid, item boxes and race line; this script builds the road
 along the lap), the slow ground and the walls, from what the race line actor reports, so what is
 seen is what the race reads. The other tracks are not touched.
 
-Step 1 (road width and kind of edge along the track), on the layout of Track_Terrain:
-  bridge        390 to 560 m: the road is 12 m wide instead of 24 m, walls on both sides
+The pieces, on the layout of Track_Terrain:
+  narrowing     390 to 560 m: the road is 12 m wide instead of 24 m, walls on both sides
+  puddles       water over the right half at 700 to 760 m, mud on the left at 820 to 850 m
+  rock          1180 m, 8 m left of the middle of the open area, 10 m across
+  water         1560 to 1590 m, from wall to wall
+  bridge        1920 to 2030 m: 12 m wide and no wall on either side (also the platform a car can fall off)
   open area     1100 to 1400 m: the road is 48 m wide
   chasm         240 to 248 m: no road (a test fixture for the rule for a fall; the real jump over a
                 chasm, with a ramp, comes with the elements with height)
@@ -63,7 +67,9 @@ TRACK_WIDTH_M = 24.0
 SAMPLE_STEP_M = 4.0
 SEGMENT_OVERLAP = 1.5
 HILLS = []                                       # flat: rises and jumps come with the later track elements
-ITEM_BOX_SPOTS = [0.084, 0.15, 0.33, 0.53, 0.80, 0.87]   # all on straights, on the road
+# All on straights, on the road, and well clear of the narrow parts: a row is 14 m wide, and drivers lining
+# up for a box at the end of the 12 m bridge drove off its edge (3 to 4 falls a race).
+ITEM_BOX_SPOTS = [0.084, 0.15, 0.33, 0.53, 0.785, 0.885]
 ITEM_BOX_LATERAL_M = [-7.0, 0.0, 7.0]
 FOLDER = "Track_Elements"
 
@@ -77,13 +83,27 @@ STRIPS = [
 ]
 # Road width: (from m, to m, half width m, taper m). Elsewhere the road is TRACK_WIDTH_M wide.
 WIDTHS = [
-    (390.0, 560.0, 6.0, 40.0),       # bridge: half as wide
+    (390.0, 560.0, 6.0, 40.0),       # narrowing between walls: half as wide
     (1100.0, 1400.0, 24.0, 80.0),    # open area: twice as wide
+    (1920.0, 2030.0, 6.0, 40.0),     # bridge without walls: half as wide
 ]
 # Open edges, no wall: (from m, to m, side).
 OPEN_EDGES = [
-    (1790.0, 2130.0, "L"),
+    (1790.0, 2130.0, "L"),           # cliff on the left
+    (1900.0, 2050.0, "R"),           # and on the right at the bridge: a platform a car can fall off
 ]
+# Slow ground ON the road: (from m, to m, from m sideways, to m sideways, surface); right = positive.
+PATCHES = [
+    (700.0, 760.0, 0.0, 12.0, "Water"),      # a puddle over the right half: around it on the left, or through
+    (820.0, 850.0, -12.0, -2.0, "Mud"),      # a mud patch on the left
+    (1560.0, 1590.0, -12.0, 12.0, "Water"),  # a water crossing from wall to wall
+]
+# Solid things on the road: (at m, sideways m, radius m).
+OBSTACLES = [
+    (1180.0, -8.0, 5.0),             # a huge rock at a third of the open area's width
+]
+PATCH_THICK_M = 0.04
+ROCK_HEIGHT_M = 7.0
 # Chasms, no road: (from m, to m, run-up m). A car that falls in is put back the run-up before the chasm.
 # Whole road pieces are left out (SAMPLE_STEP_M each); their neighbours reach 1 m into the hole.
 GAPS = [
@@ -189,6 +209,26 @@ def set_strips(actor, spline, point_count, lap_length_m):
         gaps.append(span)
     actor.set_editor_property("gaps", gaps)
 
+    patches = []
+    for start_m, end_m, from_m, to_m, surface_name in PATCHES:
+        span = unreal.TrackSurfacePatch()
+        span.set_editor_property("start_distance", spline_distance(start_m))
+        span.set_editor_property("end_distance", spline_distance(end_m))
+        span.set_editor_property("lateral_from", from_m * track.UU)
+        span.set_editor_property("lateral_to", to_m * track.UU)
+        span.set_editor_property("surface", unreal.EditorAssetLibrary.load_asset("%s/DA_Surface_%s" % (SURFACE_DIR, surface_name)))
+        patches.append(span)
+    actor.set_editor_property("patches", patches)
+
+    obstacles = []
+    for at_m, side_m, radius_m in OBSTACLES:
+        spot = unreal.TrackObstacleSpot()
+        spot.set_editor_property("distance", spline_distance(at_m))
+        spot.set_editor_property("lateral", side_m * track.UU)
+        spot.set_editor_property("radius", radius_m * track.UU)
+        obstacles.append(spot)
+    actor.set_editor_property("obstacles", obstacles)
+
 
 def surface_material_at(metres, side, lap_length_m, materials):
     """Material of the strip that covers a spot (the widest one there, as the race picks it)."""
@@ -218,7 +258,7 @@ def build_terrain(sub):
 
     mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube.Cube")
     materials = {}
-    for _, _, _, _, _, surface_name in STRIPS:
+    for surface_name in [strip[5] for strip in STRIPS] + [patch[4] for patch in PATCHES]:
         materials[surface_name] = unreal.EditorAssetLibrary.load_asset("%s/MI_Surface_%s" % (SURFACE_MATERIAL_DIR, surface_name))
 
     spline_length = spline.get_spline_length()
@@ -258,6 +298,17 @@ def build_terrain(sub):
                              seg_yaw, 0.0, (seg_len * SEGMENT_OVERLAP, 2.0 * half, track.ROAD_THICK_M),
                              "Road_%03d" % i, FOLDER + "/Road")
 
+        # Slow ground on the road: a thin coloured sheet on top of the road piece.
+        for index, (start_m, end_m, from_m, to_m, surface_name) in enumerate(PATCHES):
+            if ((i + 0.5) * step - start_m) % length > (end_m - start_m) % length:
+                continue
+            side = (from_m + to_m) * 0.5
+            sheet = track._spawn_box(sub, mesh, (mid[0] + rm[0] * side, mid[1] + rm[1] * side, mid[2] + PATCH_THICK_M * 0.5),
+                                     seg_yaw, 0.0, (seg_len, abs(to_m - from_m), PATCH_THICK_M),
+                                     "Patch%d_%03d" % (index, i), FOLDER + "/Terrain")
+            if materials.get(surface_name) is not None:
+                sheet.static_mesh_component.set_material(0, materials[surface_name])
+
         for sign, name, right_side in ((1.0, "R", True), (-1.0, "L", False)):
             wa, wb = width_at(i, right_side), width_at(i + 1, right_side)
 
@@ -290,6 +341,12 @@ def build_terrain(sub):
             material = surface_material_at((i + 0.5) * step, name, length, materials)
             if material is not None:
                 floor.static_mesh_component.set_material(0, material)
+    cylinder = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
+    for index, (at_m, side_m, radius_m) in enumerate(OBSTACLES):
+        i = int((at_m % length) / step) % count
+        a, ra = pts[i], right_at(i)
+        track._spawn_box(sub, cylinder, (a[0] + ra[0] * side_m, a[1] + ra[1] * side_m, a[2] + ROCK_HEIGHT_M * 0.5),
+                         0.0, 0.0, (2.0 * radius_m, 2.0 * radius_m, ROCK_HEIGHT_M), "Rock_%d" % index, FOLDER + "/Obstacles")
     unreal.log_warning("road, slow ground and walls built: %d strips, %d widths, %d open edges" % (len(STRIPS), len(WIDTHS), len(OPEN_EDGES)))
 
 

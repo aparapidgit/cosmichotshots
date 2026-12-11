@@ -72,6 +72,41 @@ TSharedPtr<const FTrackSplineTable> ATrackSplineActor::GetTable()
 		NewTable->SetRoadShape(MoveTemp(HalfWidths), MoveTemp(Open[0]), MoveTemp(Open[1]));
 	}
 
+	// Slow ground on the road and solid things on it, in the table's own distances.
+	if (Length > 0.f && (Patches.Num() > 0 || Obstacles.Num() > 0))
+	{
+		const float ToTable = NewTable->GetLapLength() / Length;
+		TArray<FTrackPatch> TablePatches;
+		for (const FTrackSurfacePatch& Span : Patches)
+		{
+			if (!Span.Surface)
+			{
+				continue;
+			}
+			FTrackPatch& Patch = TablePatches.AddDefaulted_GetRef();
+			Patch.Start = Span.StartDistance * ToTable;
+			Patch.End = Span.EndDistance * ToTable;
+			Patch.LateralMin = FMath::Min(Span.LateralFrom, Span.LateralTo);
+			Patch.LateralMax = FMath::Max(Span.LateralFrom, Span.LateralTo);
+			Patch.Surface.Name = Span.Surface->GetFName();
+			Patch.Surface.MaxSpeedMultiplier = Span.Surface->MaxSpeedMultiplier;
+			Patch.Surface.AccelerationMultiplier = Span.Surface->AccelerationMultiplier;
+			Patch.Surface.SinkDepth = Span.Surface->SinkDepth;
+			Patch.Surface.BoostCancelShare = Span.Surface->BoostCancelShare;
+		}
+		NewTable->SetPatches(MoveTemp(TablePatches));
+
+		TArray<FTrackObstacle> TableObstacles;
+		for (const FTrackObstacleSpot& Spot : Obstacles)
+		{
+			FTrackObstacle& Obstacle = TableObstacles.AddDefaulted_GetRef();
+			Obstacle.Distance = Spot.Distance * ToTable;
+			Obstacle.Lateral = Spot.Lateral;
+			Obstacle.Radius = Spot.Radius;
+		}
+		NewTable->SetObstacles(MoveTemp(TableObstacles));
+	}
+
 	// Chasms, in the table's own distances.
 	if (Gaps.Num() > 0 && Length > 0.f)
 	{

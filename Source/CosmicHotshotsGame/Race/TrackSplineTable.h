@@ -54,6 +54,26 @@ struct FTrackGap
 	float RunUp = 0.f;
 };
 
+/** A patch of slow ground ON the road (a puddle, a water crossing): a stretch along the track, between two offsets. */
+struct FTrackPatch
+{
+	/** Along the track line (cm). End before Start = across the start line. */
+	float Start = 0.f;
+	float End = 0.f;
+	/** Sideways from the track line (cm, right = positive): from Min to Max. */
+	float LateralMin = 0.f;
+	float LateralMax = 0.f;
+	FTrackSurfaceParams Surface;
+};
+
+/** Something solid standing on the road (a huge rock): a round spot the cars drive around. */
+struct FTrackObstacle
+{
+	float Distance = 0.f;
+	float Lateral = 0.f;
+	float Radius = 0.f;
+};
+
 /** Track line point at a distance. */
 struct FTrackFrame
 {
@@ -134,6 +154,15 @@ public:
 
 	bool HasStrips() const { return Surfaces.Num() > 0; }
 
+	/** Slow ground on the road itself. */
+	void SetPatches(TArray<FTrackPatch> InPatches) { Patches = MoveTemp(InPatches); }
+	/** True when the track has slow ground anywhere, beside the road or on it. */
+	bool HasSlowGround() const { return HasStrips() || Patches.Num() > 0; }
+
+	/** Solid things standing on the road. */
+	void SetObstacles(TArray<FTrackObstacle> InObstacles) { Obstacles = MoveTemp(InObstacles); }
+	const TArray<FTrackObstacle>& GetObstacles() const { return Obstacles; }
+
 	/** Width of the strip (cm) at a distance, on the right (true) or the left of the driving direction. */
 	float GetStripWidth(float Distance, bool bRightSide) const;
 
@@ -179,4 +208,6 @@ private:
 	/** [0] = left, [1] = right. Empty, or per point whether the edge is open. */
 	TArray<bool> OpenEdges[2];
 	TArray<FTrackGap> Gaps;
+	TArray<FTrackPatch> Patches;
+	TArray<FTrackObstacle> Obstacles;
 };

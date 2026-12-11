@@ -714,7 +714,7 @@ void UHoverMovementComponent::StepSurface(const FRaceStepView& Race, float Delta
 	using namespace CosmicHotshots;
 
 	// A track without slow ground: nothing to do, and nothing changes for the car.
-	if (!RecoveryTrack.IsValid() || !RecoveryTrack->HasStrips())
+	if (!RecoveryTrack.IsValid() || !RecoveryTrack->HasSlowGround())
 	{
 		return;
 	}

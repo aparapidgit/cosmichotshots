@@ -72,6 +72,10 @@ namespace
 		TEXT("ch.AI.RamChase"), 1,
 		TEXT("0 = a computer driver whose ram ability runs (Rokka) does not go for a rival, it drives its race (for comparing)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarObstacleAwareness(
+		TEXT("ch.AI.ObstacleAwareness"), 1,
+		TEXT("0 = computer drivers do not see the solid things standing on the road (a huge rock), for comparing."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarTrapAwareness(
 		TEXT("ch.AI.TrapAwareness"), 1,
 		TEXT("0 = computer drivers do not see mines and Wallmesh walls on the track (for comparing). Drivers that do not know zones (ch.AI.ZoneAwareness 0) do not see them either."), ECVF_Cheat);
@@ -580,6 +584,19 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
 {
 	GateSpots.Reset();
+	// Solid things on the road (a huge rock): round spots to drive around, as a mine is, with the car's whole body.
+	if (CVarObstacleAwareness.GetValueOnAnyThread() != 0)
+	{
+		for (const FTrackObstacle& Obstacle : Track->GetObstacles())
+		{
+			FRaceAIZoneSpot& Spot = ZoneSpots.AddDefaulted_GetRef();
+			Spot.TrackDistance = Obstacle.Distance;
+			Spot.LateralOffset = Obstacle.Lateral;
+			Spot.HalfLength = Obstacle.Radius;
+			Spot.HalfWidth = Obstacle.Radius;
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+		}
+	}
 	const UItemSystemComponent* Items = ItemSystem.Get();
 	if (!Items || CVarTrapAwareness.GetValueOnAnyThread() == 0)
 	{
