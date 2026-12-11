@@ -111,6 +111,7 @@ private:
 	/** The style this driver has while ch.AI.RandomStyles is on (another character's, by the race's seed). */
 	FAIDriverStyle ShuffledStyle;
 	FString ShuffledStyleName;
+	bool bShortcutLogged = false;
 	mutable bool bStyleLogged = false;
 
 	TSharedPtr<const FTrackSplineTable> Track;

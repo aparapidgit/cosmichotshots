@@ -168,7 +168,9 @@ bool UFreyaSurgeAbility::StepActive(const FAbilityContext& Context, float DeltaT
 	const UFreyaSurgeDefinition* Def = GetDefinitionAs<UFreyaSurgeDefinition>();
 	Age += DeltaTime;
 	const FRaceStepRacer& Self = Context.Self();
-	const float MaxLateral = Context.Track->GetHalfWidthAt(Self.TrackDistance);
+	// The clones stay between the walls; slow ground beside the road is theirs too (a rival there can be rammed).
+	const float MaxLeft = Context.Track->GetEdgeHalfWidth(Self.TrackDistance, -1.f);
+	const float MaxRight = Context.Track->GetEdgeHalfWidth(Self.TrackDistance, 1.f);
 	bool bAnyLeft = false;
 
 	for (int32 Index = 0; Index < Clones.Num(); ++Index)
@@ -191,7 +193,7 @@ bool UFreyaSurgeAbility::StepActive(const FAbilityContext& Context, float DeltaT
 			// Riding with her, in its place.
 			const FVector2D Offset = GetFormationOffset(Index);
 			Clone.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance + Offset.X);
-			Clone.Lateral = FMath::Clamp(Self.LateralOffset + Offset.Y, -MaxLateral, MaxLateral);
+			Clone.Lateral = FMath::Clamp(Self.LateralOffset + Offset.Y, -MaxLeft, MaxRight);
 			if (Age < Def->FormTime)
 			{
 				continue;
@@ -226,7 +228,7 @@ bool UFreyaSurgeAbility::StepActive(const FAbilityContext& Context, float DeltaT
 		if (Distance > Def->HitRadius + Step)
 		{
 			Clone.TrackDistance = Context.Track->WrapDistance(Clone.TrackDistance + Along / Distance * Step);
-			Clone.Lateral = FMath::Clamp(Clone.Lateral + Side / Distance * Step, -MaxLateral, MaxLateral);
+			Clone.Lateral = FMath::Clamp(Clone.Lateral + Side / Distance * Step, -MaxLeft, MaxRight);
 			continue;
 		}
 
@@ -566,7 +568,7 @@ void UGlickMagnetAbility::Activate(const FAbilityContext& Context)
 			// A car ahead of him is thrown to the side, never forward: to its own side of him, or the
 			// other way when the wall is near there.
 			float Side = Other.LateralOffset >= Context.Self().LateralOffset ? 1.f : -1.f;
-			if (Context.Track->GetHalfWidthAt(Other.TrackDistance) - Other.LateralOffset * Side < Def->SideMinRoom)
+			if (Context.Track->GetEdgeHalfWidth(Other.TrackDistance, Side) - Other.LateralOffset * Side < Def->SideMinRoom)
 			{
 				Side = -Side;
 			}

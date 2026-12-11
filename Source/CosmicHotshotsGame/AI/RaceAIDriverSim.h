@@ -63,6 +63,15 @@ struct FRaceAIDriverParams
 	float OpenEdgeInsetLeft = 0.f;
 	float OpenEdgeInsetRight = 0.f;
 	/**
+	 * A short cut over slow ground beside the road, on the inside of the bend the driver is in: its side
+	 * (-1 left, +1 right, 0 = none here) and how far past the road's edge the driver may put its line (cm).
+	 * The driver takes it only with ShortcutMinCharge in the meter and boosts all the way over the slow
+	 * ground (a boost takes the slowing away); out of boost it comes back to the road.
+	 */
+	float ShortcutSide = 0.f;
+	float ShortcutDepth = 0.f;
+	float ShortcutMinCharge = 1.f;
+	/**
 	 * Steering: the car's full-lock turn rate (radians per second) before its steering-by-speed curve, and
 	 * that curve sampled evenly over speed / top speed = 0 .. SteeringSampleRange (empty = no curve).
 	 */
@@ -345,6 +354,8 @@ enum class ERaceAIBoostReason : uint8
 	Defend,
 	/** Through a zone that slows a car without boost (dust vortex). */
 	Zone,
+	/** Over the slow ground of a short cut. */
+	Shortcut,
 	Count
 };
 
@@ -397,6 +408,8 @@ struct FRaceAIDriverState
 	bool bAvoidingZone = false;
 	bool bSeekingZone = false;
 	bool bBoostingThroughZone = false;
+	/** The driver is taking a short cut over slow ground (its line is past the road's edge). */
+	bool bShortcut = false;
 	/** Overtaking: the side the driver committed to (+1 right, -1 left, 0 none) and how long (s) the commitment still holds without a car to pass. */
 	float PassSide = 0.f;
 	float PassHoldRemaining = 0.f;

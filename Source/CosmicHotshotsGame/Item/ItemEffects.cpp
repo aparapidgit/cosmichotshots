@@ -123,7 +123,7 @@ int32 ULaserPulseItemEffect::FindTarget(const FItemUseContext& Context, bool bSt
 		for (float Along = BeamWallSampleStep; Along <= Def->Range; Along += BeamWallSampleStep)
 		{
 			const FTrackProjection Spot = Context.Track->Project(Origin + Forward * Along);
-			if (FMath::Abs(Spot.LateralOffset) > Context.Track->GetHalfWidthAt(Spot.Distance))
+			if (FMath::Abs(Spot.LateralOffset) > Context.Track->GetEdgeHalfWidth(Spot.Distance, Spot.LateralOffset))
 			{
 				Reach = Along;
 				break;
@@ -190,8 +190,8 @@ void UMineItemEffect::Use(const FItemUseContext& Context) const
 	Mine.Item = Def;
 	Mine.OwnerRacerId = Context.RacerId;
 	Mine.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance - Def->DropBehind);
-	// On the track, even when the car itself is against a wall.
-	const float MaxLateral = FMath::Max(Context.Track->GetHalfWidthAt(Mine.TrackDistance) - Def->TriggerRadius, 0.f);
+	// On the track, even when the car itself is against a wall (on the slow ground beside the road when the car is there).
+	const float MaxLateral = FMath::Max(Context.Track->GetEdgeHalfWidth(Mine.TrackDistance, Self.LateralOffset) - Def->TriggerRadius, 0.f);
 	Mine.Lateral = FMath::Clamp(Self.LateralOffset, -MaxLateral, MaxLateral);
 	Mine.TriggerRadius = Def->TriggerRadius;
 	Mine.Hit = Def->Hit;
@@ -235,7 +235,11 @@ void UWallmeshItemEffect::Use(const FItemUseContext& Context) const
 	Wall.Item = Def;
 	Wall.OwnerRacerId = Context.RacerId;
 	Wall.TrackDistance = Context.Track->WrapDistance(Context.Self().TrackDistance - Def->DropBehind);
-	Wall.TrackHalfWidth = Context.Track->GetHalfWidthAt(Wall.TrackDistance);
+	// From wall to wall, the slow ground beside the road included (a car there must not get around it).
+	const float WallLeft = Context.Track->GetEdgeHalfWidth(Wall.TrackDistance, -1.f);
+	const float WallRight = Context.Track->GetEdgeHalfWidth(Wall.TrackDistance, 1.f);
+	Wall.TrackHalfWidth = (WallLeft + WallRight) * 0.5f;
+	Wall.LateralCentre = (WallRight - WallLeft) * 0.5f;
 	Wall.CarHalfWidth = Def->CarHalfWidth;
 	Wall.Hit = Def->Hit;
 
@@ -312,7 +316,7 @@ void UBuzznukaItemEffect::Use(const FItemUseContext& Context) const
 	Shot.OwnerRacerId = Context.RacerId;
 	Shot.TargetRacerId = Target;
 	Shot.TrackDistance = Context.Track->WrapDistance(Self.TrackDistance + Def->LaunchAhead);
-	const float LaunchHalfWidth = Context.Track->GetHalfWidthAt(Shot.TrackDistance);
+	const float LaunchHalfWidth = Context.Track->GetEdgeHalfWidth(Shot.TrackDistance, Self.LateralOffset);
 	Shot.Lateral = FMath::Clamp(Self.LateralOffset, -LaunchHalfWidth, LaunchHalfWidth);
 	Shot.Speed = Def->Speed;
 	Shot.SteerSpeed = Def->SteerSpeed;

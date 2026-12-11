@@ -52,7 +52,7 @@ bool FTrackObject::FitsThroughHole(float BodyLateral, double Time, float BodyHal
 {
 	for (const FWallHole& Hole : Holes)
 	{
-		if (FMath::Abs(BodyLateral - Hole.GetCentre(Time, TrackHalfWidth)) + BodyHalfWidth <= Hole.HalfWidth)
+		if (FMath::Abs(BodyLateral - LateralCentre - Hole.GetCentre(Time, TrackHalfWidth)) + BodyHalfWidth <= Hole.HalfWidth)
 		{
 			return true;
 		}
@@ -169,7 +169,8 @@ void ATrackObjectActor::UpdateWall()
 
 	int32 Stretch = 0;
 	float From = -Object.TrackHalfWidth;
-	const auto ShowStretch = [this, &Stretch](float Left, float Right)
+	const float WallCentre = Object.LateralCentre;
+	const auto ShowStretch = [this, &Stretch, WallCentre](float Left, float Right)
 	{
 		for (int32 Bar = 0; Bar < WallBarsPerStretch; ++Bar)
 		{
@@ -178,7 +179,7 @@ void ATrackObjectActor::UpdateWall()
 			Part->SetVisibility(bShown);
 			if (bShown)
 			{
-				Part->SetRelativeLocation(FVector(0.0, (Left + Right) * 0.5, WallBottom + Bar * WallBarSpacing));
+				Part->SetRelativeLocation(FVector(0.0, (Left + Right) * 0.5 + WallCentre, WallBottom + Bar * WallBarSpacing));
 				Part->SetRelativeScale3D(FVector(WallBarThickness, Right - Left, WallBarThickness) / ShapeSize);
 			}
 		}

@@ -18,6 +18,10 @@ namespace
 	constexpr float BrakeLookaheadStep = 500.f;
 	/** Curvature below this is a straight (1 / cm). */
 	constexpr float StraightCurvature = 0.00002f;
+	/** A short cut's boost starts this far (cm) before the car's side reaches the road's edge. */
+	constexpr float ShortcutBoostLead = 150.f;
+	/** With this little left in the meter the driver turns back to the road (about half a second of boost to get there). */
+	constexpr float ShortcutExitCharge = 0.15f;
 
 	// Aim point (debug display, and which way to turn when backing off): this far ahead on the line (cm, plus speed x time).
 	constexpr float AimLookaheadBase = 1200.f;
@@ -827,6 +831,21 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		bHug = false;
 	}
 
+	// --- A short cut over slow ground on the inside of this bend: taken with enough in the meter to boost
+	// over it, kept until the meter is empty or the slow ground ends.
+	const bool bShortcut = Params.ShortcutSide != 0.f && Params.bUseBoost && !ChaseCar && State.Mistake != ERaceAIMistake::NoBoost
+		&& (State.bShortcut ? Input.BoostCharge > ShortcutExitCharge : Input.BoostCharge >= Params.ShortcutMinCharge);
+	State.bShortcut = bShortcut;
+	// The line's limit on each side: the wall, or the short cut's depth past the road's edge.
+	const float ShortcutLimit = Params.TrackHalfWidth + Params.ShortcutDepth;
+	const bool bShortcutLeft = bShortcut && Params.ShortcutSide < 0.f;
+	const bool bShortcutRight = bShortcut && Params.ShortcutSide > 0.f;
+	if (bShortcut)
+	{
+		DesiredLateral = Params.ShortcutSide * ShortcutLimit;
+		bHug = false;
+	}
+
 	// --- Cars alongside: stay on this side of them (they do the same if they are computer drivers).
 	// The car that carries the Malware is kept clear of from further away and by more.
 	float LeftLimit = -TNumericLimits<float>::Max();
@@ -869,8 +888,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// room, so a car alongside on a narrow bridge makes the driver drop back instead of moving to the edge.
 		const float WallLimitLeft = Params.OpenEdgeInsetLeft > 0.f ? FMath::Min(WallLimit, FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetLeft, 0.f)) : WallLimit;
 		const float WallLimitRight = Params.OpenEdgeInsetRight > 0.f ? FMath::Min(WallLimit, FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetRight, 0.f)) : WallLimit;
-		const float MaxAllowed = FMath::Min(WallLimitRight, ZoneCapMax);
-		const float MinAllowed = FMath::Max(-WallLimitLeft, ZoneCapMin);
+		const float MaxAllowed = FMath::Min(bShortcutRight ? ShortcutLimit : WallLimitRight, ZoneCapMax);
+		const float MinAllowed = FMath::Max(bShortcutLeft ? -ShortcutLimit : -WallLimitLeft, ZoneCapMin);
 		if (bAlongsideNotBehind && (LeftLimit > MaxAllowed || RightLimit < MinAllowed || LeftLimit > RightLimit))
 		{
 			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(Speed - AlongsideYieldSpeed, 0.f));
@@ -886,8 +905,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	if (!bHug && !(bAtWall && State.Mode != ERaceAIDriverMode::Avoiding))
 	{
 		// A car crossing the track quickly overshoots its line: more room to the wall it is moving towards.
-		float LeftWallLimit = -Params.UsableHalfWidth;
-		float RightWallLimit = Params.UsableHalfWidth;
+		float LeftWallLimit = bShortcutLeft ? -ShortcutLimit : -Params.UsableHalfWidth;
+		float RightWallLimit = bShortcutRight ? ShortcutLimit : Params.UsableHalfWidth;
 		if (Params.WallApproachTime > 0.f)
 		{
 			const float SidewaysSpeed = static_cast<float>(FVector::DotProduct(Input.Velocity, Track.GetFrameAtDistance(Distance).Right));
@@ -1019,7 +1038,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			&& ((Input.WallClearanceLeft >= 0.f && Input.WallClearanceLeft < Params.DriftWallRelease)
 				|| (Input.WallClearanceRight >= 0.f && Input.WallClearanceRight < Params.DriftWallRelease));
 		// Room to the inside edge of the track, from where the car is on the track (the wall probes reach too short for this).
-		const float InsideRoom = Params.TrackHalfWidth - Params.BodyHalfWidth - DriftSide * State.LateralOffset;
+		const float InsideRoom = Params.TrackHalfWidth + (State.bShortcut && Params.ShortcutSide == DriftSide ? Params.ShortcutDepth : 0.f)
+			- Params.BodyHalfWidth - DriftSide * State.LateralOffset;
 		const bool bNoInsideRoom = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom;
 		const bool bInsideTooClose = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom * 0.5f;
 		// For the AI_CORNER log: the first condition that keeps the driver from starting a drift here.
@@ -1187,6 +1207,15 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			}
 		}
 		bBoost = bBoost || StartReason != ERaceAIBoostReason::None;
+	}
+	// On a short cut the boost runs from the road's edge on, whatever the bend looks like: without it the slow ground costs more than the cut gains.
+	if (State.bShortcut && Params.ShortcutSide * State.LateralOffset > Params.TrackHalfWidth - Params.BodyHalfWidth - ShortcutBoostLead)
+	{
+		if (!bBoost)
+		{
+			StartReason = ERaceAIBoostReason::Shortcut;
+		}
+		bBoost = true;
 	}
 	State.bBoostingThroughZone = bBoostThroughZone;
 	// A dust vortex that cannot be avoided: boost through it, whatever the track ahead looks like.

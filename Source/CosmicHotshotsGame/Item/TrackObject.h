@@ -84,9 +84,14 @@ struct FTrackObject
 	/** Set by QueueTrackObject: the step it was asked for in. */
 	float QueuedAtSimTime = 0.f;
 
-	/** Wallmesh: its holes, half the track's width and half the width of a car (a car fits a hole only with its whole body). */
+	/**
+	 * Wallmesh: its holes, half its width and half the width of a car (a car fits a hole only with its whole body).
+	 * The wall reaches from wall to wall, slow ground beside the road included: its middle is LateralCentre from the
+	 * track's line (0 where both sides are equally wide), and the holes' places are measured from that middle.
+	 */
 	TArray<FWallHole, TInlineAllocator<4>> Holes;
 	float TrackHalfWidth = 0.f;
+	float LateralCentre = 0.f;
 	float CarHalfWidth = 0.f;
 
 	/** What happens to the car that sets it off. */

@@ -82,6 +82,24 @@ namespace
 	constexpr float StyleBoxHunterPatienceShare = 0.8f;
 	/** Booster: starts a boost on a straight only with this much more in the meter, so its boosts are fewer and longer. */
 	constexpr float StyleBoosterMinCharge = 0.25f;
+	/**
+	 * Short cuts over slow ground (the "boost and short cuts" trait): only characters with at least this much of
+	 * the trait take them; the meter they need (a slight .. a full trait after the difficulty's strength); the
+	 * bend must be at least this tight (1/cm) towards the slow ground, which must be this wide (cm) for the next
+	 * ShortcutLookAheadTime; the line goes at most ShortcutMaxDepth past the road's edge and keeps
+	 * ShortcutWallRoom to the strip's wall. A short cut within ShortcutSaveTime ahead keeps that meter back
+	 * from boosts on a straight.
+	 */
+	constexpr float StyleShortcutMinBooster = 0.65f;
+	constexpr float ShortcutMinChargeWeak = 0.75f;
+	constexpr float ShortcutMinChargeFull = 0.6f;
+	constexpr float ShortcutMinCurvature = 0.00005f;
+	constexpr float ShortcutMinDepth = 300.f;
+	constexpr float ShortcutMaxDepth = 900.f;
+	constexpr float ShortcutWallRoom = 200.f;
+	constexpr float ShortcutLookAheadTime = 1.f;
+	constexpr float ShortcutSaveTime = 6.f;
+	constexpr float ShortcutSampleStep = 1000.f;
 	constexpr float OvertakePatienceCareful = 1.5f;
 	constexpr float OvertakePatienceAggressive = 0.5f;
 
@@ -112,6 +130,12 @@ namespace
 	TAutoConsoleVariable<int32> CVarStyles(
 		TEXT("ch.AI.Styles"), 1,
 		TEXT("0 = computer drivers drive without their character's driving style (every trait 0), for comparing."), ECVF_Cheat);
+	TAutoConsoleVariable<int32> CVarShortcuts(
+		TEXT("ch.AI.Shortcuts"), 1,
+		TEXT("0 = no computer driver takes a short cut over slow ground beside the road."), ECVF_Cheat);
+	TAutoConsoleVariable<float> CVarShortcutMinCharge(
+		TEXT("ch.AI.ShortcutMinCharge"), -1.f,
+		TEXT("Override: boost meter a computer driver needs to take a short cut over slow ground. Negative = by its style."), ECVF_Cheat);
 	TAutoConsoleVariable<int32> CVarRandomStyles(
 		TEXT("ch.AI.RandomStyles"), 0,
 		TEXT("1 = every computer driver drives with the driving style of a roster character drawn by the race's seed, now and then its own (to see whether a style wins whoever drives it)."), ECVF_Cheat);
@@ -645,7 +669,61 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	// The reserve differs a little from driver to driver, like the meter they start a boost with.
 	// (A fighter keeps a store for passing: a boost on a clear straight only spends what is above it.)
 	const float Reserve = FMath::Max(OverrideOr(CVarBoostReserve, Data->BoostReserve), Style.Fighter * StyleFighterBoostStore);
-	Params.BoostReserve = Reserve > 0.f ? FMath::Clamp(Reserve + Personality.BoostPatience * Data->BoostChargeSpread * BoostReserveSpreadShare, 0.f, MaxBoostReserve) : 0.f;
+	// --- Short cuts over slow ground beside the road (the booster's second half).
+	float ShortcutReserve = 0.f;
+	const float OwnBooster = CVarStyleBooster.GetValueOnAnyThread() >= 0.f ? CVarStyleBooster.GetValueOnAnyThread()
+		: (CVarRandomStyles.GetValueOnAnyThread() != 0 ? ShuffledStyle : CharacterStyle).Booster;
+	if (Track && Track->HasStrips() && DriverState.TrackDistance >= 0.f && Style.Booster > 0.f && OwnBooster >= StyleShortcutMinBooster
+		&& CVarShortcuts.GetValueOnAnyThread() != 0)
+	{
+		const float Here = DriverState.TrackDistance;
+		const float ShortcutSpeed = static_cast<float>(Context.Velocity.Size());
+		const float MinCharge = OverrideOr(CVarShortcutMinCharge, FMath::Lerp(ShortcutMinChargeWeak, ShortcutMinChargeFull, Style.Booster));
+		// Slow ground on the inside of the bend at Distance: how far past the road's edge a line can go there (0 = no short cut).
+		const auto DepthAt = [this, &Params](float Distance, float& OutSide)
+		{
+			const float Curvature = Track->GetCurvatureAtDistance(Distance);
+			OutSide = Curvature >= 0.f ? 1.f : -1.f;
+			if (FMath::Abs(Curvature) < ShortcutMinCurvature)
+			{
+				return 0.f;
+			}
+			return FMath::Min(Track->GetStripWidth(Distance, OutSide > 0.f) - Params.BodyHalfWidth - ShortcutWallRoom, ShortcutMaxDepth);
+		};
+		// Here: the narrowest of the next second, so the line is back on the road before the slow ground ends.
+		float Side = 0.f;
+		float Depth = DepthAt(Here, Side);
+		const float LookAhead = ShortcutSpeed * ShortcutLookAheadTime;
+		for (float Ahead = ShortcutSampleStep; Ahead <= LookAhead && Depth >= ShortcutMinDepth; Ahead += ShortcutSampleStep)
+		{
+			float SideAhead = 0.f;
+			const float DepthAhead = DepthAt(Here + Ahead, SideAhead);
+			Depth = SideAhead == Side ? FMath::Min(Depth, DepthAhead) : 0.f;
+		}
+		if (Depth >= ShortcutMinDepth)
+		{
+			Params.ShortcutSide = Side;
+			Params.ShortcutDepth = Depth;
+			Params.ShortcutMinCharge = MinCharge;
+		}
+		// Coming up: keep the meter it needs.
+		for (float Ahead = 0.f; Ahead <= ShortcutSpeed * ShortcutSaveTime && ShortcutReserve <= 0.f; Ahead += ShortcutSampleStep)
+		{
+			float SideAhead = 0.f;
+			if (DepthAt(Here + Ahead, SideAhead) >= ShortcutMinDepth)
+			{
+				ShortcutReserve = MinCharge;
+			}
+		}
+	}
+	if (ShortcutReserve > 0.f)
+	{
+		Params.BoostReserve = FMath::Min(FMath::Max(Reserve, ShortcutReserve), MaxBoostReserve);
+	}
+	else
+	{
+		Params.BoostReserve = Reserve > 0.f ? FMath::Clamp(Reserve + Personality.BoostPatience * Data->BoostChargeSpread * BoostReserveSpreadShare, 0.f, MaxBoostReserve) : 0.f;
+	}
 	Params.BoostStartHeadroom = OverrideOr(CVarBoostStartHeadroom, Data->BoostStartHeadroomKmh) * AIKmhToCmPerSecond;
 	// (A fighter boosts past a car beside its lane and boosts away from one closing in.)
 	Params.BoostPassRange = FMath::Max(OverrideOr(CVarBoostPassRange, Data->BoostPassRange), Style.Fighter * StyleFighterPassRange);
@@ -808,7 +886,7 @@ void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
 		for (const FWallHole& Hole : Object.Holes)
 		{
 			FRaceAIGate::FHole& Seen = Gate.Holes.AddDefaulted_GetRef();
-			Seen.Centre = Hole.GetCentre(ArrivalTime, Object.TrackHalfWidth);
+			Seen.Centre = Object.LateralCentre + Hole.GetCentre(ArrivalTime, Object.TrackHalfWidth);
 			Seen.HalfRoom = FMath::Max(Hole.HalfWidth - Object.CarHalfWidth, 0.f);
 		}
 	}
@@ -1183,6 +1261,13 @@ void ARaceAIController::UpdateLapStats(const FVehicleStepInputContext& Context)
 	UpdateForcePassLog(Context, Race);
 	UpdateCornerLog(Context, Race, bTouch, bOverslide, bBoostStarted);
 	UpdateBoostLog(Context, Race, bBoostStarted);
+	if (DriverState.bShortcut != bShortcutLogged)
+	{
+		bShortcutLogged = DriverState.bShortcut;
+		UE_LOG(LogCosmicRace, Log, TEXT("AI_SHORTCUT %s %s t=%.3f dist=%.0f lateral=%.0f kmh=%.1f charge=%.2f"), *VehicleName,
+			bShortcutLogged ? TEXT("in") : TEXT("out"), Context.SimTime, DriverState.TrackDistance, DriverState.LateralOffset,
+			Context.Velocity.Size() * 0.036, Context.State->DriftBoost.BoostCharge);
+	}
 #endif
 }
 
@@ -1198,7 +1283,7 @@ void ARaceAIController::UpdateBoostLog(const FVehicleStepInputContext& Context, 
 	FBoostLog& Boost = BoostLog;
 	const auto WriteLine = [this, &Boost, &Race, &DriftBoost, Speed]()
 	{
-		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("straight"), TEXT("pass"), TEXT("exit"), TEXT("defend"), TEXT("zone") };
+		static const TCHAR* ReasonNames[] = { TEXT("none"), TEXT("straight"), TEXT("pass"), TEXT("exit"), TEXT("defend"), TEXT("zone"), TEXT("shortcut") };
 		static_assert(UE_ARRAY_COUNT(ReasonNames) == static_cast<int32>(ERaceAIBoostReason::Count), "One name per ERaceAIBoostReason");
 		// The car that was ahead at the start: how far ahead it is now (negative = passed).
 		float EndGap = 0.f;
