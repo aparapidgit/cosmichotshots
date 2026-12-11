@@ -74,6 +74,8 @@ All characters use the same reservoir of boost fluid (the Energy Core, shown as 
 
 The player can spend the energy on acceleration or save one segment for the active ability.
 
+**No boost while the car spins (developer decision, 2026-12-11; built):** a car that spins without control after a hit (an item, an ability, a zone's eye: `FHoverSimState::SpinTimeRemaining`) has no boost: the button starts none and spends nothing, a running boost ends (a new press is needed afterwards), and a free boost (Jet Boost, Spark, Rokka, Veyro) does not push until the spin is over while its time runs on. The developer had boosted forward out of a spin: the spin cut only the ordinary thrust to 20 %, the boost's kick and push were whole. Human and computer drivers alike (`FHoverSim::Step`). **Left as it was on purpose (developer decision):** the boost works under Timeless Speed (control lost, no spin) and in the short wobble after a wall hit. Checked: a race with a mine from every box (39 spins) gives the same log lines at 30, 60 and 144 FPS, all finished, no computer driver's boost started inside a spin. Not seen: a held boost button during a spin (no test presses it there), and whether computer drivers boosted in a spin before this.
+
 Drift fills the reservoir slowly (the first value felt too fast once the meter was visible); fill and drain rates are tuned by playtesting and live in `UVehicleTuningData`. Until an active ability is implemented for a character, the ability button only spends the segment and shows a placeholder message.
 
 ### Energy Core: boost loss on impact

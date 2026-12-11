@@ -337,12 +337,19 @@ void FHoverSim::Step(
 	// Boost runs while the button is held and drains the meter continuously.
 	double BoostKickAcceleration = 0.0;
 	const bool bJetBoosting = DriftBoost.IsJetBoosting();
+	// A car that spins without control (an item hit, an ability, a zone) has no boost: a running one ends,
+	// the button starts none, and a free boost does not push until the spin is over (its time runs on).
+	const bool bSpinning = OutState.SpinTimeRemaining > 0.f;
+	if (bSpinning)
+	{
+		DriftBoost.bBoosting = false;
+	}
 	if (bJetBoosting)
 	{
 		// Jet Boost (item): the same push as the boost, for its own time and without touching the meter.
 		// The boost from the meter does not run on top of it; it needs a new press afterwards.
 		DriftBoost.bBoosting = false;
-		if (DriftBoost.bJetBoostKickPending)
+		if (DriftBoost.bJetBoostKickPending && !bSpinning)
 		{
 			DriftBoost.bJetBoostKickPending = false;
 			++DriftBoost.JetBoostCount;
@@ -355,7 +362,7 @@ void FHoverSim::Step(
 		// Starting costs a little and needs a minimum charge, so tapping the button cannot farm the kick.
 		// Only a new press starts a boost: a button kept held after the meter ran dry (or pressed while
 		// it was too low) starts nothing, even once drifting refills the meter.
-		if (bBoostPressed && DriftBoost.BoostCharge >= FMath::Max(Params.BoostMinStartCharge, Params.BoostStartCost))
+		if (bBoostPressed && !bSpinning && DriftBoost.BoostCharge >= FMath::Max(Params.BoostMinStartCharge, Params.BoostStartCost))
 		{
 			DriftBoost.bBoosting = true;
 			DriftBoost.BoostCharge -= Params.BoostStartCost;
@@ -392,7 +399,7 @@ void FHoverSim::Step(
 		DriftBoost.bBoosting = false;
 	}
 
-	const bool bBoosting = DriftBoost.bBoosting || bJetBoosting;
+	const bool bBoosting = (DriftBoost.bBoosting || bJetBoosting) && !bSpinning;
 	if (DriftBoost.bBoosting && !Params.bInfiniteBoost)
 	{
 		DriftBoost.BoostCharge = FMath::Max(DriftBoost.BoostCharge - Params.BoostDrainRate * DeltaTime, 0.f);
