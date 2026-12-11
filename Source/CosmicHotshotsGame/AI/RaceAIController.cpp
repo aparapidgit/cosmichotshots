@@ -114,7 +114,7 @@ namespace
 		TEXT("0 = computer drivers drive without their character's driving style (every trait 0), for comparing."), ECVF_Cheat);
 	TAutoConsoleVariable<int32> CVarRandomStyles(
 		TEXT("ch.AI.RandomStyles"), 0,
-		TEXT("1 = every computer driver drives with ANOTHER character's driving style, shuffled by the race's seed (to see whether a style wins whoever drives it)."), ECVF_Cheat);
+		TEXT("1 = every computer driver drives with the driving style of a roster character drawn by the race's seed, now and then its own (to see whether a style wins whoever drives it)."), ECVF_Cheat);
 	TAutoConsoleVariable<float> CVarStyleStrength(
 		TEXT("ch.AI.StyleStrength"), -1.f,
 		TEXT("Override how strongly the driving styles show (0..1). Negative = the difficulty's own value."), ECVF_Cheat);

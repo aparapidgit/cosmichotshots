@@ -156,6 +156,14 @@ namespace CosmicHotshots::RaceCVars
 		TEXT("ch.Test.AICharacter"), -1,
 		TEXT("Test helper: roster index of the character every computer driver gets (to compare the characters with one and the same driver). Negative = the race's own choice."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> RandomGrid(
+		TEXT("ch.Race.RandomGrid"), 1,
+		TEXT("1 = a race set up in the menus hands the grid slots out at random by the race's seed (humans too); 0 = humans in front, in join order. Read when the race map loads."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> TestGridSeed(
+		TEXT("ch.Test.GridSeed"), 0,
+		TEXT("Test helper for races without a menu setup: not 0 = the computer drivers' grid slots are shuffled by this seed (the player's slot is ch.Test.PlayerGridSlot)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AICharacterSeed(
 		TEXT("ch.Race.AICharacterSeed"), -1,
 		TEXT("Seed of the draw that gives the rivals of a Single Race their characters. Negative = a new draw every time."), ECVF_Cheat);

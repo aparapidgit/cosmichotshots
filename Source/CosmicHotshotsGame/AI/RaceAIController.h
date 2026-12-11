@@ -41,7 +41,7 @@ public:
 
 	/**
 	 * For the Debug switch ch.AI.RandomStyles: the roster's driving styles are shuffled by the race's seed and
-	 * every driver is given the style of another character (each style once while there are enough). The
+	 * every driver is given the style of one of them (each style once while there are enough; it can be the driver's own). The
 	 * drivers use it only while the switch is on. Call after the drivers have their cars.
 	 */
 	static void AssignShuffledStyles(const TArray<ARaceAIController*>& Drivers, int32 RaceSeed);

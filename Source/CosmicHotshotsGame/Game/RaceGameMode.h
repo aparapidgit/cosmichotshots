@@ -42,8 +42,19 @@ private:
 	 */
 	void SpawnTestBots();
 
-	/** Grid slot of a human player (join order; the first player's slot can be overridden with ch.Test.PlayerGridSlot). */
+	/**
+	 * Grid slot of a human player: drawn by the race's seed when the race was set up in the menus (GetGridOrder),
+	 * else join order; the first player's slot can be overridden with ch.Test.PlayerGridSlot.
+	 */
 	int32 GetPlayerGridSlot(int32 PlayerIndex, int32 NumSlots) const;
+
+	/**
+	 * The grid slots in the order they are handed out: humans first (join order), then the computer drivers.
+	 * A race set up in the menus shuffles the slots its cars fill (the front ones) by the race's seed, so
+	 * nobody always starts in front (developer decision); ch.Race.RandomGrid 0 and a race without a setup
+	 * keep front to back.
+	 */
+	TArray<int32> GetGridOrder(int32 NumSlots) const;
 
 	/** Hides the test track's placeholder cubes for item boxes and, when item boxes are on, puts real AItemBox actors there. */
 	void ReplaceItemBoxPlaceholders(bool bItemBoxes);
@@ -51,7 +62,7 @@ private:
 	/** Puts a stand-by computer driver on every human's car; it takes over when that car has finished the race. */
 	void SpawnFinishDrivers();
 
-	/** Grid slots (at most MaxGridSize) the human players did not take, front to back. */
+	/** Grid slots (at most MaxGridSize) the human players did not take, in the order of GetGridOrder. */
 	TArray<int32> FindFreeGridSlots();
 
 	/**

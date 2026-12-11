@@ -33,6 +33,9 @@ namespace
 
 	/** Seeds of the drivers that take over human cars after the finish (grid slots use 0..7). */
 	constexpr int32 FinishDriverSeedBase = 100;
+
+	/** Mixed into the race's seed for the grid draw, so it is not the same draw as the drivers' or the styles'. */
+	constexpr uint32 GridOrderSalt = 0x47524944u;
 }
 
 ARaceGameMode::ARaceGameMode()
@@ -139,6 +142,15 @@ void ARaceGameMode::Tick(float DeltaSeconds)
 
 	}
 #endif
+
+	{
+		int32 HumanIndex = 0;
+		const int32 NumGridSlots = FMath::Min(GetSortedPlayerStarts().Num(), UCosmicHotshotsSettings::MaxGridSize);
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && NumGridSlots > 0; ++It, ++HumanIndex)
+		{
+			UE_LOG(LogCosmicRace, Log, TEXT("GRID %s slot=%d driver=human"), *GetNameSafe(It->IsValid() ? (*It)->GetPawn() : nullptr), GetPlayerGridSlot(HumanIndex, NumGridSlots));
+		}
+	}
 
 	// The rest of the grid, in the first pre-physics tick: every car exists before the first physics step.
 	FreeGridSlots = FindFreeGridSlots();
@@ -378,10 +390,10 @@ void ARaceGameMode::ReplaceItemBoxPlaceholders(bool bItemBoxes)
 
 TArray<int32> ARaceGameMode::FindFreeGridSlots()
 {
-	// Slots the human players did not take (ChoosePlayerStart), front to back, at most MaxGridSize slots in all.
+	// Slots the human players did not take (ChoosePlayerStart), in the order they are handed out, at most MaxGridSize slots in all.
 	const int32 NumSlots = FMath::Min(GetSortedPlayerStarts().Num(), UCosmicHotshotsSettings::MaxGridSize);
 	TArray<int32> FreeSlots;
-	for (int32 Slot = 0; Slot < NumSlots; ++Slot)
+	for (const int32 Slot : GetGridOrder(NumSlots))
 	{
 		bool bTaken = false;
 		for (int32 PlayerIndex = 0; PlayerIndex < GetNumPlayers(); ++PlayerIndex)
@@ -441,6 +453,18 @@ void ARaceGameMode::SpawnAIOpponents()
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+#if !UE_BUILD_SHIPPING
+	// Test helper (ch.Test.GridSeed): the slots these drivers fill, shuffled.
+	if (const int32 GridSeed = RaceCVars::TestGridSeed.GetValueOnGameThread(); GridSeed != 0 && !bHasConfig)
+	{
+		FRandomStream Stream(static_cast<int32>(MurmurFinalize32(static_cast<uint32>(GridSeed))));
+		for (int32 Index = FMath::Min(Requested, FreeGridSlots.Num()) - 1; Index > 0; --Index)
+		{
+			FreeGridSlots.Swap(Index, Stream.RandRange(0, Index));
+		}
+	}
+#endif
+
 	TArray<ARaceAIController*> Drivers;
 	for (int32 Index = 0; Index < Requested; ++Index)
 	{
@@ -481,6 +505,7 @@ void ARaceGameMode::SpawnAIOpponents()
 		Driver->Configure(Difficulty, bHasConfig ? static_cast<int32>(HashCombineFast(::GetTypeHash(Flow->GetRaceConfig().AIDriverSeed), ::GetTypeHash(Slot))) : Slot);
 		Driver->Possess(Vehicle);
 		Drivers.Add(Driver);
+		UE_LOG(LogCosmicRace, Log, TEXT("GRID %s slot=%d driver=computer"), *Vehicle->GetName(), Slot);
 	}
 	// For the Debug switch "random styles": every driver also learns the style it would drive with then.
 	ARaceAIController::AssignShuffledStyles(Drivers, bHasConfig ? static_cast<int32>(::GetTypeHash(Flow->GetRaceConfig().AIDriverSeed)) : 0);
@@ -535,6 +560,29 @@ AActor* ARaceGameMode::ChoosePlayerStart_Implementation(AController* Player)
 	return Starts[GetPlayerGridSlot(FMath::Max(GetNumPlayers() - 1, 0), Starts.Num())];
 }
 
+TArray<int32> ARaceGameMode::GetGridOrder(int32 NumSlots) const
+{
+	TArray<int32> Order;
+	for (int32 Slot = 0; Slot < NumSlots; ++Slot)
+	{
+		Order.Add(Slot);
+	}
+	const UGameFlowSubsystem* Flow = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGameFlowSubsystem>() : nullptr;
+	if (!Flow || !Flow->HasRaceConfig() || CosmicHotshots::RaceCVars::RandomGrid.GetValueOnGameThread() == 0)
+	{
+		return Order;
+	}
+	// Only the slots the race's cars fill are shuffled, so a small grid still stands at the front.
+	const FRaceSessionConfig& Config = Flow->GetRaceConfig();
+	const int32 NumCars = FMath::Clamp(FMath::Max(Config.HumanCharacters.Num(), 1) + Config.NumAIOpponents, 0, NumSlots);
+	FRandomStream Stream(static_cast<int32>(MurmurFinalize32(HashCombineFast(::GetTypeHash(Config.AIDriverSeed), GridOrderSalt))));
+	for (int32 Index = NumCars - 1; Index > 0; --Index)
+	{
+		Order.Swap(Index, Stream.RandRange(0, Index));
+	}
+	return Order;
+}
+
 int32 ARaceGameMode::GetPlayerGridSlot(int32 PlayerIndex, int32 NumSlots) const
 {
 #if !UE_BUILD_SHIPPING
@@ -545,5 +593,5 @@ int32 ARaceGameMode::GetPlayerGridSlot(int32 PlayerIndex, int32 NumSlots) const
 		return TestSlot % NumSlots;
 	}
 #endif
-	return PlayerIndex % NumSlots;
+	return GetGridOrder(NumSlots)[PlayerIndex % NumSlots];
 }

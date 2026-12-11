@@ -126,4 +126,10 @@ namespace CosmicHotshots::RaceCVars
 
 	/** Test helper: roster index of the character every computer driver gets. Negative = the race's own choice. */
 	extern TAutoConsoleVariable<int32> TestAICharacter;
+
+	/** 1 = a race set up in the menus hands the grid slots out at random by the race's seed (humans too); 0 = humans in front, in join order. */
+	extern TAutoConsoleVariable<int32> RandomGrid;
+
+	/** Test helper for races without a menu setup: not 0 = the computer drivers' grid slots are shuffled by this seed. */
+	extern TAutoConsoleVariable<int32> TestGridSeed;
 }
