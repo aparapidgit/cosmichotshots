@@ -138,6 +138,10 @@ namespace
 	/** A way around a zone counts only when it leaves this much (cm) between the car's line and the usable edge of the track. */
 	constexpr float ZonePassageWallRoom = 150.f;
 	/** A zone that is boosted through: the boost starts this long (s) before its edge, with at least this much in the meter. */
+	/** A puddle or rock keeps a driver with a car alongside on its side from this long (s) before it. */
+	constexpr float ZoneCapLeadTime = 1.5f;
+	/** Slowing down for something solid it cannot get round in time, a driver never goes below this (cm/s). */
+	constexpr float SolidMinSpeed = 1100.f;
 	constexpr float ZoneBoostLeadTime = 0.4f;
 	constexpr float ZoneBoostMinCharge = 0.1f;
 	/** A boost on a clear straight starts with at least this much in the meter above the reserve (so it is not cut at once). */
@@ -391,20 +395,43 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	bool bBoostThroughZone = false;
 	const float ZoneRange = ZoneNoticeBase + Speed * Params.ZoneLookAheadTime;
 	// A zone counts from the moment its near edge is in range until its far edge is behind the car.
-	const auto IsZoneAhead = [&Track, Distance, ZoneRange](const FRaceAIZoneSpot& Zone, float& OutEntryAhead)
+	const float SolidRange = FMath::Max(ZoneRange, ZoneNoticeBase + Speed * Params.SolidLookAheadTime);
+	const auto IsZoneAhead = [&Track, Distance, ZoneRange, SolidRange](const FRaceAIZoneSpot& Zone, float& OutEntryAhead)
 	{
 		const float CentreAhead = Track.WrappedDelta(Distance, Zone.TrackDistance);
 		OutEntryAhead = CentreAhead - Zone.HalfLength;
-		return CentreAhead + Zone.HalfLength > 0.f && OutEntryAhead < ZoneRange;
+		return CentreAhead + Zone.HalfLength > 0.f && OutEntryAhead < (Zone.bSeenEarly ? SolidRange : ZoneRange);
 	};
 	// Harmful zones on the wanted line: go around on the side the car is on already, if that side has room
 	// (else the other side). A zone that cannot be driven around is driven through. Called again after the
 	// driver has reacted to other cars: a pass or a defence must not end in a zone either.
+	// Where the line may not go because slow ground or a rock the driver goes around lies there: a car
+	// alongside must not squeeze the driver into it (the driver drops back instead, as at a wall).
+	float ZoneCapMin = -TNumericLimits<float>::Max();
+	float ZoneCapMax = TNumericLimits<float>::Max();
 	const auto AvoidZones = [&]()
 	{
+		ZoneCapMin = -TNumericLimits<float>::Max();
+		ZoneCapMax = TNumericLimits<float>::Max();
 		if (Params.ZoneLookAheadTime <= 0.f)
 		{
 			return;
+		}
+		// The nearest harmful thing ahead: its two edges and how far ahead it starts (whether or not the line
+		// has to move for it: a line that is clear of it already must stay clear).
+		float NearLeft = 0.f;
+		float NearRight = 0.f;
+		float NearEntry = TNumericLimits<float>::Max();
+		for (const FRaceAIZoneSpot& Zone : Input.Zones)
+		{
+			float EntryAhead = 0.f;
+			if (Zone.Kind == ERaceAIZoneKind::Avoid && IsZoneAhead(Zone, EntryAhead) && EntryAhead < NearEntry)
+			{
+				const float Reach = Zone.HalfWidth + (Zone.bCentreOnly ? 0.f : Params.BodyHalfWidth) + ZoneAvoidMargin;
+				NearEntry = EntryAhead;
+				NearLeft = Zone.LateralOffset - Reach;
+				NearRight = Zone.LateralOffset + Reach;
+			}
 		}
 		for (const FRaceAIZoneSpot& Zone : Input.Zones)
 		{
@@ -420,14 +447,36 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// the zone starts without moving further than this driver is willing to. What counts is where the
 			// CAR is, not where its line wants to be: a line on the far side of the zone would lead across it.
 			const float TimeToZone = FMath::Max(EntryAhead, 0.f) / FMath::Max(Speed, 1.f);
-			const float MoveLimit = FMath::Min(Params.ZoneMaxSidestep, Params.LineChangeSpeed * TimeToZone * ZoneReachableShare);
+			const float ReachableMove = Params.LineChangeSpeed * TimeToZone * ZoneReachableShare;
+			const float MoveLimit = Zone.bSeenEarly ? ReachableMove : FMath::Min(Params.ZoneMaxSidestep, ReachableMove);
 			const float MoveLeft = FMath::Max(State.LateralOffset - LeftOfZone, 0.f);
 			const float MoveRight = FMath::Max(RightOfZone - State.LateralOffset, 0.f);
 			// Going around must not end at a wall: a passage counts only with room left between it and the wall.
 			const float PassageLimit = FMath::Max(Params.UsableHalfWidth - ZonePassageWallRoom, 0.f);
-			const bool bLeftFits = LeftOfZone >= -PassageLimit && MoveLeft <= MoveLimit;
-			const bool bRightFits = RightOfZone <= PassageLimit && MoveRight <= MoveLimit;
+			const bool bLeftFits = LeftOfZone >= -PassageLimit && MoveLeft <= MoveLimit + Zone.SpareRoom;
+			const bool bRightFits = RightOfZone <= PassageLimit && MoveRight <= MoveLimit + Zone.SpareRoom;
 			const float LineBefore = DesiredLateral;
+			if (!bLeftFits && !bRightFits && Zone.bSolid)
+			{
+				// Something solid that the car does not get round in time: it still goes round, on the side that
+				// has a passage and needs the smaller move, and slows down so far that the move fits.
+				const bool bLeftPassage = LeftOfZone >= -PassageLimit;
+				const bool bRightPassage = RightOfZone <= PassageLimit;
+				const bool bSolidLeft = bLeftPassage && (!bRightPassage || MoveLeft <= MoveRight);
+				if (bLeftPassage || bRightPassage)
+				{
+					const float Move = bSolidLeft ? MoveLeft : MoveRight;
+					DesiredLateral = bSolidLeft ? FMath::Min(DesiredLateral, LeftOfZone) : FMath::Max(DesiredLateral, RightOfZone);
+					const float MoveTime = Move / FMath::Max(Params.LineChangeSpeed * ZoneReachableShare, 1.f);
+					if (EntryAhead > 0.f && MoveTime > UE_SMALL_NUMBER)
+					{
+						HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(EntryAhead / MoveTime, SolidMinSpeed));
+					}
+					bHug = false;
+					State.bAvoidingZone = true;
+				}
+				continue;
+			}
 			if (!bLeftFits && !bRightFits)
 			{
 				// No way around. A dust vortex is powered through with the boost, started a moment before it.
@@ -446,6 +495,25 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// The side that needs the smaller move; the line stays on that side of the zone until it is passed.
 			const bool bGoLeft = bLeftFits && (!bRightFits || MoveLeft <= MoveRight);
 			DesiredLateral = bGoLeft ? FMath::Min(DesiredLateral, LeftOfZone) : FMath::Max(DesiredLateral, RightOfZone);
+			// A thing seen from far off must not take the line back into a nearer one (a puddle on the left
+			// 100 m after one on the right): the nearer one is dealt with first, the far one after it.
+			if (Zone.bSeenEarly && EntryAhead > NearEntry && DesiredLateral > NearLeft && DesiredLateral < NearRight)
+			{
+				DesiredLateral = LineBefore;
+				continue;
+			}
+			if (Zone.bSeenEarly && EntryAhead < Speed * ZoneCapLeadTime)
+			{
+				// (The spare room is the driver's own: with a car alongside it may be used up.)
+				if (bGoLeft)
+				{
+					ZoneCapMax = FMath::Min(ZoneCapMax, LeftOfZone + Zone.SpareRoom);
+				}
+				else
+				{
+					ZoneCapMin = FMath::Max(ZoneCapMin, RightOfZone - Zone.SpareRoom);
+				}
+			}
 			// (A line that was clear of the zone already is left as it was, wall hugging included.)
 			bHug = bHug && DesiredLateral == LineBefore;
 			State.bAvoidingZone = true;
@@ -797,12 +865,18 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const float WallLimit = FMath::Max(Params.TrackHalfWidth - Params.BodyHalfWidth - AlongsideWallGap, 0.f);
 	if (bCarAlongside)
 	{
-		if (bAlongsideNotBehind && (LeftLimit > WallLimit || RightLimit < -WallLimit || LeftLimit > RightLimit))
+		// An edge without a wall is no place to be squeezed to: there the limit is the driver's own open-edge
+		// room, so a car alongside on a narrow bridge makes the driver drop back instead of moving to the edge.
+		const float WallLimitLeft = Params.OpenEdgeInsetLeft > 0.f ? FMath::Min(WallLimit, FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetLeft, 0.f)) : WallLimit;
+		const float WallLimitRight = Params.OpenEdgeInsetRight > 0.f ? FMath::Min(WallLimit, FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetRight, 0.f)) : WallLimit;
+		const float MaxAllowed = FMath::Min(WallLimitRight, ZoneCapMax);
+		const float MinAllowed = FMath::Max(-WallLimitLeft, ZoneCapMin);
+		if (bAlongsideNotBehind && (LeftLimit > MaxAllowed || RightLimit < MinAllowed || LeftLimit > RightLimit))
 		{
 			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(Speed - AlongsideYieldSpeed, 0.f));
 		}
-		LeftLimit = FMath::Min(LeftLimit, WallLimit);
-		RightLimit = FMath::Max(RightLimit, -WallLimit);
+		LeftLimit = FMath::Min(LeftLimit, MaxAllowed);
+		RightLimit = FMath::Max(RightLimit, MinAllowed);
 		// Between two cars: the middle of the gap.
 		const float Limited = LeftLimit <= RightLimit ? FMath::Clamp(DesiredLateral, LeftLimit, RightLimit) : (LeftLimit + RightLimit) * 0.5f;
 		bHug = bHug && Limited == DesiredLateral;
@@ -821,6 +895,16 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			(SidewaysSpeed > 0.f ? RightWallLimit : LeftWallLimit) -= FMath::Sign(SidewaysSpeed) * Reserve;
 		}
 		DesiredLateral = FMath::Clamp(DesiredLateral, LeftWallLimit, RightWallLimit);
+	}
+	// An edge without a wall is never hugged and never crossed by a line, whatever asked for it (a box, a way
+	// round something, a pass): the usable width ends earlier on that side.
+	if (Params.OpenEdgeInsetLeft > 0.f || Params.OpenEdgeInsetRight > 0.f)
+	{
+		const float OpenLeft = -FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetLeft, 0.f);
+		const float OpenRight = FMath::Max(Params.UsableHalfWidth - Params.OpenEdgeInsetRight, 0.f);
+		const float Kept = FMath::Clamp(DesiredLateral, OpenLeft, OpenRight);
+		bHug = bHug && Kept == DesiredLateral;
+		DesiredLateral = Kept;
 	}
 	State.bHuggingWall = bHug;
 	const bool bFinalApproach = bHug && FMath::Abs(DesiredLateral - State.TargetLateral) < WallHugApproachDistance;

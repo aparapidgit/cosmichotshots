@@ -168,6 +168,25 @@ const FTrackGap* FTrackSplineTable::FindGap(float Distance, float Before, float 
 	return nullptr;
 }
 
+bool FTrackSplineTable::IsEdgeOpenWithin(float Distance, float Length, bool bRightSide) const
+{
+	const TArray<bool>& Side = OpenEdges[bRightSide ? 1 : 0];
+	if (Side.Num() == 0 || !IsValid())
+	{
+		return false;
+	}
+	const int32 Num = Side.Num();
+	const int32 First = SegmentAtDistance(Distance);
+	const int32 Count = FMath::Clamp(FMath::CeilToInt32(FMath::Max(Length, 0.f) * Num / LapLength), 0, Num);
+	for (int32 Step = 0; Step <= Count; ++Step)
+	{
+		if (Side[(First + Step) % Num])
+		{
+			return true;
+		}
+	}
+	return false;
+}
 bool FTrackSplineTable::IsEdgeOpen(float Distance, bool bRightSide) const
 {
 	const TArray<bool>& Side = OpenEdges[bRightSide ? 1 : 0];

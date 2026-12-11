@@ -59,6 +59,9 @@ struct FRaceAIDriverParams
 	/** The car's top speed (cm/s) and usable half width of the track for its centre (cm). */
 	float TopSpeed = 4700.f;
 	float UsableHalfWidth = 1250.f;
+	/** An edge without a wall on that side: the usable width ends this much (cm) earlier there. 0 = a wall. */
+	float OpenEdgeInsetLeft = 0.f;
+	float OpenEdgeInsetRight = 0.f;
 	/**
 	 * Steering: the car's full-lock turn rate (radians per second) before its steering-by-speed curve, and
 	 * that curve sampled evenly over speed / top speed = 0 .. SteeringSampleRange (empty = no curve).
@@ -90,6 +93,8 @@ struct FRaceAIDriverParams
 	/** Track zones: how far ahead the driver notices one (seconds of travel; 0 = not at all) and how far it leaves its line for one (cm). */
 	float ZoneLookAheadTime = 0.f;
 	float ZoneMaxSidestep = 0.f;
+	/** Solid things on the road (a rock) are noticed at least this far ahead (seconds of travel), whatever the difficulty. */
+	float SolidLookAheadTime = 0.f;
 	/** Malware race (see UAIDifficultyData "Malware"); 0 = the driver does not react to the Malware. */
 	float MalwareChaseRange = 0.f;
 	float MalwareClearance = 0.f;
@@ -234,6 +239,21 @@ struct FRaceAIZoneSpot
 	bool bWeakerFurtherOut = false;
 	/** The spot acts on the car's centre, not on its whole body (a mine): the body's width is not added to its reach. */
 	bool bCentreOnly = false;
+	/**
+	 * Something solid (a rock): it is never driven through. The driver goes around it however far that is
+	 * from its line, and slows down when it would not get round in time.
+	 */
+	bool bSolid = false;
+	/**
+	 * Seen from far off and planned for (a rock, a puddle on the road): noticed SolidLookAheadTime ahead
+	 * whatever the difficulty, and gone around however far that is from the driver's line.
+	 */
+	bool bSeenEarly = false;
+	/**
+	 * Of HalfWidth, this much (cm) is spare room around the thing itself: a car that is inside the spare room
+	 * but clear of the thing still counts as past it on that side (it lags its line; it must not turn back in).
+	 */
+	float SpareRoom = 0.f;
 };
 
 /**

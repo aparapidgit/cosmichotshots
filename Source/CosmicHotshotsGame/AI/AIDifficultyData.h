@@ -64,6 +64,14 @@ public:
 	float WallMargin = 250.f;
 
 	/**
+	 * The same for an edge WITHOUT a wall (a cliff, a bridge a car can fall off): the centre of the car stays at
+	 * least this far (cm) from it, hugging included. On a narrow bridge that leaves room for one car only, so
+	 * nobody passes there. Never less than WallMargin.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Line", meta = (ClampMin = "100.0"))
+	float OpenEdgeMargin = 400.f;
+
+	/**
 	 * Gap (cm) between the side of the car and the inside wall the driver aims for through corners, to charge the
 	 * boost meter with a close pass. 0 = never hugs the wall. Smaller = more charge and more risk of touching.
 	 */

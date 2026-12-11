@@ -37,6 +37,10 @@ namespace
 	constexpr float StrandSideDistance = 3000.f;
 	/** A driver takes the road as wide as its narrowest place within this many seconds ahead. */
 	constexpr float WidthLookAheadTime = 1.5f;
+	/** Something solid on the road (a rock) is seen this far ahead (seconds of travel) by every driver: nobody overlooks a rock. */
+	constexpr float SolidLookAheadTime = 3.f;
+	/** Slow ground on the road is driven around with this much (cm) more room than a zone: a car lags its line by a metre or two, and its middle in a puddle already slows it. */
+	constexpr float PatchAvoidMargin = 200.f;
 
 	/** Lap statistics: a car this close ahead (cm along the track) and in the same lane (cm sideways) means driving in a queue behind it. */
 	constexpr float StatsQueueAheadDistance = 2000.f;
@@ -75,6 +79,14 @@ namespace
 	TAutoConsoleVariable<int32> CVarObstacleAwareness(
 		TEXT("ch.AI.ObstacleAwareness"), 1,
 		TEXT("0 = computer drivers do not see the solid things standing on the road (a huge rock), for comparing."), ECVF_Cheat);
+
+	TAutoConsoleVariable<int32> CVarPatchAwareness(
+		TEXT("ch.AI.PatchAwareness"), 1,
+		TEXT("0 = computer drivers do not see slow ground lying on the road (a puddle, a water crossing), for comparing."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarOpenEdgeMargin(
+		TEXT("ch.AI.OpenEdgeMargin"), -1.f,
+		TEXT("Override every computer driver's OpenEdgeMargin (cm kept from an edge without a wall; 0 = as from a wall). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<int32> CVarTrapAwareness(
 		TEXT("ch.AI.TrapAwareness"), 1,
@@ -502,6 +514,13 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 			: Track->GetHalfWidth();
 		Params.TrackHalfWidth = RoadHalfWidth;
 		Params.UsableHalfWidth = FMath::Max(RoadHalfWidth - Data->WallMargin, 0.f);
+		// An edge without a wall anywhere on that stretch: more room is kept on that side.
+		const float OpenMargin = CVarOpenEdgeMargin.GetValueOnAnyThread() >= 0.f ? CVarOpenEdgeMargin.GetValueOnAnyThread() : Data->OpenEdgeMargin;
+		const float OpenInset = FMath::Max(OpenMargin - Data->WallMargin, 0.f);
+		const float OpenLookAhead = static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime;
+		const bool bKnowsPlace = DriverState.TrackDistance >= 0.f && OpenInset > 0.f;
+		Params.OpenEdgeInsetLeft = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, false) ? OpenInset : 0.f;
+		Params.OpenEdgeInsetRight = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, true) ? OpenInset : 0.f;
 	}
 
 	// Difficulty, bent by this driver's personality.
@@ -566,6 +585,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.MistakeSeed = Personality.MistakeSeed;
 	Params.ItemBoxMaxSidestep = Data->ItemBoxMaxSidestep;
 	Params.ZoneLookAheadTime = CVarZoneAwareness.GetValueOnAnyThread() != 0 ? Data->ZoneLookAheadTime : 0.f;
+	Params.SolidLookAheadTime = SolidLookAheadTime;
 	Params.ZoneMaxSidestep = Data->ZoneMaxSidestep;
 	const bool bMalwareAware = CVarMalwareAwareness.GetValueOnAnyThread() != 0;
 	Params.MalwareChaseRange = bMalwareAware ? Data->MalwareChaseRange : 0.f;
@@ -595,6 +615,27 @@ void ARaceAIController::UpdateTrapSpots(float SimTime, float Speed)
 			Spot.HalfLength = Obstacle.Radius;
 			Spot.HalfWidth = Obstacle.Radius;
 			Spot.Kind = ERaceAIZoneKind::Avoid;
+			Spot.bSolid = true;
+			Spot.bSeenEarly = true;
+		}
+	}
+	// Slow ground lying on the road (a puddle): driven around when there is room, as a zone that costs speed.
+	// One that cannot be driven around (a water crossing from wall to wall) is boosted through: a boosting car
+	// is not slowed by it.
+	if (CVarPatchAwareness.GetValueOnAnyThread() != 0)
+	{
+		for (const FTrackPatch& Patch : Track->GetPatches())
+		{
+			FRaceAIZoneSpot& Spot = ZoneSpots.AddDefaulted_GetRef();
+			const float Length = Track->WrappedDelta(Patch.Start, Patch.End);
+			Spot.TrackDistance = Track->WrapDistance(Patch.Start + Length * 0.5f);
+			Spot.LateralOffset = (Patch.LateralMin + Patch.LateralMax) * 0.5f;
+			Spot.HalfLength = Length * 0.5f;
+			Spot.HalfWidth = (Patch.LateralMax - Patch.LateralMin) * 0.5f + PatchAvoidMargin;
+			Spot.SpareRoom = PatchAvoidMargin;
+			Spot.Kind = ERaceAIZoneKind::Avoid;
+			Spot.bBoostThrough = Patch.Surface.BoostCancelShare > 0.f;
+			Spot.bSeenEarly = true;
 		}
 	}
 	const UItemSystemComponent* Items = ItemSystem.Get();

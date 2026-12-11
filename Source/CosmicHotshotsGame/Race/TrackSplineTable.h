@@ -143,6 +143,8 @@ public:
 
 	/** True where the edge on that side has no wall (the car can drive off it). */
 	bool IsEdgeOpen(float Distance, bool bRightSide) const;
+	/** True when the edge on that side has no wall anywhere from Distance to Length (cm) further on. */
+	bool IsEdgeOpenWithin(float Distance, float Length, bool bRightSide) const;
 
 	/** The chasms of the track. */
 	void SetGaps(TArray<FTrackGap> InGaps) { Gaps = MoveTemp(InGaps); }
@@ -167,6 +169,7 @@ public:
 	void SetPatches(TArray<FTrackPatch> InPatches) { Patches = MoveTemp(InPatches); }
 	/** True when the track has slow ground anywhere, beside the road or on it. */
 	bool HasSlowGround() const { return HasStrips() || Patches.Num() > 0; }
+	const TArray<FTrackPatch>& GetPatches() const { return Patches; }
 
 	/** Solid things standing on the road. */
 	void SetObstacles(TArray<FTrackObstacle> InObstacles) { Obstacles = MoveTemp(InObstacles); }
