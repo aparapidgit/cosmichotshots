@@ -19,8 +19,9 @@ Its parts, in driving order from the start line:
 Zones: three Turbo Hubs, and one Energy Dock on the main (longer) road around the Blossom Tree.
 
 Edges (developer decisions): the road has kerbs that are only seen, a car drives over them freely. Past the
-kerb lies TALL GRASS (slow ground; it reaches nearly up to the car, which passes through it) or, on the
-desert side, SAND (as fast as the road; it only raises dust that hides the view). The wall stands at the
+kerb lies ordinary SHORT GRASS (as fast as the road) or, on the desert side, SAND (as fast as the road; it
+only raises dust that hides the view). TALL GRASS (slow ground; it reaches nearly up to the car, which passes
+through it) lies on the inside of the desert sweep and of Windmill Hills, where cutting tempts. The wall stands at the
 outer edge of that ground. Rock stands at the road only at the arch, and the bridge has its railings.
 
 Check it and draw it (no Unreal needed):  python Scripts/build_level_track.py track_01
@@ -34,7 +35,8 @@ ROAD_COLOUR = "#e6dcc6"          # pale stone, as in the concept picture
 DEFAULT_LAPS = 3
 THEME = "Frydis"                 # names the road and kerb materials
 
-GRASS = ("Grass", 12.0)
+GRASS = ("ShortGrass", 12.0)      # ordinary low grass: as fast as the road (developer decision)
+TALL = ("Grass", 12.0)            # tall grass: slow ground, it reaches nearly up to the car
 SAND = ("Sand", 12.0)
 
 FORK_WIDTH_M = 80.0              # both roads and the island between them
@@ -46,7 +48,7 @@ PIECES = [
     straight(200.0, left=GRASS, right=GRASS),
     straight(110.0, rise=6.0, left=GRASS, right=GRASS, zones=[("TurboHub", 40.0, 5.0)], boxes=[95.0]),
     # Desert sweep, uphill.
-    arc(290.0, -100.0, rise=30.0, left=GRASS, right=SAND, boxes=[160.0, 360.0]),
+    arc(290.0, -100.0, rise=30.0, left=TALL, right=SAND, boxes=[160.0, 360.0]),
     # Blossom Tree: the road widens into the fork, the island lies in the corner.
     straight(SOLVE, rise=3.0, width=FORK_WIDTH_M, left=GRASS, right=SAND),
     arc(90.0, -80.0, rise=6.0, width=FORK_WIDTH_M, left=GRASS, right=SAND,
@@ -63,9 +65,9 @@ PIECES = [
     arc(300.0, -22.0, left=GRASS, right=GRASS, boxes=[60.0]),
     straight(SOLVE, left=GRASS, right=GRASS),
     # Windmill Hills, downhill.
-    arc(255.0, -110.0, rise=-23.0, left=GRASS, right=GRASS, boxes=[130.0, 330.0]),
+    arc(255.0, -110.0, rise=-23.0, left=TALL, right=GRASS, boxes=[130.0, 330.0]),
     # Crystal Bridge: 25 m wide, a hump of 4 m, at the end of the corner.
-    arc(200.0, -20.0, left=GRASS, right=GRASS, zones=[("TurboHub", 20.0, 5.0)]),
+    arc(200.0, -20.0, left=TALL, right=GRASS, zones=[("TurboHub", 20.0, 5.0)]),
     arc(200.0, -25.0, width=25.0, rise=4.0),
     arc(200.0, -25.0, width=25.0, rise=-4.0),
     straight(110.0, left=GRASS, right=GRASS, boxes=[40.0]),

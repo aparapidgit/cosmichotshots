@@ -87,6 +87,11 @@ EXTRA_SURFACES = {
     "Sand": {"display_name": "Sand", "colour": (0.76, 0.6, 0.3), "max_speed_multiplier": 1.0, "acceleration_multiplier": 1.0,
              "sink_depth": 0.0, "boost_cancel_share": 1.0, "spray_rate": 30.0, "spray_up_speed": 320.0,
              "spray_side_speed": 260.0, "spray_size": 30.0, "leaves_tracks": False},
+    # Short grass (developer decision): ordinary low grass drives as the road does. Only TALL grass is slow ground:
+    # that is the surface "Grass" of the kit, with its values unchanged.
+    "ShortGrass": {"display_name": "Short grass", "colour": (0.3, 0.62, 0.18), "max_speed_multiplier": 1.0,
+                   "acceleration_multiplier": 1.0, "sink_depth": 0.0, "boost_cancel_share": 1.0, "spray_rate": 6.0,
+                   "spray_up_speed": 120.0, "spray_side_speed": 100.0, "spray_size": 12.0, "leaves_tracks": False},
 }
 # Kerbs: seen only, a car drives over them (developer decision). One block on every second road piece.
 KERB_WIDTH_M, KERB_HEIGHT_M = 0.9, 0.06
@@ -95,7 +100,7 @@ KERB_COLOUR = (1.0, 0.42, 0.05)
 # the kit's 1.5 leaves wedge-shaped gaps between the pieces of the ground beside the road.
 SEGMENT_OVERLAP = 1.8
 
-SURFACE_COLOURS = {"Sand": "#e2b866", "Grass": "#3f9b2f", "Snow": "#e6f0ff", "Mud": "#3a2414", "Water": "#2a62c8"}
+SURFACE_COLOURS = {"Sand": "#e2b866", "ShortGrass": "#8fd06a", "Grass": "#2f7a24", "Snow": "#e6f0ff", "Mud": "#3a2414", "Water": "#2a62c8"}
 ZONE_COLOURS = {"TurboHub": "#19c37d", "EnergyDock": "#28b4e6", "Magnetonium": "#d03030", "DustVortex": "#b06a2a",
                 "SpectralTower": "#7fd47f", "MeteorCluster": "#ff5a1f", "GravityAbyss": "#101018",
                 "WarpGate": "#9b4be0", "ArrowsPad": "#c58af5"}
@@ -114,7 +119,8 @@ def arc(radius, angle, **features):
 
 # Features of a piece (all optional; "at" / "from" / "to" are metres from the piece's start):
 #   width=m             road width on this piece (default: the track's ROAD_WIDTH_M)
-#   left=, right=       "wall" (default), "open" (no wall: a cliff, a platform) or ("Grass", width m): slow ground
+#   left=, right=       "wall" (default), "open" (no wall: a cliff, a platform) or (surface, width m): ground beside
+#                       the road. "Grass" is TALL grass (slow); "ShortGrass" and "Sand" drive as the road does.
 #   rise=m              the road is this much higher at the piece's end (negative: a downhill)
 #   waves=(amplitude m, wavelength m)       wavy road over the piece
 #   concave=m           the edges are this much higher than the middle

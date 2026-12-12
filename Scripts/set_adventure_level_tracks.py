@@ -16,6 +16,7 @@ TRACK_DIR = "/Game/Data/Tracks"
 # Level asset (DA_AdventureLevel_<id>) -> (track definition, laps).
 LEVELS = {
     "S1_L1": ("DA_Track_L01", 3),      # Frydis, "Blossom Valley": 3 laps (developer decision)
+    "S1_L2": ("DA_Track_L02", 3),      # Crystal Falls: 3 laps (the track's default)
 }
 
 
