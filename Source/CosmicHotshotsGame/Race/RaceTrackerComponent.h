@@ -36,6 +36,8 @@ struct FRaceStepRacer
 	/** Position in the lap along the track line (cm) and sideways from it (cm, positive = right). */
 	float TrackDistance = 0.f;
 	float LateralOffset = 0.f;
+	/** The line of the track the car is on: 0 = the main one, 1.. = a branch. LateralOffset is from that line. */
+	int32 Line = 0;
 	/** Speed along the track (cm/s). */
 	float ProgressSpeed = 0.f;
 	FRaceGap GapToCarAhead;

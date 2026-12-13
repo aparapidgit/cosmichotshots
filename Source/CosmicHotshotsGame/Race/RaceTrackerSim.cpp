@@ -57,6 +57,7 @@ namespace
 		Racer.bInitialised = true;
 		Racer.TrackDistance = Projection.Distance;
 		Racer.LateralOffset = Projection.LateralOffset;
+		Racer.Line = Projection.Line;
 		// The back half of the lap counts as "behind the start line" (the grid).
 		Racer.Progress = Projection.Distance > LapLength * 0.5f ? Projection.Distance - LapLength : Projection.Distance;
 		Racer.PrevProgress = Racer.Progress;
@@ -462,12 +463,13 @@ void FRaceTrackerSim::Step(FRaceTrackerState& State, const FTrackSplineTable& Tr
 			continue;
 		}
 
-		const FTrackProjection Projection = Track.ProjectNear(Location, Racer.TrackDistance, Params.ProjectionWindow, Params.ReacquireDistance);
+		const FTrackProjection Projection = Track.ProjectNear(Location, Racer.TrackDistance, Params.ProjectionWindow, Params.ReacquireDistance, Racer.Line);
 		const float Delta = Track.WrappedDelta(Racer.TrackDistance, Projection.Distance);
 		Racer.PrevProgress = Racer.Progress;
 		Racer.Progress += Delta;
 		Racer.TrackDistance = Projection.Distance;
 		Racer.LateralOffset = Projection.LateralOffset;
+		Racer.Line = Projection.Line;
 		Racer.ProgressSpeed = StepSeconds > 0.0 ? static_cast<float>(Delta / StepSeconds) : 0.f;
 
 		RecordBuckets(Racer, Params, LapLength, State.RaceTime, StepSeconds);

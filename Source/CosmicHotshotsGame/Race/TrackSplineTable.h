@@ -26,7 +26,35 @@ struct FTrackProjection
 	float SelectionDistance = 0.f;
 	/** Driving direction of the track at that point (unit vector). */
 	FVector Direction = FVector::ForwardVector;
+	/** Which line the place is on: 0 = the main line, 1.. = a branch (see FTrackBranchLine). */
+	int32 Line = 0;
 	bool bValid = false;
+};
+
+/**
+ * A branch: a second road that leaves the main line at MainStart and comes back to it at MainEnd, with a
+ * line, a width and corners of its own. A place on it is still given as a distance along the MAIN line (so
+ * laps, gates, places and gaps need no second measure) plus the branch's line number: the branch's own
+ * length is mapped onto the main stretch it replaces, one to one near its two ends (where the roads run
+ * side by side) and stretched or squeezed in between. A car changes line only near the two ends.
+ */
+struct FTrackBranchLine
+{
+	/** Where it leaves and rejoins the main line (cm along the main line; never across the start line). */
+	float MainStart = 0.f;
+	float MainEnd = 0.f;
+	/** How far from each end (cm along the branch) a car may change between this line and the main one. */
+	float JunctionLength = 0.f;
+	/** The branch's own length (cm). */
+	float Length = 0.f;
+	TArray<FVector> Points;
+	/** Distance of each point from the branch's first point. */
+	TArray<float> Distances;
+	/** Unit direction of each segment (one fewer than the points). */
+	TArray<FVector> Directions;
+	TArray<float> Curvatures;
+	/** Half of the road's width at each point. */
+	TArray<float> HalfWidths;
 };
 
 /** What a slow surface does to a car on it: a plain copy of UTrackSurfaceDefinition for the physics step. */
@@ -108,13 +136,27 @@ public:
 	/** Difference To - From wrapped into -LapLength/2..+LapLength/2 (shortest way around the loop). */
 	float WrappedDelta(float From, float To) const;
 
-	FTrackFrame GetFrameAtDistance(float Distance) const;
+	/**
+	 * Adds a branch (see FTrackBranchLine); call after Build. Points: from the place on the main line where it
+	 * leaves to the place where it rejoins, in driving order. Returns its line number (1..), or 0 when refused.
+	 */
+	int32 AddBranch(float MainStart, float MainEnd, TArray<FVector> InPoints, TArray<float> InHalfWidths, float JunctionLength);
+	bool HasBranches() const { return Branches.Num() > 0; }
+	int32 GetNumBranches() const { return Branches.Num(); }
+	/** True when a place given as a distance and a line number lies on that branch (not on the main line). */
+	bool IsOnBranch(float Distance, int32 Line) const { return FindBranch(Distance, Line) != nullptr; }
+	/** The branch with a line number (1..), or nullptr: where it leaves and rejoins the main line, its junction length. */
+	const FTrackBranchLine* GetBranch(int32 Line) const { return Branches.IsValidIndex(Line - 1) ? &Branches[Line - 1] : nullptr; }
+
+	// Every question about the road's shape takes the line the car is on. Line 0, or a distance outside the
+	// branch's stretch, answers for the main line.
+	FTrackFrame GetFrameAtDistance(float Distance, int32 Line = 0) const;
 
 	/**
 	 * How sharply the track turns at a distance, in radians per cm, smoothed over a short stretch.
 	 * Positive = right-hand turn, negative = left-hand turn, 0 = straight. Corner radius = 1 / |curvature|.
 	 */
-	float GetCurvatureAtDistance(float Distance) const;
+	float GetCurvatureAtDistance(float Distance, int32 Line = 0) const;
 
 	/**
 	 * Half of the road's width in cm (centre line to the road edge) where the track says nothing else: the
@@ -136,15 +178,15 @@ public:
 	bool HasRoadShape() const { return RoadHalfWidths.Num() > 0; }
 
 	/** Half of the road's width (cm) at a distance. */
-	float GetHalfWidthAt(float Distance) const;
+	float GetHalfWidthAt(float Distance, int32 Line = 0) const;
 
 	/** The smallest half width (cm) from a distance on over Length cm (a driver looking ahead for a narrowing). */
-	float GetNarrowestHalfWidth(float Distance, float Length) const;
+	float GetNarrowestHalfWidth(float Distance, float Length, int32 Line = 0) const;
 
 	/** True where the edge on that side has no wall (the car can drive off it). */
-	bool IsEdgeOpen(float Distance, bool bRightSide) const;
+	bool IsEdgeOpen(float Distance, bool bRightSide, int32 Line = 0) const;
 	/** True when the edge on that side has no wall anywhere from Distance to Length (cm) further on. */
-	bool IsEdgeOpenWithin(float Distance, float Length, bool bRightSide) const;
+	bool IsEdgeOpenWithin(float Distance, float Length, bool bRightSide, int32 Line = 0) const;
 
 	/** The chasms of the track. */
 	void SetGaps(TArray<FTrackGap> InGaps) { Gaps = MoveTemp(InGaps); }
@@ -179,20 +221,21 @@ public:
 	float GetStripWidth(float Distance, bool bRightSide) const;
 
 	/** Centre line to the wall (cm) on the side LateralOffset points to: the road half width plus the strip there. */
-	float GetEdgeHalfWidth(float Distance, float LateralOffset) const;
+	float GetEdgeHalfWidth(float Distance, float LateralOffset, int32 Line = 0) const;
 
 	/** The slow surface under a spot of the track, or null on the road (and on a track without strips). */
-	const FTrackSurfaceParams* GetSurfaceAt(float Distance, float LateralOffset) const;
+	const FTrackSurfaceParams* GetSurfaceAt(float Distance, float LateralOffset, int32 Line = 0) const;
 
-	/** Searches the whole loop. */
+	/** Searches the whole loop, branches included. */
 	FTrackProjection Project(const FVector& Location) const;
 
 	/**
 	 * Searches only HintDistance +- Window. Close parts of the track (S-kink next to the chicane)
 	 * can never be mistaken for each other this way. When the result lies farther than
 	 * ReacquireDistance from the line (teleport, lost track), the whole loop is searched instead.
+	 * HintLine = the line the car was on: it stays on that line and changes only near a branch's two ends.
 	 */
-	FTrackProjection ProjectNear(const FVector& Location, float HintDistance, float Window, float ReacquireDistance) const;
+	FTrackProjection ProjectNear(const FVector& Location, float HintDistance, float Window, float ReacquireDistance, int32 HintLine = 0) const;
 
 private:
 	static constexpr int32 MinPoints = 3;
@@ -200,6 +243,14 @@ private:
 	/** Closest point on segment Index (Points[Index] -> Points[Index + 1], wrapping). */
 	FTrackProjection ProjectOnSegment(int32 Index, const FVector& Location) const;
 	int32 SegmentAtDistance(float Distance) const;
+
+	/** The branch a place is on, or null for the main line. */
+	const FTrackBranchLine* FindBranch(float Distance, int32 Line) const;
+	/** A distance along the main line, inside a branch's stretch, as a distance along the branch, and back. */
+	float ToBranchDistance(const FTrackBranchLine& Branch, float Distance) const;
+	float ToMainDistance(const FTrackBranchLine& Branch, float BranchDistance) const;
+	/** Closest point on a branch, searched between two of its own distances. */
+	FTrackProjection ProjectOnBranch(int32 BranchIndex, const FVector& Location, float FromBranchDistance, float ToBranchDistance, float& OutBranchDistance) const;
 
 	TArray<FVector> Points;
 	/** Distance of each point from the start; one extra entry = LapLength (closing segment). */
@@ -224,4 +275,6 @@ private:
 	TArray<FTrackGap> Gaps;
 	TArray<FTrackPatch> Patches;
 	TArray<FTrackObstacle> Obstacles;
+	/** Line number - 1 = index. */
+	TArray<FTrackBranchLine> Branches;
 };

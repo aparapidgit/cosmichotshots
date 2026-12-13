@@ -119,6 +119,35 @@ struct FTrackObstacleSpot
 	float Radius = 500.f;
 };
 
+/**
+ * A branch: a second road that leaves the main road at one place and comes back to it further on (a short
+ * cut through the middle, a tunnel). It has a line of its own; see FTrackBranchLine.
+ */
+USTRUCT(BlueprintType)
+struct FTrackBranchSpan
+{
+	GENERATED_BODY()
+
+	/** Where it leaves and rejoins the main road (cm along the spline). It never crosses the start line. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Branch")
+	float StartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Branch")
+	float EndDistance = 0.f;
+
+	/** The branch's centre line in the world, from the place where it leaves to the place where it rejoins, a point every 2 m or so. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Branch")
+	TArray<FVector> Points;
+
+	/** Half of the branch road's width (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Branch", meta = (ClampMin = "100.0"))
+	float HalfWidth = 600.f;
+
+	/** How far from each of its ends (cm) the branch runs beside the main road: there a car may change between the two. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Branch", meta = (ClampMin = "0.0"))
+	float JunctionLength = 4000.f;
+};
+
 USTRUCT(BlueprintType)
 struct FTrackStripSpan
 {
@@ -219,6 +248,10 @@ protected:
 	/** Chasms: stretches with no road. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
 	TArray<FTrackGapSpan> Gaps;
+
+	/** Roads that leave the main road and come back to it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")
+	TArray<FTrackBranchSpan> Branches;
 
 	/** Strips of slow ground beside the road. Where a side has none, the wall stands at the road edge. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Track")

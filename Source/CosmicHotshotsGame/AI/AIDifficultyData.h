@@ -189,6 +189,14 @@ public:
 	float DriftInsideRoom = 0.f;
 
 	/**
+	 * A drifted corner tighter than this radius (cm) is braked for all the same, down to the share of the cruise
+	 * speed that its radius is of this one (a hairpin of 19 to 30 m cannot be drifted at full speed).
+	 * 0 = a drifted corner is never braked for. Override ch.AI.DriftBrakeRadius.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost", meta = (EditCondition = "bUseDrift", ClampMin = "0.0"))
+	float DriftBrakeRadius = 0.f;
+
+	/**
 	 * Extra room to the wall the car is moving towards, as seconds of its own sideways speed (at 11 m/s
 	 * sideways, 0.2 s keeps 2.2 m more than WallMargin). A car crossing the track quickly overshoots its line
 	 * by about that much. 0 = WallMargin alone.
@@ -236,6 +244,13 @@ public:
 	/** Share of races in which this driver times its throttle at the start well enough for the start boost (0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Start", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float StartBoostChance = 0.5f;
+
+	/**
+	 * Share of the forks at which this driver takes the branch (a short cut with a line of its own) instead of
+	 * the main road (0..1). Drawn per driver, lap and branch from the driver's seed. Override ch.AI.BranchChance.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Racing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BranchChance = 0.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drift and boost")
 	bool bUseBoost = true;

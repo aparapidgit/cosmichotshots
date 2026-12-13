@@ -90,8 +90,14 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 	// Where the car is on the track.
 	const FTrackProjection Projection = TrackDistance < 0.f
 		? Track->Project(Location)
-		: Track->ProjectNear(Location, TrackDistance, ZoneProjectionWindow, ZoneReacquireDistance);
+		: Track->ProjectNear(Location, TrackDistance, ZoneProjectionWindow, ZoneReacquireDistance, TrackLine);
 	TrackDistance = Projection.Distance;
+	TrackLine = Projection.Line;
+	if (Track->IsOnBranch(TrackDistance, TrackLine))
+	{
+		// Zones stand on the main line: a car on a branch is at none of them.
+		return Result;
+	}
 	const FVector Along = Projection.Direction.GetSafeNormal2D();
 	const FVector Right(-Along.Y, Along.X, 0.0);
 

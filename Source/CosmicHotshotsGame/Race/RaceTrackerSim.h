@@ -60,6 +60,8 @@ struct FRacerSimState
 
 	float TrackDistance = 0.f;
 	float LateralOffset = 0.f;
+	/** The line of the track the car is on: 0 = the main one, 1.. = a branch. LateralOffset is from that line. */
+	int32 Line = 0;
 	double Progress = 0.0;
 	double PrevProgress = 0.0;
 	/** Progress change per second over the last step (cm/s). */

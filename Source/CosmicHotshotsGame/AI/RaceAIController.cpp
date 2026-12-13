@@ -37,6 +37,10 @@ namespace
 	constexpr float StrandSideDistance = 3000.f;
 	/** A driver takes the road as wide as its narrowest place within this many seconds ahead. */
 	constexpr float WidthLookAheadTime = 1.5f;
+	// Branches: how far before a fork (cm) the driver settles on that fork's branch, and the key that makes
+	// every lap its own draw.
+	constexpr float BranchChoiceAhead = 40000.f;
+	constexpr int32 BranchDrawLapKey = 16;
 	/** Something solid on the road (a rock) is seen this far ahead (seconds of travel) by every driver: nobody overlooks a rock. */
 	constexpr float SolidLookAheadTime = 3.f;
 	/** Slow ground on the road is driven around with this much (cm) more room than a zone: a car lags its line by a metre or two, and its middle in a puddle already slows it. */
@@ -153,6 +157,10 @@ namespace
 	TAutoConsoleVariable<float> CVarStyleFighter(
 		TEXT("ch.AI.Style.Fighter"), -1.f, TEXT("Test helper: every computer driver's Fighter trait (0..1). Negative = the character's."), ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarBranchChance(
+		TEXT("ch.AI.BranchChance"), -1.f,
+		TEXT("Share of the forks at which a computer driver takes the branch (0..1). Negative = the difficulty's value."));
+
 	TAutoConsoleVariable<float> CVarOpenEdgeMargin(
 		TEXT("ch.AI.OpenEdgeMargin"), -1.f,
 		TEXT("Override every computer driver's OpenEdgeMargin (cm kept from an edge without a wall; 0 = as from a wall). Negative = the difficulty's own value."), ECVF_Cheat);
@@ -231,6 +239,10 @@ namespace
 	TAutoConsoleVariable<int32> CVarDriftNoBrake(
 		TEXT("ch.AI.DriftNoBrake"), -1,
 		TEXT("Override every computer driver's bDriftWithoutBraking (1 = no braking for a corner it drifts, 0 = brakes as for any corner). Negative = the difficulty's own value."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarDriftBrakeRadius(
+		TEXT("ch.AI.DriftBrakeRadius"), -1.f,
+		TEXT("Override every computer driver's DriftBrakeRadius (cm: a drifted corner tighter than this is braked for; 0 = never). Negative = the difficulty's own value."), ECVF_Cheat);
 
 	TAutoConsoleVariable<float> CVarDriftInsideRoom(
 		TEXT("ch.AI.DriftInsideRoom"), -1.f,
@@ -587,7 +599,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	{
 		// The road from here to where the car is in WidthLookAheadTime seconds: a narrowing ahead already counts.
 		const float RoadHalfWidth = DriverState.TrackDistance >= 0.f
-			? Track->GetNarrowestHalfWidth(DriverState.TrackDistance, static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime)
+			? Track->GetNarrowestHalfWidth(DriverState.TrackDistance, static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime, DriverState.DriveLine)
 			: Track->GetHalfWidth();
 		Params.TrackHalfWidth = RoadHalfWidth;
 		// (A safe driver keeps more room to the wall.)
@@ -596,7 +608,8 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 		const float OpenMargin = CVarOpenEdgeMargin.GetValueOnAnyThread() >= 0.f ? CVarOpenEdgeMargin.GetValueOnAnyThread() : Data->OpenEdgeMargin;
 		const float OpenInset = FMath::Max(OpenMargin - Data->WallMargin, 0.f);
 		const float OpenLookAhead = static_cast<float>(Context.Velocity.Size()) * WidthLookAheadTime;
-		const bool bKnowsPlace = DriverState.TrackDistance >= 0.f && OpenInset > 0.f;
+		// (A driver turning into a branch goes THROUGH the opening in the main road's wall, which counts as an open edge.)
+		const bool bKnowsPlace = DriverState.TrackDistance >= 0.f && OpenInset > 0.f && DriverState.DriveLine == 0;
 		Params.OpenEdgeInsetLeft = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, false) ? OpenInset : 0.f;
 		Params.OpenEdgeInsetRight = bKnowsPlace && Track->IsEdgeOpenWithin(DriverState.TrackDistance, OpenLookAhead, true) ? OpenInset : 0.f;
 	}
@@ -642,6 +655,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 	Params.bDriftWithoutBraking = CVarDriftNoBrake.GetValueOnAnyThread() >= 0 ? CVarDriftNoBrake.GetValueOnAnyThread() != 0 : Data->bDriftWithoutBraking;
 	Params.WallApproachTime = CVarWallApproachTime.GetValueOnAnyThread() >= 0.f ? CVarWallApproachTime.GetValueOnAnyThread() : Data->WallApproachTime;
 	Params.DriftInsideRoom = CVarDriftInsideRoom.GetValueOnAnyThread() >= 0.f ? CVarDriftInsideRoom.GetValueOnAnyThread() : Data->DriftInsideRoom;
+	Params.DriftBrakeRadius = CVarDriftBrakeRadius.GetValueOnAnyThread() >= 0.f ? CVarDriftBrakeRadius.GetValueOnAnyThread() : Data->DriftBrakeRadius;
 	Params.DriftWallRelease = CVarDriftWallRelease.GetValueOnAnyThread() >= 0.f ? CVarDriftWallRelease.GetValueOnAnyThread() : Data->DriftWallRelease;
 	Params.bUseStrongDrift = CVarStrongDrift.GetValueOnAnyThread() >= 0 ? CVarStrongDrift.GetValueOnAnyThread() != 0 : Data->bUseStrongDrift;
 	Params.StrongDriftMinCornerTime = Data->StrongDriftMinCornerTime;
@@ -996,12 +1010,14 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 		for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
 		{
 			const FRaceStepRacer& Racer = Race.Racers[Id];
-			if (Id == RacerId || !Racer.bInRace)
+			// A car on another line (a branch against the main road) is on another road: it is not in the way.
+			if (Id == RacerId || !Racer.bInRace || Racer.Line != DriverState.Line)
 			{
 				continue;
 			}
 			FRaceAIOtherCar& Other = OtherCars.AddDefaulted_GetRef();
 			Other.RacerId = Id;
+			Other.Line = Racer.Line;
 			Other.TrackDistance = Racer.TrackDistance;
 			Other.LateralOffset = Racer.LateralOffset;
 			Other.Speed = Racer.ProgressSpeed;
@@ -1064,7 +1080,45 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	Input.Zones = ZoneSpots;
 	Input.Gates = GateSpots;
 
-	const FVehicleInputState Out = FRaceAIDriverSim::Step(*Track, BuildParams(Context), Input, DriverState);
+	FRaceAIDriverParams StepParams = BuildParams(Context);
+	if (Track->HasBranches())
+	{
+		// Which branch this driver takes at the fork ahead: drawn once per driver, lap and branch.
+		const float Chance = CVarBranchChance.GetValueOnAnyThread() >= 0.f ? CVarBranchChance.GetValueOnAnyThread() : GetDifficulty()->BranchChance;
+		for (int32 Line = 1; Line <= Track->GetNumBranches(); ++Line)
+		{
+			FRandomStream Draw(static_cast<int32>(HashCombineFast(::GetTypeHash(Personality.MistakeSeed), ::GetTypeHash(Input.Lap * BranchDrawLapKey + Line))));
+			if (Draw.FRand() < Chance)
+			{
+				// (The driver sim plans along it only near that fork, so naming several is fine: the first ahead counts.)
+				const FTrackBranchLine* Branch = Track->GetBranch(Line);
+				const float PastFork = DriverState.TrackDistance >= 0.f ? Track->WrappedDelta(Branch->MainStart, DriverState.TrackDistance) : 0.f;
+				if (StepParams.BranchChoice == 0 || (PastFork > -BranchChoiceAhead && PastFork < Branch->MainEnd - Branch->MainStart))
+				{
+					StepParams.BranchChoice = Line;
+				}
+			}
+		}
+		// On a branch, or turning into one: what lies on the stretch of main road beside it is not on this
+		// driver's road (boxes, zones, mines, rocks, puddles; a branch has none of its own).
+		const int32 OnLine = DriverState.DriveLine;
+		if (const FTrackBranchLine* Branch = Track->GetBranch(OnLine))
+		{
+			const float Span = Branch->MainEnd - Branch->MainStart;
+			const auto IsBeside = [this, Branch, Span](float SpotDistance)
+			{
+				const float Along = Track->WrappedDelta(Branch->MainStart, SpotDistance);
+				return Along >= 0.f && Along <= Span;
+			};
+			for (FRaceAIBoxSpot& Box : BoxSpots)
+			{
+				Box.bActive = Box.bActive && !IsBeside(Box.TrackDistance);
+			}
+			ZoneSpots.RemoveAll([&IsBeside](const FRaceAIZoneSpot& Spot) { return IsBeside(Spot.TrackDistance); });
+			Input.Zones = ZoneSpots;
+		}
+	}
+	const FVehicleInputState Out = FRaceAIDriverSim::Step(*Track, StepParams, Input, DriverState);
 
 	// Stuck and backing off did not help (or off the track): put the car back on the track.
 	const UAIDifficultyData* Data = GetDifficulty();
@@ -1079,7 +1133,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 	RecoveryParams.FallEdgeInset = FallEdgeInset;
 	RecoveryParams.FallGapReach = FallGapReach;
 	PendingRespawn = Recovery.Step(*Track, RecoveryParams, Context.Location, Context.Rotation, DriverState.TrackDistance, DriverState.LateralOffset,
-		Track->GetHalfWidthAt(DriverState.TrackDistance),
+		Track->GetHalfWidthAt(DriverState.TrackDistance, DriverState.Line),
 		[this, &RecoveryParams](float SpotDistance, float Lateral)
 		{
 			for (const FRaceAIOtherCar& Other : OtherCars)
@@ -1092,7 +1146,7 @@ FVehicleInputState ARaceAIController::GetStepInput(const FVehicleStepInputContex
 			}
 			return false;
 		},
-		Context.DeltaTime);
+		Context.DeltaTime, false, DriverState.Line);
 #if !UE_BUILD_SHIPPING
 	// Test helper: throw the driver with racer id 1 far off the track once, to check that it is put back.
 	const float StrandAt = CVarStrandAt.GetValueOnAnyThread();

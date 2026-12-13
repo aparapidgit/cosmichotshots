@@ -176,6 +176,8 @@ private:
 	TSharedPtr<const FTrackSplineTable> AutopilotTrack;
 	/** Test helper: the autopilot's last distance along the track line, negative = not placed yet. */
 	float AutopilotDistance = -1.f;
+	/** The line of the track the autopilot's car is on (0 = the main one). */
+	int32 AutopilotLine = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPrimitiveComponent> UpdatedBody;

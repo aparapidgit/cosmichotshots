@@ -44,6 +44,9 @@ ESTIMATE_SPEED_MPS = 44.0
 LAP_MIN_M, LAP_MAX_M = 2000.0, 2600.0         # a lap of about 45 to 60 s
 MIN_RADIUS_M = 35.0               # computer drivers were measured down to this radius ...
 MIN_ROAD_WIDTH_M = 12.0           # ... and this road width
+GRID_POINTS_RADIUS_M = 150.0
+JUMP_HUB_SPACING_M = 8.1            # a little more than a Turbo Hub's width, so two pads never count together
+GRID_POINTS_M = 43.0              # a track from points: the four rows themselves (the last one 42 m behind the line)
 GRID_STRAIGHT_M = 70.0            # before the line: the grid (4 rows, 14 m apart), straight, default width, walls
 WIDTH_TAPER_PER_M = 6.7           # metres of taper per metre of change of the half width (6 m over 40 m on Track_Elements)
 WIDTH_TAPER_MIN_M = 20.0
@@ -79,6 +82,23 @@ CONCAVE_PUDDLE_CLEAR_M = 100.0    # drivers going early around a puddle tipped o
 CROSSING_MIN_HEIGHT_M = 8.0       # between two levels of a track that crosses over itself
 CROSSING_MIN_ALONG_M = 150.0      # places nearer than this along the lap are neighbours, not a crossing
 WALL_THICK_M = 1.0
+# A track from POINTS (the developer's centre line: level_tracks/data/<file>.csv, columns x, y, z, width, air;
+# metres, x ahead at the start line, y to the right).
+POINT_CURVE_WINDOW_M = 8.0        # a place's radius is measured over this much road before and after it
+POINT_STRAIGHT_RADIUS_M = 1500.0  # gentler than this counts as straight
+POINT_WIDTH_STEP_M = 0.5          # the road's width is followed in steps of this size
+POINT_JUMP_WALL_BEFORE_M = 60.0
+POINT_JUMP_WALL_AFTER_GAPS = 3.0   # high walls after a jump: this many times the chasm's length
+POINT_JUMP_WALL_M = 16.0           # with ramps of 8 and 9 m
+BOX_AUTO_SPACING_M = 260.0        # BOXES = "auto": a row about this often, where the rules allow one
+BRANCH_SAMPLE_M = 2.0             # a branch's centre line is a point every 2 m
+BRANCH_JUNCTION_EXTRA_M = 5.0     # past the place where a branch's road has left the main road
+BRANCH_MIN_LENGTH_M = 80.0
+BRANCH_CLEAR_M = 2.0              # between a branch's wall and the main road's wall, away from its two ends
+BRANCH_OPENING_BEFORE_M = 4.5     # the main wall's opening for a branch starts this far before the branch's road reaches it
+BRANCH_OPENING_AFTER_M = 0.5
+BRANCH_WALL_INTO_MAIN_M = 0.5     # a branch's wall starts this far inside the main road's edge
+BRANCH_ROAD_LIFT_M = 0.006        # a branch's road lies this much above the main road where the two overlap
 
 # Ground beside or on the road. Sand drives as the road does (developer decision): it only raises dust.
 # Surfaces the kit's own script (create_surface_assets.py) does not write yet: created here when missing.
@@ -136,6 +156,20 @@ class TrackError(Exception):
     pass
 
 
+def _read_points(file_name):
+    """Rows (x, y, z, width, air) of a points file in level_tracks/data."""
+    path = os.path.join(SCRIPT_DIR, TRACKS_PACKAGE, "data", file_name)
+    rows = []
+    with open(path) as handle:
+        for number, text in enumerate(handle):
+            if number == 0 or not text.strip():
+                continue
+            rows.append([float(value) for value in text.split(",")[:5]])
+    if len(rows) < 10:
+        raise TrackError("%s: no points" % file_name)
+    return rows
+
+
 # ---------------------------------------------------------------- compiling a track
 class Track(object):
     """A piece list compiled into the centre line and the kit's lists."""
@@ -147,10 +181,317 @@ class Track(object):
         self.road_colour = getattr(spec, "ROAD_COLOUR", "#8a8a8a")
         self.default_laps = int(getattr(spec, "DEFAULT_LAPS", 3))
         self.theme = getattr(spec, "THEME", spec.NAME)
-        self.pieces = [dict(piece) for piece in spec.PIECES]
-        self._solve_lengths()
-        self._trace()
-        self._collect()
+        self.spec = spec
+        self.from_points = hasattr(spec, "CENTRE_LINE")
+        self.centre_line = None
+        if self.from_points:
+            self.pieces, self.starts = [], []
+            self._trace_points(spec.CENTRE_LINE)
+            self._collect_points(spec)
+        else:
+            self.pieces = [dict(piece) for piece in spec.PIECES]
+            self._solve_lengths()
+            self._trace()
+            self._collect()
+        self.branches = [self._branch(index, dict(spec_branch)) for index, spec_branch in enumerate(getattr(spec, "BRANCHES", ()))]
+
+    # -- branches
+    def _pose(self, s):
+        _, x, y, heading, _, _ = self.sample(s)
+        return x, y, heading
+
+    def _branch(self, index, spec):
+        """
+        A branch: a road of its own from the main line at leave_at to the main line at join_at. Its pieces start
+        along the main road's direction and must end along it; two of its straights are SOLVE, as for the loop.
+        Returns its centre line (a point every BRANCH_SAMPLE_M), the stretch at each end where it runs on or
+        beside the main road, and where the main road's wall is left open for it.
+        """
+        leave, join, half = float(spec["leave_at"]), float(spec["join_at"]), float(spec.get("width", MIN_ROAD_WIDTH_M)) * 0.5
+        name = "branch %d" % (index + 1)
+        if not 0.0 < leave < join < self.length:
+            raise TrackError("%s: it must leave after the start line and rejoin before it (leave_at %.0f, join_at %.0f)" % (name, leave, join))
+        if "points" in spec:
+            return self._finish_branch(dict(self._branch_from_points(spec["points"]), index=index, leave=leave, join=join, pieces=[]), name)
+        pieces = [dict(piece) for piece in spec["pieces"]]
+        x0, y0, h0 = self._pose(leave)
+        x1, y1, h1 = self._pose(join)
+
+        # The fixed pieces from the start pose; the two SOLVE straights close the gap to the end pose.
+        heading, x, y, unknown = h0, x0, y0, []
+        for piece in pieces:
+            if piece["kind"] == "line":
+                if piece["length"] == SOLVE:
+                    unknown.append((piece, heading))
+                else:
+                    x += piece["length"] * math.cos(heading)
+                    y += piece["length"] * math.sin(heading)
+            else:
+                turn = math.radians(piece["angle"])
+                sign = 1.0 if turn >= 0.0 else -1.0
+                x += piece["radius"] * sign * (math.sin(heading + turn) - math.sin(heading))
+                y -= piece["radius"] * sign * (math.cos(heading + turn) - math.cos(heading))
+                heading += turn
+        off = math.degrees(heading - h1) % 360.0
+        if min(off, 360.0 - off) > 0.01:
+            raise TrackError("%s: its pieces end %.2f degrees off the main road's direction at %.0f m" % (name, min(off, 360.0 - off), join))
+        if len(unknown) != 2:
+            raise TrackError("%s: exactly two of its straights must be marked SOLVE (found %d)" % (name, len(unknown)))
+        (first, a1), (second, a2) = unknown
+        det = math.cos(a1) * math.sin(a2) - math.sin(a1) * math.cos(a2)
+        if abs(det) < 1e-6:
+            raise TrackError("%s: its two SOLVE straights point the same way" % name)
+        dx, dy = x1 - x, y1 - y
+        l1 = (dx * math.sin(a2) - dy * math.cos(a2)) / det
+        l2 = (dy * math.cos(a1) - dx * math.sin(a1)) / det
+        if l1 < 1.0 or l2 < 1.0:
+            raise TrackError("%s: it reaches %.0f m only with a straight of %.1f m and one of %.1f m: change its fixed pieces" % (name, join, l1, l2))
+        first["length"], second["length"] = l1, l2
+
+        points, radii = [], []
+        heading, x, y, d = h0, x0, y0, 0.0
+        for piece in pieces:
+            length = self._piece_length(piece)
+            count = max(1, int(round(length / BRANCH_SAMPLE_M)))
+            step = length / count
+            turn = math.radians(piece["angle"]) / count if piece["kind"] == "arc" else 0.0
+            radius = piece["radius"] if piece["kind"] == "arc" else float("inf")
+            for _ in range(count):
+                points.append((d, x, y, heading))
+                radii.append(radius)
+                chord = step if turn == 0.0 else 2.0 * radius * math.sin(abs(turn) / 2.0)
+                x += chord * math.cos(heading + turn / 2.0)
+                y += chord * math.sin(heading + turn / 2.0)
+                heading += turn
+                d += step
+        points.append((d, x1, y1, h1))
+        radii.append(float("inf"))
+        return self._finish_branch({"index": index, "leave": leave, "join": join, "half": half, "pieces": pieces, "points": points,
+                                    "length": d, "min_radius": min(radii)}, name)
+
+    def _branch_from_points(self, file_name):
+        """A branch whose centre line is given as points (same columns as a track's): a point every BRANCH_SAMPLE_M."""
+        rows = _read_points(file_name)
+        cum = [0.0]
+        for a, b in zip(rows, rows[1:]):
+            cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+        total = cum[-1]
+        count = max(2, int(round(total / BRANCH_SAMPLE_M)))
+        flat, heights = [], []
+        for i in range(count + 1):
+            d = total * i / count
+            j = min(len(rows) - 2, max(0, bisect.bisect_right(cum, d) - 1))
+            f = (d - cum[j]) / max(1e-9, cum[j + 1] - cum[j])
+            flat.append((d, rows[j][0] + (rows[j + 1][0] - rows[j][0]) * f, rows[j][1] + (rows[j + 1][1] - rows[j][1]) * f))
+            heights.append(rows[j][2] + (rows[j + 1][2] - rows[j][2]) * f)
+        points, radii = [], []
+        reach = max(1, int(round(POINT_CURVE_WINDOW_M / BRANCH_SAMPLE_M)))
+        for i, (d, x, y) in enumerate(flat):
+            a, b = flat[max(0, i - 1)], flat[min(count, i + 1)]
+            points.append((d, x, y, math.atan2(b[2] - a[2], b[1] - a[1])))
+        for i in range(len(points)):
+            a, b = points[max(0, i - reach)], points[min(count, i + reach)]
+            turn = abs((b[3] - a[3] + math.pi) % (2.0 * math.pi) - math.pi)
+            radii.append((b[0] - a[0]) / turn if turn > 1e-6 else float("inf"))
+        return {"half": sum(row[3] for row in rows) / len(rows) * 0.5, "points": points, "length": total,
+                "min_radius": min(radii), "heights": heights}
+
+    def _finish_branch(self, branch, name):
+        """What every branch needs besides its centre line: where it runs beside the main road, and the wall openings."""
+        leave, join, half, points, d = branch["leave"], branch["join"], branch["half"], branch["points"], branch["length"]
+
+        # How far from each end its road still touches the main road: there a car may change between the two.
+        def touches(point):
+            lateral, s = self.lateral_near(point[1], point[2], leave - 20.0, join + 20.0)
+            return abs(lateral) < self.edge(s, "R" if lateral > 0.0 else "L") + half
+        from_start = next((p[0] for p in points if not touches(p)), d)
+        from_end = next((d - p[0] for p in reversed(points) if not touches(p)), d)
+        branch["junction"] = min(max(from_start, from_end) + BRANCH_JUNCTION_EXTRA_M, d * 0.45)
+        branch["apart"] = (from_start, d - from_end)
+
+        # The main road's wall is left out where the branch's road passes through it.
+        for sign, side in ((-1.0, "L"), (1.0, "R")):
+            for around, reach in ((leave, from_start), (join, from_end)):
+                hit = [s for s in self._stations(around - reach - 40.0, around + reach + 40.0, BRANCH_SAMPLE_M)
+                       if self._distance_to(points, *self.point(s, sign * self.edge(s, side))) < half]
+                if hit:
+                    # The kit builds a wall piece from each place that is not open to the next one (4 m on): the
+                    # opening starts that much earlier, or the last piece before it would stand in the branch's road.
+                    opening = (hit[0] - BRANCH_OPENING_BEFORE_M, hit[-1] + BRANCH_OPENING_AFTER_M, side)
+                    self.open_edges.append(opening)
+                    branch.setdefault("openings", []).append(opening)
+        return branch
+
+    @staticmethod
+    def _stations(start, end, step):
+        count = max(1, int((end - start) / step))
+        return [start + (end - start) * i / count for i in range(count + 1)]
+
+    @staticmethod
+    def _distance_to(points, x, y):
+        return min(math.hypot(p[1] - x, p[2] - y) for p in points)
+
+    def lateral_near(self, x, y, start, end):
+        """(sideways offset from the main line, place along it) of a point, looked for between two places of the lap."""
+        best = None
+        for s in self._stations(start, end, SAMPLE_M):
+            _, sx, sy, heading, _, _ = self.sample(s)
+            distance = math.hypot(x - sx, y - sy)
+            if best is None or distance < best[0]:
+                best = (distance, -(x - sx) * math.sin(heading) + (y - sy) * math.cos(heading), s)
+        return best[1], best[2]
+
+    def branch_wall_free(self, branch, d, sign):
+        """True where a branch's wall on a side would stand ON the main road (near its two ends): none is built there."""
+        apart_from, apart_to = branch["apart"]
+        if apart_from + 30.0 < d < apart_to - 30.0:
+            return False
+        point = next(p for p in branch["points"] if p[0] >= d - 0.01)
+        x = point[1] - math.sin(point[3]) * sign * (branch["half"] + WALL_THICK_M * 0.5)
+        y = point[2] + math.cos(point[3]) * sign * (branch["half"] + WALL_THICK_M * 0.5)
+        lateral, s = self.lateral_near(x, y, branch["leave"] - 20.0, branch["join"] + 20.0)
+        # The branch's wall starts a little inside the main road's edge, so no slot is left between the two walls.
+        return abs(lateral) < self.edge(s, "R" if lateral > 0.0 else "L") - BRANCH_WALL_INTO_MAIN_M
+
+    # -- a track from points
+    def _trace_points(self, file_name):
+        """The centre line from the developer's points: samples every SAMPLE_M, with the radius measured there."""
+        rows = _read_points(file_name)
+        if math.hypot(rows[-1][0] - rows[0][0], rows[-1][1] - rows[0][1]) > 0.5:
+            raise TrackError("%s: the centre line does not close (%.1f m between its ends)" % (
+                file_name, math.hypot(rows[-1][0] - rows[0][0], rows[-1][1] - rows[0][1])))
+        rows[-1] = rows[0]
+        cum = [0.0]
+        for a, b in zip(rows, rows[1:]):
+            cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+        self.length = cum[-1]
+        count = int(round(self.length / SAMPLE_M))
+        step = self.length / count
+        flat, self._heights, self._point_widths, self._air = [], [], [], []
+        for i in range(count):
+            s = step * i
+            j = min(len(rows) - 2, max(0, bisect.bisect_right(cum, s) - 1))
+            f = (s - cum[j]) / max(1e-9, cum[j + 1] - cum[j])
+            flat.append(tuple(rows[j][k] + (rows[j + 1][k] - rows[j][k]) * f for k in range(2)))
+            self._heights.append(rows[j][2] + (rows[j + 1][2] - rows[j][2]) * f - rows[0][2])
+            self._point_widths.append(rows[j][3] + (rows[j + 1][3] - rows[j][3]) * f)
+            self._air.append(rows[j][4] > 0.5 and rows[j + 1][4] > 0.5)
+        headings = [math.atan2(flat[(i + 1) % count][1] - flat[i - 1][1], flat[(i + 1) % count][0] - flat[i - 1][0]) for i in range(count)]
+        reach = max(1, int(round(POINT_CURVE_WINDOW_M / step)))
+        self.samples = []
+        for i in range(count):
+            turn = abs((headings[(i + reach) % count] - headings[i - reach] + math.pi) % (2.0 * math.pi) - math.pi)
+            radius = 2.0 * reach * step / turn if turn > 1e-9 else float("inf")
+            self.samples.append((step * i, flat[i][0], flat[i][1], headings[i], radius if radius < POINT_STRAIGHT_RADIUS_M else float("inf"), 0))
+        self.stations = [sample[0] for sample in self.samples]
+        self._step = step
+        # What the kit resamples to its road pieces: the same line, closed.
+        self.centre_line = flat + [flat[0]]
+
+    def _runs(self, flags):
+        """[(from m, to m)] of the stretches where a per-sample flag holds."""
+        runs, start = [], None
+        for i, flag in enumerate(list(flags) + [False]):
+            if flag and start is None:
+                start = i
+            elif not flag and start is not None:
+                runs.append((start * self._step, i * self._step))
+                start = None
+        return runs
+
+    def _collect_points(self, spec):
+        half = self.road_width * 0.5
+        self.path = None
+        # The road's width as the points give it, in steps: a stretch that differs from the track's width is a span.
+        self.widths = []
+        stepped = [round(width / POINT_WIDTH_STEP_M) * POINT_WIDTH_STEP_M for width in self._point_widths]
+        for start, end in self._runs(abs(width - self.road_width) > POINT_WIDTH_STEP_M * 0.5 for width in stepped):
+            inside = stepped[int(start / self._step):max(int(start / self._step) + 1, int(end / self._step))]
+            extreme = min(inside) if sum(inside) / len(inside) < self.road_width else max(inside)
+            # Its taper: how long the points take to reach that width.
+            reached = next((k for k, width in enumerate(inside) if abs(width - extreme) < POINT_WIDTH_STEP_M), 0) * self._step
+            taper = min(max(WIDTH_TAPER_MIN_M * 0.5, reached), (end - start) * 0.5)
+            self.widths.append((start, end, extreme * 0.5, taper))
+
+        self.strips, self.open_edges = [], []
+        for side, spans in (("L", getattr(spec, "LEFT", ())), ("R", getattr(spec, "RIGHT", ()))):
+            for start, end, edge in spans:
+                if edge == "open":
+                    self.open_edges.append((float(start), float(end), side))
+                else:
+                    surface, width = edge
+                    self.strips.append((float(start), float(end), side, float(width), min(STRIP_TAPER_PER_M * width, (end - start) * 0.5), surface))
+        self.rises = []
+        self.waves = [tuple(wave) for wave in getattr(spec, "WAVES", ())]
+        self.concave = [(start, end, float(depth), CONCAVE_BLEND_M) for start, end, depth in getattr(spec, "CONCAVE", ())]
+        self.tunnels = [tuple(span) for span in getattr(spec, "TUNNELS", ())]
+        self.patches = [tuple(patch) for patch in getattr(spec, "PATCHES", ())]
+        self.obstacles = [tuple(rock) for rock in getattr(spec, "ROCKS", ())]
+        # Jumps: where the points say the car flies there is no road. JUMPS may change one, by its number:
+        #   dict(gap_to=m) ends the chasm earlier or later, dict(ramp=(from m, height m)) adds a ramp before it,
+        #   dict(hub=m) puts a Turbo Hub there, dict(run_up=m) is where a fallen car is put back (metres before it).
+        self.gaps, self.ramps, self.high_walls, self.zones = [], [], [], []
+        changes = getattr(spec, "JUMPS", {})
+        for index, (start, end) in enumerate(self._runs(self._air)):
+            change = changes.get(index, {})
+            end = float(change.get("gap_to", end))
+            self.gaps.append((start, end, float(change.get("run_up", JUMP_RUN_UP_M))))
+            if "ramp" in change:
+                self.ramps.append((float(change["ramp"][0]), start, float(change["ramp"][1])))
+            # (Track 12: cars that flew long left over the ordinary wall 120 to 230 m after the far side.)
+            self.high_walls.append((start - POINT_JUMP_WALL_BEFORE_M, end + max(JUMP_WALL_AFTER_M, POINT_JUMP_WALL_AFTER_GAPS * (end - start)),
+                                    POINT_JUMP_WALL_M))
+            if "hub" in change:
+                # hub_across: Turbo Hubs side by side from wall to wall (a pad is 8 m wide), so that no car put back
+                # before the jump can pass beside the hub and fall again and again.
+                for sideways in ((-JUMP_HUB_SPACING_M, 0.0, JUMP_HUB_SPACING_M) if change.get("hub_across") else (0.0,)):
+                    self.zones.append(("TurboHub", float(change["hub"]), sideways))
+                self.jump_hubs = getattr(self, "jump_hubs", []) + [float(change["hub"])]
+        self.high_walls += [tuple(span) for span in getattr(spec, "HIGH_WALLS", ())]
+        self.zones += [tuple(zone) for zone in getattr(spec, "ZONES", ())]
+        self.zones = sorted(((kind, float(s), self._zone_sideways(s, sideways)) for kind, s, sideways in self.zones), key=lambda zone: zone[1])
+        boxes = getattr(spec, "BOXES", ())
+        rows = self._auto_box_rows() if boxes == "auto" else sorted(float(s) for s in boxes)
+        self.box_rows = [(s, [share * self.half_width(s) for share in (BOX_ROW_OF_THREE if i % 2 == 0 else BOX_ROW_OF_TWO)])
+                         for i, s in enumerate(rows)]
+
+    def box_row_allowed(self, s):
+        """The placement rules of an item box row, as check_rules has them."""
+        half = self.road_width * 0.5
+        if s < BOX_START_CLEAR_M or s > self.length - BOX_FINISH_CLEAR_M - GRID_STRAIGHT_M:
+            return False
+        if self.min_radius(s - 20.0, s + 20.0) < BOX_MIN_RADIUS_M or BOX_ROW_OF_THREE[-1] * self.half_width(s) + BOX_EDGE_ROOM_M > self.half_width(s):
+            return False
+        if any(abs(s - z) < BOX_ZONE_CLEAR_M for _, z, _ in self.zones):
+            return False
+        if any(start - 40.0 <= s <= end + BOX_AFTER_GAP_M for start, end, _ in self.gaps) or any(start <= s <= end for start, end, _ in self.ramps):
+            return False
+        # Nor in a jump's run-up, from its Turbo Hub on: a driver lining up for a box would miss the hub or the ramp.
+        if any(hub - 30.0 <= s <= hub + 250.0 for hub in getattr(self, "jump_hubs", ())):
+            return False
+        if any(start - 10.0 <= s <= end + 10.0 for start, end in self.tunnels) or any(start - 10.0 <= s <= end + 10.0 for start, end, _, _ in self.concave):
+            return False
+        if any(start - 20.0 <= s <= end + 20.0 for start, end, _, _, _ in self.patches) or any(abs(s - at) < 40.0 for at, _, _ in self.obstacles):
+            return False
+        for start, end, side in self.open_edges:
+            narrow = min(self.half_width(v) for v in (start, (start + end) * 0.5, end)) < half - 0.01
+            if (narrow and start - BOX_BEFORE_OPEN_NARROW_M <= s <= end + BOX_AFTER_OPEN_NARROW_M) or start - 10.0 <= s <= end + 10.0:
+                return False
+        for branch_spec in getattr(self.spec, "BRANCHES", ()):
+            if any(abs(s - branch_spec[key]) < BOX_ZONE_CLEAR_M + 20.0 for key in ("leave_at", "join_at")):
+                return False
+        return True
+
+    def _auto_box_rows(self):
+        """A row about every BOX_AUTO_SPACING_M, each at the first allowed place from there on."""
+        rows, s = [], BOX_START_CLEAR_M
+        while s < self.length:
+            if self.box_row_allowed(s):
+                rows.append(s)
+                s += BOX_AUTO_SPACING_M
+            else:
+                s += 5.0
+        return rows
 
     # -- geometry
     def _piece_length(self, piece):
@@ -355,6 +696,15 @@ class Track(object):
 
     def height(self, s):
         z = 0.0
+        if self.from_points:
+            position = (s % self.length) / self._step
+            i = int(position) % len(self._heights)
+            z = self._heights[i] + (self._heights[(i + 1) % len(self._heights)] - self._heights[i]) * (position - int(position))
+            for (start, end, up), (_, gap_to, _) in zip(self.ramps, self.gaps):
+                if start <= s <= end:
+                    z += up * ((s - start) / (end - start)) ** 2
+                elif end < s < gap_to:
+                    z += up * (gap_to - s) / (gap_to - end)
         for start, end, up in self.rises:
             t = max(0.0, min(1.0, (s - start) / (end - start)))
             z += up * t * t * (3.0 - 2.0 * t)
@@ -379,21 +729,67 @@ def check_rules(track):
     length = track.length
     half = track.road_width * 0.5
 
-    if not LAP_MIN_M <= length <= LAP_MAX_M:
+    if not LAP_MIN_M <= length <= LAP_MAX_M and not track.from_points:
         warnings.append("lap of %.0f m: outside %.0f to %.0f m (45 to 60 s)" % (length, LAP_MIN_M, LAP_MAX_M))
     if abs(track.height(length - 0.01)) > 0.05:
         errors.append("the rises do not add up to 0: the lap ends %.1f m above its start" % track.height(length - 0.01))
 
     # The grid: straight, default width, walls.
-    s = length - GRID_STRAIGHT_M
+    s = length - (GRID_POINTS_M if track.from_points else GRID_STRAIGHT_M)
     while s < length:
-        if (track.sample(s)[4] != float("inf") or abs(track.half_width(s) - half) > 0.01 or track.in_gap(s)
+        # The developer's shapes may come onto the line in a gentle bend, still a little narrower.
+        if (track.sample(s)[4] < (GRID_POINTS_RADIUS_M if track.from_points else float("inf"))
+                or abs(track.half_width(s) - half) > (0.5 if track.from_points else 0.01) or track.in_gap(s)
                 or any(track.is_open(s, side) for side in "LR")):
             errors.append("the last %.0f m before the line (the grid) must be straight, of default width, with no open edge: not so at %.0f m" % (GRID_STRAIGHT_M, s))
             break
         s += SAMPLE_M
-    if track.pieces[0]["kind"] != "line":
+    if not track.from_points and track.pieces[0]["kind"] != "line":
         errors.append("the lap must start with a straight")
+    if track.from_points:
+        # The shape is the developer's: what the kit's test maps never had is reported, not refused.
+        tightest = min((sample[4], sample[0]) for sample in track.samples)
+        if tightest[0] < MIN_RADIUS_M:
+            warnings.append("tightest corner: radius %.0f m at %.0f m (computer drivers were measured down to %.0f m)" % (tightest[0], tightest[1], MIN_RADIUS_M))
+        steepest = max((abs(track.height(s + 5.0) - track.height(s - 5.0)) / 10.0, s) for s in track.stations[::5])
+        if steepest[0] > 0.12:
+            warnings.append("steepest slope: %.0f %% at %.0f m" % (steepest[0] * 100.0, steepest[1]))
+        for start, end, _ in track.gaps:
+            warnings.append("jump: no road from %.0f to %.0f m (%.0f m), the far side %.1f m %s" % (
+                start, end, end - start, abs(track.height(end + 0.5) - track.height(start - 0.5)),
+                "lower" if track.height(end + 0.5) < track.height(start - 0.5) else "higher"))
+            if any(track.is_open(s, side) for s in (start - 20.0, start, end) for side in "LR"):
+                errors.append("jump at %.0f m: needs high walls on both sides, an edge there is open" % start)
+
+    for branch in track.branches:
+        where = "branch %d (%.0f to %.0f m)" % (branch["index"] + 1, branch["leave"], branch["join"])
+        if branch["min_radius"] < MIN_RADIUS_M:
+            (warnings if track.from_points else errors).append("%s: a corner of radius %.0f m (the tightest measured is %.0f m)" % (where, branch["min_radius"], MIN_RADIUS_M))
+        if branch["half"] * 2.0 < MIN_ROAD_WIDTH_M:
+            errors.append("%s: %.0f m wide (the narrowest measured is %.0f m)" % (where, branch["half"] * 2.0, MIN_ROAD_WIDTH_M))
+        if branch["length"] < BRANCH_MIN_LENGTH_M:
+            errors.append("%s: only %.0f m long" % (where, branch["length"]))
+        if branch["leave"] < (60.0 if track.from_points else BOX_START_CLEAR_M) or branch["join"] > length - GRID_STRAIGHT_M:
+            errors.append("%s: it must leave %.0f m or more after the line and rejoin before the grid" % (where, BOX_START_CLEAR_M))
+        if any(start <= s <= end for start, end, _ in track.gaps for s in (branch["leave"], branch["join"])) or any(
+                start - 1.0 <= s <= end + 1.0 for start, end in track.tunnels for s in (branch["leave"], branch["join"])):
+            errors.append("%s: an end of it lies in a chasm or a tunnel" % where)
+        apart_from, apart_to = branch["apart"]
+        if apart_to - apart_from < BRANCH_MIN_LENGTH_M * 0.5:
+            errors.append("%s: it never leaves the main road by its own width" % where)
+        # Away from its two ends it keeps clear of the main road (whole lap: it may pass near another part of it).
+        for d, x, y, _ in branch["points"][::4]:
+            if apart_from + 30.0 < d < apart_to - 30.0:
+                lateral, s = track.lateral_near(x, y, 0.0, length)
+                if abs(lateral) < track.edge(s, "R" if lateral > 0.0 else "L") + branch["half"] + 2.0 * WALL_THICK_M + BRANCH_CLEAR_M:
+                    errors.append("%s: %.0f m along it, it runs into the main road at %.0f m" % (where, d, s))
+                    break
+        for kind, s, _ in track.zones:
+            if any(abs(s - end) < ZONE_CLEAR_M for end in (branch["leave"], branch["join"])):
+                errors.append("%s: %s at %.0f m is within %.0f m of where it leaves or rejoins" % (where, kind, s, ZONE_CLEAR_M))
+        for s, _ in track.box_rows:
+            if any(abs(s - end) < BOX_ZONE_CLEAR_M for end in (branch["leave"], branch["join"])):
+                errors.append("%s: the box row at %.0f m is within %.0f m of where it leaves or rejoins" % (where, s, BOX_ZONE_CLEAR_M))
 
     for index, piece in enumerate(track.pieces):
         at = track.starts[index]
@@ -449,7 +845,7 @@ def check_rules(track):
     kinds = set(kind for kind, _, _ in track.zones)
     if "Magnetonium" in kinds and "DustVortex" in kinds:
         errors.append("Magnetonium and Dust Vortex on the same track (developer decision: never both)")
-    jump_hubs = [ramp[0] - JUMP_HUB_BEFORE_RAMP_M for ramp in track.ramps]
+    jump_hubs = [ramp[0] - JUMP_HUB_BEFORE_RAMP_M for ramp in track.ramps] + list(getattr(track, "jump_hubs", ()))
     for index, (kind, s, sideways) in enumerate(track.zones):
         where = "%s at %.0f m" % (kind, s)
         if kind not in ZONE_TYPES:
@@ -460,7 +856,8 @@ def check_rules(track):
             errors.append("%s: in a chasm" % where)
         for other_kind, other, _ in track.zones[index + 1:]:
             both_magnets = kind == other_kind == "Magnetonium"
-            if abs(other - s) < ZONE_CLEAR_M and not both_magnets:
+            hub_row = kind == other_kind == "TurboHub" and other == s     # a jump's hubs side by side
+            if abs(other - s) < ZONE_CLEAR_M and not both_magnets and not hub_row:
                 errors.append("%s: nearer than %.0f m to %s at %.0f m" % (where, ZONE_CLEAR_M, other_kind, other))
         if kind == "TurboHub" and not any(abs(s - hub) < 1.0 for hub in jump_hubs):
             if s < BOX_START_CLEAR_M:
@@ -468,7 +865,7 @@ def check_rules(track):
             tightest = track.min_radius(s, s + HUB_AHEAD_M)
             if tightest < HUB_TIGHT_RADIUS_M:
                 errors.append("%s: a corner of radius %.0f m within %.0f m after it" % (where, tightest, HUB_AHEAD_M))
-        if kind == "DustVortex" and (s < VORTEX_MIN_START_M or track.sample(s)[4] != float("inf")):
+        if kind == "DustVortex" and (s < VORTEX_MIN_START_M or track.min_radius(s - 10.0, s + 10.0) < (BOX_MIN_RADIUS_M if track.from_points else float("inf"))):
             errors.append("%s: a Dust Vortex goes on a straight, at least %.0f m after the start" % (where, VORTEX_MIN_START_M))
         if kind == "Magnetonium":
             side = "R" if sideways > 0.0 else "L"
@@ -481,7 +878,7 @@ def check_rules(track):
             errors.append("%s: on a part without walls on both sides" % where)
 
     # Jumps.
-    for (ramp_from, gap_from, _), (_, gap_to, run_up) in zip(track.ramps, track.gaps):
+    for (ramp_from, gap_from, _), (_, gap_to, run_up) in (() if track.from_points else zip(track.ramps, track.gaps)):
         where = "jump at %.0f m" % gap_from
         if track.min_radius(ramp_from - 100.0, gap_to + JUMP_WALL_AFTER_M) != float("inf"):
             errors.append("%s: not on a straight from 100 m before the ramp to %.0f m after the chasm (computer drivers do not know a jump)" % (where, JUMP_WALL_AFTER_M))
@@ -522,6 +919,28 @@ def report(track, errors, warnings):
             piece["radius"], piece["angle"], track._piece_length(piece))
         extras = ["%s=%s" % (key, piece[key]) for key in ("width", "left", "right", "rise", "waves", "concave", "tunnel") if piece.get(key)]
         lines.append("    %2d  from %6.0f m  %s  %s" % (index, track.starts[index], shape, " ".join(extras)))
+    if track.from_points:
+        lines.append("  height %.1f to %.1f m" % (min(track._heights), max(track._heights)))
+        # Where a row of boxes or a Turbo Hub could go, and the corners, for whoever places the content.
+        straight = track._runs(sample[4] >= BOX_MIN_RADIUS_M for sample in track.samples)
+        lines.append("  straight enough for boxes (radius %.0f m or more, 60 m or longer): %s" % (
+            BOX_MIN_RADIUS_M, ", ".join("%.0f-%.0f" % run for run in straight if run[1] - run[0] >= 60.0)))
+        hubs = track._runs(track.min_radius(s, s + HUB_AHEAD_M) >= HUB_TIGHT_RADIUS_M for s in track.stations)
+        lines.append("  a Turbo Hub may stand at: %s" % (", ".join("%.0f-%.0f" % run for run in hubs if run[1] - run[0] >= 10.0) or "nowhere"))
+        for start, end in track._runs(sample[4] < 120.0 for sample in track.samples):
+            if end - start >= 15.0:
+                inside = [sample for sample in track.samples if start <= sample[0] <= end]
+                turned = sum(math.degrees((q[3] - p[3] + math.pi) % (2.0 * math.pi) - math.pi) for p, q in zip(inside, inside[1:]))
+                lines.append("    corner %5.0f-%5.0f m  radius %4.0f m  %s %4.0f deg  road %.0f m  height %+.0f m" % (
+                    start, end, min(s[4] for s in inside), "right" if turned > 0 else "left ", abs(turned), 2.0 * track.half_width((start + end) * 0.5), track.height((start + end) * 0.5)))
+    for branch in track.branches:
+        lines.append("  branch %d: leaves at %.0f m, rejoins at %.0f m; %.0f m long (the main road between them %.0f m), %.0f m wide, tightest radius %.0f m" % (
+            branch["index"] + 1, branch["leave"], branch["join"], branch["length"], branch["join"] - branch["leave"], branch["half"] * 2.0, branch["min_radius"]))
+        lines.append("    beside the main road for its first %.0f m and its last %.0f m; a car may change line within %.0f m of each end" % (
+            branch["apart"][0], branch["length"] - branch["apart"][1], branch["junction"]))
+        for piece in branch["pieces"]:
+            lines.append("      %s" % ("straight %.0f m" % piece["length"] if piece["kind"] == "line" else "arc R %.0f m, %+.0f degrees (%.0f m)" % (
+                piece["radius"], piece["angle"], track._piece_length(piece))))
     lines.append("  item box rows (%d): %s" % (len(track.box_rows), ", ".join("%.0f m (%d)" % (s, len(v)) for s, v in track.box_rows)))
     lines.append("  zones (%d):" % len(track.zones))
     for kind, s, sideways in track.zones:
@@ -574,6 +993,21 @@ def write_svg(track, path):
                 out.append(line(p1, p2, "#ff3b30", 2.0, "5,4"))
             else:
                 out.append(line(p1, p2, "#f4f4f4" if any(a <= mid <= b for a, b, _ in track.high_walls) else "#0c0f14", 2.2))
+    for branch in track.branches:
+        points, half = branch["points"], branch["half"]
+
+        def side_point(point, sideways):
+            return point[1] - math.sin(point[3]) * sideways, point[2] + math.cos(point[3]) * sideways
+        for a, b in zip(points, points[1:]):
+            out.append('<polygon points="%s %s %s %s" fill="%s" stroke="%s" stroke-width="0.6"/>' % (
+                px(side_point(a, -half)), px(side_point(a, half)), px(side_point(b, half)), px(side_point(b, -half)), track.road_colour, track.road_colour))
+        for a, b in zip(points, points[1:]):
+            for sign in (-1.0, 1.0):
+                if not track.branch_wall_free(branch, (a[0] + b[0]) * 0.5, sign):
+                    out.append(line(side_point(a, sign * half), side_point(b, sign * half), "#0c0f14", 2.2))
+        middle = points[len(points) // 2]
+        out.append('<text x="%.1f" y="%.1f" fill="#ffd60a" font-size="20" text-anchor="middle">branch %d, %.0f m</text>' % (
+            (middle[1] - min_x) * scale, (middle[2] - min_y) * scale - 14.0, branch["index"] + 1, branch["length"]))
     for a, b, lat_a, lat_b, surface in track.patches:
         s = a
         while s < b:
@@ -699,6 +1133,69 @@ def _ensure_surfaces(unreal, track):
     return True
 
 
+def _build_branches(unreal, kit, track):
+    """Road and walls of every branch, and the branch lines in the race line actor (what the race reads)."""
+    if not track.branches:
+        return
+    gen = kit.track
+    sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = kit.find_spline_actor(sub)
+    spline = actor.get_component_by_class(unreal.SplineComponent)
+    pts, length = gen.build_centerline()
+    count = len(pts)
+    cube = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube.Cube")
+
+    def spline_distance(metres):
+        # As the kit does for its strips: spline point i is centre line point i.
+        position = (metres % length) / length * count
+        index = int(position) % count
+        here = spline.get_distance_along_spline_at_spline_point(index)
+        after = spline.get_distance_along_spline_at_spline_point(index + 1) if index + 1 < count else spline.get_spline_length()
+        return here + (after - here) * (position - int(position))
+
+    spans = []
+    for branch in track.branches:
+        points, half, total = branch["points"], branch["half"], branch["length"]
+        # Height: from the main road's at the place it leaves to the main road's at the place it rejoins.
+        z_from, z_to = gen.sample_at(pts, length, branch["leave"])[0][2], gen.sample_at(pts, length, branch["join"])[0][2]
+
+        def height(d):
+            share = d / total
+            return z_from + (z_to - z_from) * share * share * (3.0 - 2.0 * share)
+        world = [(p[1], p[2], height(p[0])) for p in points]
+        if "heights" in branch:
+            # Its own heights (from its points), shifted so that both ends meet the main road.
+            given = branch["heights"]
+            first, last = z_from - given[0], z_to - given[-1]
+            world = [(p[1], p[2], given[i] + first + (last - first) * p[0] / total) for i, p in enumerate(points)]
+        folder = "%s/Branch%d" % (kit.FOLDER, branch["index"] + 1)
+        for i, (a, b) in enumerate(zip(world, world[1:])):
+            dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            flat = math.hypot(dx, dy)
+            yaw, pitch = math.degrees(math.atan2(dy, dx)), math.degrees(math.atan2(dz, flat))
+            mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+            seg_len = math.hypot(flat, dz)
+            # In the road's folder, so it gets the road's colour with the rest.
+            gen._spawn_box(sub, cube, (mid[0], mid[1], mid[2] - gen.ROAD_THICK_M * 0.5 + BRANCH_ROAD_LIFT_M), yaw, pitch,
+                           (seg_len * SEGMENT_OVERLAP, 2.0 * half, gen.ROAD_THICK_M), "BranchRoad%d_%03d" % (branch["index"] + 1, i), "%s/Road" % kit.FOLDER)
+            right = (-math.sin(math.radians(yaw)), math.cos(math.radians(yaw)))
+            for sign, name in ((-1.0, "L"), (1.0, "R")):
+                if track.branch_wall_free(branch, (points[i][0] + points[i + 1][0]) * 0.5, sign):
+                    continue
+                off = sign * (half + gen.WALL_THICK_M * 0.5)
+                gen._spawn_box(sub, cube, (mid[0] + right[0] * off, mid[1] + right[1] * off, mid[2] + gen.WALL_HEIGHT_M * 0.5 - gen.ROAD_THICK_M * 0.5),
+                               yaw, pitch, (seg_len * 1.3, gen.WALL_THICK_M, gen.WALL_HEIGHT_M), "BranchWall%s%d_%03d" % (name, branch["index"] + 1, i), folder)
+        span = unreal.TrackBranchSpan()
+        span.set_editor_property("start_distance", spline_distance(branch["leave"]))
+        span.set_editor_property("end_distance", spline_distance(branch["join"]))
+        span.set_editor_property("points", [unreal.Vector(x * gen.UU, y * gen.UU, z * gen.UU) for x, y, z in world])
+        span.set_editor_property("half_width", half * gen.UU)
+        span.set_editor_property("junction_length", branch["junction"] * gen.UU)
+        spans.append(span)
+    actor.set_editor_property("branches", spans)
+    unreal.log_warning("branches built: %d" % len(spans))
+
+
 def _place_content(unreal, kit, track, theme):
     """Road colour, kerbs, item box rows and zones, on the map the kit has just built."""
     gen = kit.track
@@ -803,8 +1300,14 @@ def build_in_unreal(name):
             world.get_world_settings().set_editor_property("default_game_mode", unreal.RaceGameMode)
             kit.add_lights()
         kit.apply_layout()
+        if track.from_points:
+            # The developer's centre line and heights, in place of the kit's lines, arcs and rises.
+            kit.track.PATH = None
+            kit.track.CENTERLINE = track.centre_line
+            kit.track.HEIGHT_FN = lambda s, lap: track.height(s * track.length / lap)
         kit.track.build_in_unreal()
         kit.build_terrain(unreal.get_editor_subsystem(unreal.EditorActorSubsystem))
+        _build_branches(unreal, kit, track)
         _place_content(unreal, kit, track, getattr(track, "theme", track.name))
         if unreal.EditorLoadingAndSavingUtils.save_map(world, kit.MAP_PATH):
             unreal.log_warning("%s: %s" % ("rebuilt" if exists else "created", kit.MAP_PATH))

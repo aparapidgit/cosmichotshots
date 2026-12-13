@@ -80,5 +80,7 @@ private:
 	// Owned by the physics step.
 	TArray<FZoneState> States;
 	float TrackDistance = -1.f;
+	/** The line of the track the car is on (0 = the main one). */
+	int32 TrackLine = 0;
 	int32 RacerId = INDEX_NONE;
 };

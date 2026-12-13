@@ -157,6 +157,18 @@ TSharedPtr<const FTrackSplineTable> ATrackSplineActor::GetTable()
 		NewTable->SetStrips(MoveTemp(Surfaces), MoveTemp(Sides[0]), MoveTemp(Sides[1]));
 	}
 
+	// Branches, in the table's own distances.
+	if (Length > 0.f)
+	{
+		const float ToTable = NewTable->GetLapLength() / Length;
+		for (const FTrackBranchSpan& Span : Branches)
+		{
+			TArray<float> HalfWidths;
+			HalfWidths.Init(Span.HalfWidth, Span.Points.Num());
+			NewTable->AddBranch(Span.StartDistance * ToTable, Span.EndDistance * ToTable, Span.Points, MoveTemp(HalfWidths), Span.JunctionLength);
+		}
+	}
+
 	Table = NewTable;
 	return Table;
 }

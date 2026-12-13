@@ -89,6 +89,9 @@ BUILD_ROAD = True
 # None, or a function (metres along the lap, lap length) -> height in metres added to the centre line
 # (create_track_elements.py: rises, waves and ramps).
 HEIGHT_FN = None
+# Alternative to CTRL and PATH (used when not None): the centre line itself, as dense (x, y) points in metres whose
+# last point is the first one again (build_level_track.py: a track from the developer's points).
+CENTERLINE = None
 PATH_DENSE_STEP_M = 0.5
 PATH_CLOSE_TOLERANCE_M = 0.5
 
@@ -137,7 +140,9 @@ def _trace_path():
 def build_centerline():
     """Returns list of (x_m, y_m, z_m) evenly spaced by SAMPLE_STEP_M, closed loop
     (last point is NOT a duplicate of the first), plus lap length in meters."""
-    if PATH is not None:
+    if CENTERLINE is not None:
+        dense = [tuple(point) for point in CENTERLINE]
+    elif PATH is not None:
         dense = _trace_path()
     else:
         n = len(CTRL)

@@ -54,11 +54,12 @@ struct FTrackRecovery
 	 * One physics step. TrackDistance / LateralOffset = where the car is on the track this step.
 	 * IsSpotTaken(distance along the track, sideways offset) says whether another car is too near that spot.
 	 * bRequested = the driver asks to be put back now. Returns where to put the car when it is stuck (or
-	 * asked) and a free spot exists (else waits for one).
+	 * asked) and a free spot exists (else waits for one). Line = the line of the track the car is on (0 = the
+	 * main one); it comes back on the line it was on.
 	 */
 	TOptional<FVehicleRespawn> Step(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
 		const FQuat& Rotation, float TrackDistance, float LateralOffset, float HalfWidth, TFunctionRef<bool(float, float)> IsSpotTaken,
-		float DeltaTime, bool bRequested = false);
+		float DeltaTime, bool bRequested = false, int32 Line = 0);
 
 	/** Seconds the car has been off the track or upside down (the longer of the two); 0 when it is neither. */
 	float GetOffTrackSeconds() const { return FMath::Max(OffTrackSeconds, UpsideDownSeconds); }
@@ -71,6 +72,7 @@ struct FTrackRecovery
 private:
 	/** Last place with progress (cm along the track); negative = not placed yet. */
 	float AnchorDistance = -1.f;
+	int32 AnchorLine = 0;
 	float SinceProgress = 0.f;
 	float OffTrackSeconds = 0.f;
 	float UpsideDownSeconds = 0.f;
@@ -78,8 +80,9 @@ private:
 	float FallSeconds = 0.f;
 	float LastRoadDistance = -1.f;
 	float LastRoadLateral = 0.f;
+	int32 LastRoadLine = 0;
 
 	/** Where a fallen car comes back: before the chasm with a run-up, or level with where it left the road. */
 	TOptional<FVehicleRespawn> StepFall(const FTrackSplineTable& Track, const FTrackRecoveryParams& Params, const FVector& Location,
-		float TrackDistance, float LateralOffset, TFunctionRef<bool(float, float)> IsSpotTaken, float DeltaTime);
+		float TrackDistance, float LateralOffset, int32 Line, TFunctionRef<bool(float, float)> IsSpotTaken, float DeltaTime);
 };

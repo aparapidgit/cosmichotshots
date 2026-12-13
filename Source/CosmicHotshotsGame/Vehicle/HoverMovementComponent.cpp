@@ -570,7 +570,7 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 
 	const FTrackSplineTable& Track = *RecoveryTrack;
 	const TOptional<FVehicleRespawn> Respawn = PlayerRecovery.Step(Track, PlayerRecoveryParams, FVector(Body.X()), FQuat(Body.R()),
-		Self.TrackDistance, Self.LateralOffset, Track.GetHalfWidthAt(Self.TrackDistance),
+		Self.TrackDistance, Self.LateralOffset, Track.GetHalfWidthAt(Self.TrackDistance, Self.Line),
 		[this, &Race, &Track](float SpotDistance, float Lateral)
 		{
 			for (int32 Id = 0; Id < Race.Racers.Num(); ++Id)
@@ -585,7 +585,7 @@ void UHoverMovementComponent::StepPlayerRecovery(Chaos::FRigidBodyHandle_Interna
 			}
 			return false;
 		},
-		DeltaTime, bRequested);
+		DeltaTime, bRequested, Self.Line);
 	if (!Respawn.IsSet())
 	{
 		return;
@@ -628,7 +628,7 @@ void UHoverMovementComponent::StepPlayerCornerLog(const FVehicleInputState& Step
 	Step.RaceTime = Race.RaceTime;
 	Step.Lap = Self.LapsCompleted + 1;
 	Step.TrackDistance = Self.TrackDistance;
-	Step.Curvature = RecoveryTrack->GetCurvatureAtDistance(Self.TrackDistance);
+	Step.Curvature = RecoveryTrack->GetCurvatureAtDistance(Self.TrackDistance, Self.Line);
 	Step.Speed = SimState.Velocity.Size();
 	Step.DeltaTime = DeltaTime;
 	Step.bDrifting = DriftBoost.bDrifting;
@@ -723,7 +723,7 @@ void UHoverMovementComponent::StepSurface(const FRaceStepView& Race, float Delta
 	if (VehicleCVars::Terrain.GetValueOnGameThread() != 0 && Race.Racers.IsValidIndex(RaceRacerId))
 	{
 		const FRaceStepRacer& Self = Race.Racers[RaceRacerId];
-		Under = RecoveryTrack->GetSurfaceAt(Self.TrackDistance, Self.LateralOffset);
+		Under = RecoveryTrack->GetSurfaceAt(Self.TrackDistance, Self.LateralOffset, Self.Line);
 	}
 
 	if (Under && (Under != CurrentSurface || !bOnSurface))
@@ -1276,7 +1276,7 @@ void UHoverMovementComponent::AsyncPhysicsTickComponent(float DeltaTime, float S
 			float AutopilotLateral = CosmicHotshots::VehicleCVars::AutopilotLateral.GetValueOnAnyThread();
 			if (AutopilotLateral != 0.f && AutopilotTrack.IsValid() && AutopilotDistance >= 0.f)
 			{
-				const float Limit = FMath::Max(AutopilotTrack->GetEdgeHalfWidth(AutopilotDistance, AutopilotLateral) - AutopilotWallRoom, 0.f);
+				const float Limit = FMath::Max(AutopilotTrack->GetEdgeHalfWidth(AutopilotDistance, AutopilotLateral, AutopilotLine) - AutopilotWallRoom, 0.f);
 				// Off an open edge on purpose (the test of a fall): no limit where that side has no wall.
 				if (CosmicHotshots::VehicleCVars::AutopilotOffOpenEdge.GetValueOnAnyThread() == 0
 					|| !AutopilotTrack->IsEdgeOpen(AutopilotDistance, AutopilotLateral > 0.f))
@@ -1528,12 +1528,14 @@ FVehicleInputState UHoverMovementComponent::GetAutopilotInput(const Chaos::FRigi
 	const FQuat Rotation(Body.R());
 	const FTrackProjection Projection = AutopilotDistance < 0.f
 		? AutopilotTrack->Project(Location)
-		: AutopilotTrack->ProjectNear(Location, AutopilotDistance, AutopilotProjectionWindow, AutopilotReacquireDistance);
+		: AutopilotTrack->ProjectNear(Location, AutopilotDistance, AutopilotProjectionWindow, AutopilotReacquireDistance, AutopilotLine);
 	AutopilotDistance = Projection.Distance;
+	AutopilotLine = Projection.Line;
 
+	// ch.Test.AutopilotLine: the line the autopilot aims along where the track branches (0 = the main one).
 	const float Speed = FVector(Body.V()).Size();
 	const FTrackFrame AimFrame = AutopilotTrack->GetFrameAtDistance(
-		Projection.Distance + AutopilotLookAheadBase + Speed * AutopilotLookAheadTime);
+		Projection.Distance + AutopilotLookAheadBase + Speed * AutopilotLookAheadTime, CosmicHotshots::VehicleCVars::AutopilotLine.GetValueOnAnyThread());
 	const FVector AimPoint = AimFrame.Location + AimFrame.Right * LateralOffset;
 	const FVector LocalAim = Rotation.UnrotateVector(AimPoint - Location);
 	const float AngleToAim = FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, LocalAim.X));

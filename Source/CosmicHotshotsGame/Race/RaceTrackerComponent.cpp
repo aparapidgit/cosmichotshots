@@ -131,6 +131,10 @@ void URaceTrackerComponent::BeginPlay()
 	// physics step, which logs the real one (RACE_START).
 	UE_LOG(LogCosmicRace, Log, TEXT("RACE_SETUP lapLength=%.0f defaultLaps=%d checkpoints=%d"),
 		Track->GetLapLength(), Params.NumLaps, Params.CheckpointDistances.Num());
+	if (Track->HasBranches())
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("RACE_SETUP the track has %d branch(es): every car has a line besides its distance"), Track->GetNumBranches());
+	}
 	if (Track->HasCrossing())
 	{
 		UE_LOG(LogCosmicRace, Log, TEXT("RACE_SETUP the track crosses over itself: a car's place is looked for by height too"));
@@ -408,6 +412,7 @@ void URaceTrackerComponent::AsyncPhysicsTickComponent(float DeltaTime, float Sim
 		View.bHuman = Racer.bHuman;
 		View.TrackDistance = Racer.TrackDistance;
 		View.LateralOffset = Racer.LateralOffset;
+		View.Line = Racer.Line;
 		View.ProgressSpeed = Racer.ProgressSpeed;
 		View.GapToCarAhead = Racer.GapToCarAhead;
 		View.bMalware = StepState.MalwareCarrier == Id;
@@ -479,10 +484,12 @@ void URaceTrackerComponent::LogStep(const TArray<FRaceEvent>& Events)
 			{
 				continue;
 			}
-			UE_LOG(LogCosmicRace, Log, TEXT("RACE %s t=%.3f rank=%d lap=%d cp=%d progress=%.1f dist=%.1f lateral=%.1f gapAhead=%.1f gapAheadTime=%.3f started=%d finished=%d"),
+			// A track with branches says which line the car is on; the line of every other track is as it always was.
+			UE_LOG(LogCosmicRace, Log, TEXT("RACE %s t=%.3f rank=%d lap=%d cp=%d progress=%.1f dist=%.1f lateral=%.1f gapAhead=%.1f gapAheadTime=%.3f started=%d finished=%d%s"),
 				*GetRacerName(Id), StepState.RaceTime, Racer.Rank, FRaceTrackerSim::GetCurrentLap(Racer, Params.NumLaps),
 				FRaceTrackerSim::GetNextCheckpoint(Racer, Params), Racer.Progress, Racer.TrackDistance, Racer.LateralOffset,
-				Racer.GapToCarAhead.DistanceCm, Racer.GapToCarAhead.TimeSeconds, Racer.bStarted ? 1 : 0, Racer.bFinished ? 1 : 0);
+				Racer.GapToCarAhead.DistanceCm, Racer.GapToCarAhead.TimeSeconds, Racer.bStarted ? 1 : 0, Racer.bFinished ? 1 : 0,
+				Track.IsValid() && Track->HasBranches() ? *FString::Printf(TEXT(" line=%d"), Racer.Line) : TEXT(""));
 		}
 	}
 #endif

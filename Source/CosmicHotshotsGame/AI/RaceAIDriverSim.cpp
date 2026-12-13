@@ -10,6 +10,11 @@ namespace
 
 	// Track projection (same idea as the race tracker): search near the last position, whole lap when lost.
 	constexpr float LineProjectionWindow = 3000.f;
+	// How far before a fork a driver that has chosen its branch starts to plan along it (cm).
+	constexpr float BranchPlanAhead = 40000.f;
+	// The stretch over which a branch's road length per metre of track distance is measured (cm), and its lowest value.
+	constexpr float BranchStretchSpan = 1000.f;
+	constexpr float BranchStretchMin = 0.5f;
 	constexpr float LineReacquireDistance = 2500.f;
 
 	// Speed planning: look this far ahead for corners, in steps (cm).
@@ -233,9 +238,49 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	const FTrackProjection Projection = State.TrackDistance < 0.f
 		? Track.Project(Input.Location)
-		: Track.ProjectNear(Input.Location, State.TrackDistance, LineProjectionWindow, LineReacquireDistance);
+		: Track.ProjectNear(Input.Location, State.TrackDistance, LineProjectionWindow, LineReacquireDistance, State.Line);
 	State.TrackDistance = Projection.Distance;
 	State.LateralOffset = Projection.LateralOffset;
+	State.Line = Projection.Line;
+
+	// --- Branches. The driver plans along the line it is on; before a fork whose branch it has chosen it plans
+	// along that branch (its corners, its width), until it is on it or has driven past the place to turn in.
+	// On a track without branches every question below goes to the main line, as before.
+	int32 DriveLine = State.Line;
+	if (DriveLine == 0 && Params.BranchChoice > 0)
+	{
+		if (const FTrackBranchLine* Wanted = Track.GetBranch(Params.BranchChoice))
+		{
+			const float PastFork = Track.WrappedDelta(Wanted->MainStart, Projection.Distance);
+			if (PastFork > -BranchPlanAhead && PastFork < Wanted->JunctionLength)
+			{
+				DriveLine = Params.BranchChoice;
+			}
+		}
+	}
+	State.DriveLine = DriveLine;
+	const auto LineAt = [&Track, DriveLine](float AtDistance)
+	{
+		return DriveLine != 0 && Track.IsOnBranch(Track.WrapDistance(AtDistance), DriveLine) ? DriveLine : 0;
+	};
+	const auto CurvatureAt = [&Track, &LineAt](float AtDistance) { return Track.GetCurvatureAtDistance(AtDistance, LineAt(AtDistance)); };
+	const auto FrameAt = [&Track, &LineAt](float AtDistance) { return Track.GetFrameAtDistance(AtDistance, LineAt(AtDistance)); };
+	// Turning in at a fork the car still counts as on the main road (until it has left it through the opening):
+	// its sideways offset is then taken from the branch it is driving for, as everything below is planned along it.
+	float DriveLateral = Projection.LateralOffset;
+	if (DriveLine != State.Line && LineAt(Projection.Distance) != 0)
+	{
+		const FTrackFrame BranchFrame = FrameAt(Projection.Distance);
+		DriveLateral = static_cast<float>(FVector::DotProduct(Input.Location - BranchFrame.Location, BranchFrame.Right));
+	}
+	// A branch's length is laid onto the stretch of main road it replaces, so on a shorter branch a metre of
+	// track distance is less than a metre of road: braking distances are counted in road metres.
+	float RoadPerDistance = 1.f;
+	if (LineAt(Projection.Distance) != 0 && LineAt(Projection.Distance + BranchStretchSpan) != 0)
+	{
+		RoadPerDistance = FMath::Clamp(static_cast<float>(FVector::Dist(FrameAt(Projection.Distance + BranchStretchSpan).Location,
+			FrameAt(Projection.Distance).Location)) / BranchStretchSpan, BranchStretchMin, 1.f);
+	}
 
 	if (Input.ElapsedSimTime < DriverSettleTime)
 	{
@@ -276,12 +321,12 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const float BrakeLookahead = FMath::Min(Speed * Speed / (2.f * Params.PlannedBraking) + BrakeLookaheadMargin, BrakeLookaheadMax);
 	float HazardSpeed = TNumericLimits<float>::Max();
 	const bool bDriftsCorners = Params.bUseDrift && Params.bDriftWithoutBraking && Speed >= Params.DriftMinSpeed;
-	const bool bInDriftCorner = FMath::Abs(Track.GetCurvatureAtDistance(Distance)) >= Params.DriftMinCurvature;
+	const bool bInDriftCorner = FMath::Abs(CurvatureAt(Distance)) >= Params.DriftMinCurvature;
 	// The turn rate a corner must ask for before this driver starts a drift in it (see the drift decision below).
 	const float DriftEntryYawRate = Params.DriftMinTurn * Params.DriftYawMultiplier * Params.GetYawRateAtSpeed(ForwardSpeed) * Params.DriftTightnessMargin;
 	for (float Ahead = 0.f; Ahead <= BrakeLookahead; Ahead += BrakeLookaheadStep)
 	{
-		const float Curvature = FMath::Abs(Track.GetCurvatureAtDistance(Distance + Ahead));
+		const float Curvature = FMath::Abs(CurvatureAt(Distance + Ahead));
 		if (Curvature < StraightCurvature)
 		{
 			continue;
@@ -292,10 +337,16 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		// drives it). In the corner already and not drifting (it let go, or never got the drift started): brake.
 		if (bDriftsCorners && (State.DriftHeld != 0.f || !bInDriftCorner) && Curvature >= Params.DriftMinCurvature && Speed * Curvature >= DriftEntryYawRate)
 		{
+			// (Unless it is tighter than a drift can turn at full speed: then down to the speed its radius allows.)
+			if (Params.DriftBrakeRadius > 0.f && Curvature * Params.DriftBrakeRadius > 1.f)
+			{
+				const float DriftSpeed = CruiseSpeed / (Curvature * Params.DriftBrakeRadius);
+				HazardSpeed = FMath::Min(HazardSpeed, FMath::Sqrt(DriftSpeed * DriftSpeed + 2.f * Params.PlannedBraking * Ahead * RoadPerDistance));
+			}
 			continue;
 		}
 		const float CornerSpeed = FMath::Min(FMath::Sqrt(Params.CornerAcceleration / Curvature), SteeringLimitedSpeed(Params, Curvature, TopTarget));
-		HazardSpeed = FMath::Min(HazardSpeed, FMath::Sqrt(CornerSpeed * CornerSpeed + 2.f * Params.PlannedBraking * Ahead));
+		HazardSpeed = FMath::Min(HazardSpeed, FMath::Sqrt(CornerSpeed * CornerSpeed + 2.f * Params.PlannedBraking * Ahead * RoadPerDistance));
 	}
 
 	// --- Line: towards the inside of the corner ahead (right-hand turn = positive curvature = right side).
@@ -305,7 +356,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	int32 CurvatureSamples = 0;
 	for (float Ahead = 0.f; Ahead <= LineLookahead; Ahead += LineLookaheadStep, ++CurvatureSamples)
 	{
-		const float Curvature = Track.GetCurvatureAtDistance(Distance + Ahead);
+		const float Curvature = CurvatureAt(Distance + Ahead);
 		CurvatureSum += Curvature;
 		if (FMath::Abs(Curvature) > FMath::Abs(SharpestSigned))
 		{
@@ -330,10 +381,10 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	bool bSmoothWall = true;
 	if (bAtWall)
 	{
-		float PreviousCurvature = Track.GetCurvatureAtDistance(Distance - WallHugLookBehind);
+		float PreviousCurvature = CurvatureAt(Distance - WallHugLookBehind);
 		for (float Ahead = -WallHugLookBehind + WallHugSampleStep; Ahead <= Speed * WallHugLookAheadTime && bSmoothWall; Ahead += WallHugSampleStep)
 		{
-			const float Curvature = Track.GetCurvatureAtDistance(Distance + Ahead);
+			const float Curvature = CurvatureAt(Distance + Ahead);
 			bSmoothWall = FMath::Abs(Curvature - PreviousCurvature) <= WallHugMaxCurvatureStep && FMath::Abs(Curvature) <= WallHugMaxCurvature;
 			PreviousCurvature = Curvature;
 		}
@@ -346,7 +397,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// A corner too tight to steer round at cruise speed pushes the car wide whatever the driver does, so it
 	// needs room on the OUTSIDE: the driver comes in a little inside of the middle and aims for the inside
 	// once it is in the corner. (Coming in from the outside ends on the outside wall.)
-	const float HereCurvature = Track.GetCurvatureAtDistance(Distance);
+	const float HereCurvature = CurvatureAt(Distance);
 	const bool bTightAhead = FMath::Abs(SharpestSigned) > StraightCurvature
 		&& SteeringLimitedSpeed(Params, FMath::Abs(SharpestSigned), CruiseSpeed) < CruiseSpeed;
 	if (bTightAhead)
@@ -453,8 +504,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			const float TimeToZone = FMath::Max(EntryAhead, 0.f) / FMath::Max(Speed, 1.f);
 			const float ReachableMove = Params.LineChangeSpeed * TimeToZone * ZoneReachableShare;
 			const float MoveLimit = Zone.bSeenEarly ? ReachableMove : FMath::Min(Params.ZoneMaxSidestep, ReachableMove);
-			const float MoveLeft = FMath::Max(State.LateralOffset - LeftOfZone, 0.f);
-			const float MoveRight = FMath::Max(RightOfZone - State.LateralOffset, 0.f);
+			const float MoveLeft = FMath::Max(DriveLateral - LeftOfZone, 0.f);
+			const float MoveRight = FMath::Max(RightOfZone - DriveLateral, 0.f);
 			// Going around must not end at a wall: a passage counts only with room left between it and the wall.
 			const float PassageLimit = FMath::Max(Params.UsableHalfWidth - ZonePassageWallRoom, 0.f);
 			const bool bLeftFits = LeftOfZone >= -PassageLimit && MoveLeft <= MoveLimit + Zone.SpareRoom;
@@ -490,7 +541,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 				if (Zone.bWeakerFurtherOut)
 				{
 					const float Away = Zone.LateralOffset >= 0.f ? -1.f : 1.f;
-					DesiredLateral = FMath::Clamp(State.LateralOffset + Away * MoveLimit, -PassageLimit, PassageLimit);
+					DesiredLateral = FMath::Clamp(DriveLateral + Away * MoveLimit, -PassageLimit, PassageLimit);
 					bHug = false;
 					State.bAvoidingZone = true;
 				}
@@ -537,7 +588,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			{
 				const float Room = FMath::Max(Hole.HalfRoom - GateMargin, 0.f);
 				const float Through = FMath::Clamp(DesiredLateral, Hole.Centre - Room, Hole.Centre + Room);
-				const float Move = FMath::Abs(Through - State.LateralOffset);
+				const float Move = FMath::Abs(Through - DriveLateral);
 				if (FMath::Abs(Through) <= Params.UsableHalfWidth && Move < BestMove)
 				{
 					BestMove = Move;
@@ -590,8 +641,8 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	State.bSeekingSlipstream = false;
 	if (Params.SlipstreamSeek > 0.f && Params.SlipstreamSeekRange > 0.f)
 	{
-		const bool bGentle = FMath::Abs(Track.GetCurvatureAtDistance(Distance)) <= Params.BoostMaxCurvature
-			&& FMath::Abs(Track.GetCurvatureAtDistance(Distance + Params.SlipstreamSeekRange)) <= Params.BoostMaxCurvature;
+		const bool bGentle = FMath::Abs(CurvatureAt(Distance)) <= Params.BoostMaxCurvature
+			&& FMath::Abs(CurvatureAt(Distance + Params.SlipstreamSeekRange)) <= Params.BoostMaxCurvature;
 		const FRaceAIOtherCar* Leader = nullptr;
 		float LeaderAhead = Params.SlipstreamSeekRange;
 		for (const FRaceAIOtherCar& Other : Input.Others)
@@ -621,7 +672,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	{
 		const FRaceAIOtherCar& Other = Input.Others[Index];
 		const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
-		if (Ahead > 0.f && Ahead < QueuedGap && FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth)
+		if (Ahead > 0.f && Ahead < QueuedGap && FMath::Abs(Other.LateralOffset - DriveLateral) < AvoidWidth)
 		{
 			QueuedBehind = Index;
 			QueuedGap = Ahead;
@@ -634,12 +685,12 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const bool bCloseEnough = Params.OvertakePullOutGap <= 0.f || QueuedGap <= Params.OvertakePullOutGap;
 	// Where a boost could not run (braking for a corner, or a corner too tight to boost through coming up)
 	// there is nothing to pass with either. Only asked for when the pass needs boost.
-	const auto IsGentleAhead = [&Track, &Params, Distance, Speed]()
+	const auto IsGentleAhead = [&CurvatureAt, &Params, Distance, Speed]()
 	{
 		const float BoostLookahead = Speed * BoostLookaheadTime;
 		for (float Ahead = 0.f; Ahead <= BoostLookahead; Ahead += BoostLookaheadStep)
 		{
-			if (FMath::Abs(Track.GetCurvatureAtDistance(Distance + Ahead)) > Params.BoostMaxCurvature)
+			if (FMath::Abs(CurvatureAt(Distance + Ahead)) > Params.BoostMaxCurvature)
 			{
 				return false;
 			}
@@ -736,7 +787,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		{
 			continue;
 		}
-		if (FMath::Abs(Other.LateralOffset - DesiredLateral) < AvoidWidth || FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth)
+		if (FMath::Abs(Other.LateralOffset - DesiredLateral) < AvoidWidth || FMath::Abs(Other.LateralOffset - DriveLateral) < AvoidWidth)
 		{
 			Blocker = &Other;
 			BlockerAhead = Ahead;
@@ -765,7 +816,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		bHug = false;
 
 		// Right behind it and not beside it yet: do not ram it.
-		if (BlockerAhead < TailgateDistance && FMath::Abs(Blocker->LateralOffset - State.LateralOffset) < AvoidWidth)
+		if (BlockerAhead < TailgateDistance && FMath::Abs(Blocker->LateralOffset - DriveLateral) < AvoidWidth)
 		{
 			HazardSpeed = FMath::Min(HazardSpeed, FMath::Max(Blocker->Speed, TailgateMinSpeed));
 		}
@@ -792,7 +843,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// and a driver already on the inside line stays there.
 			const float Behind = -Track.WrappedDelta(Distance, Other.TrackDistance);
 			const float Closing = Other.Speed - Speed;
-			const bool bOnInside = (Other.LateralOffset - State.LateralOffset) * HugSide > DefendCoveredWidth;
+			const bool bOnInside = (Other.LateralOffset - DriveLateral) * HugSide > DefendCoveredWidth;
 			if (bOnInside && Behind > AlongsideLength && Behind < AttackerBehind && Closing >= DefendMinClosingSpeed && Behind < DefendRangeBase + Closing * DefendRangeTime)
 			{
 				Attacker = &Other;
@@ -805,7 +856,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			if (!State.bDefending)
 			{
 				State.bDefending = true;
-				State.DefendLateral = State.LateralOffset + FMath::Clamp(Attacker->LateralOffset - State.LateralOffset, -Params.DefendShift, Params.DefendShift);
+				State.DefendLateral = DriveLateral + FMath::Clamp(Attacker->LateralOffset - DriveLateral, -Params.DefendShift, Params.DefendShift);
 			}
 		}
 	}
@@ -859,7 +910,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			continue;
 		}
 		const bool bKeepAway = Other.bMalware && Params.MalwareClearance > 0.f;
-		const float Sideways = Other.LateralOffset - State.LateralOffset;
+		const float Sideways = Other.LateralOffset - DriveLateral;
 		const float AheadOfThis = Track.WrappedDelta(Distance, Other.TrackDistance);
 		if (FMath::Abs(AheadOfThis) < (bKeepAway ? Params.MalwareAvoidLength : AlongsideLength)
 			&& FMath::Abs(Sideways) < (bKeepAway ? Params.MalwareAvoidWidth : AlongsideWidth))
@@ -909,7 +960,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		float RightWallLimit = bShortcutRight ? ShortcutLimit : Params.UsableHalfWidth;
 		if (Params.WallApproachTime > 0.f)
 		{
-			const float SidewaysSpeed = static_cast<float>(FVector::DotProduct(Input.Velocity, Track.GetFrameAtDistance(Distance).Right));
+			const float SidewaysSpeed = static_cast<float>(FVector::DotProduct(Input.Velocity, FrameAt(Distance).Right));
 			const float Reserve = FMath::Min(FMath::Abs(SidewaysSpeed) * Params.WallApproachTime, Params.UsableHalfWidth);
 			(SidewaysSpeed > 0.f ? RightWallLimit : LeftWallLimit) -= FMath::Sign(SidewaysSpeed) * Reserve;
 		}
@@ -943,7 +994,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	// How far the car is from its line. Right along the wall the measured gap to it is what counts
 	// (too wide = move towards the wall).
-	float LineError = State.TargetLateral - State.LateralOffset;
+	float LineError = State.TargetLateral - DriveLateral;
 	const float HugGap = HugSide > 0.f ? Input.WallClearanceRight : Input.WallClearanceLeft;
 	if (bHug && HugGap >= 0.f && State.TargetLateral == DesiredLateral)
 	{
@@ -959,7 +1010,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	State.TargetSpeed = TargetSpeed;
 
 	// --- Aim point and the angle to it.
-	const FTrackFrame AimFrame = Track.GetFrameAtDistance(Distance + AimLookaheadBase + Speed * AimLookaheadTime);
+	const FTrackFrame AimFrame = FrameAt(Distance + AimLookaheadBase + Speed * AimLookaheadTime);
 	State.AimPoint = AimFrame.Location + AimFrame.Right * State.TargetLateral;
 	const FVector LocalAim = Input.Rotation.UnrotateVector(State.AimPoint - Input.Location);
 	const float AngleToAim = FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, LocalAim.X));
@@ -989,7 +1040,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	// --- Where the car is going relative to the track, and where the driver wants it to go. A sliding
 	// car's nose points into the corner while it travels wide of it, so the driver judges by the direction
 	// of TRAVEL (course), not by where the nose points.
-	const FTrackFrame HereFrame = Track.GetFrameAtDistance(Distance);
+	const FTrackFrame HereFrame = FrameAt(Distance);
 	const FVector Heading = Speed > MinCourseSpeed ? Input.Velocity.GetSafeNormal2D() : Input.Rotation.GetForwardVector().GetSafeNormal2D();
 	const float CourseAngle = FMath::Atan2(static_cast<float>(FVector::DotProduct(Heading, HereFrame.Right)), static_cast<float>(FVector::DotProduct(Heading, HereFrame.Direction)));
 	const float MaxApproachSpeed = FMath::Max(Speed, MinCourseSpeed) * FMath::Sin(FMath::DegreesToRadians(LineMaxApproachAngle));
@@ -1000,9 +1051,9 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 
 	// The turn the track makes just ahead, on this car's own line (the inside line turns tighter).
 	const float PreviewDistance = Distance + Speed * SteerPreviewTime;
-	const float TrackCurvature = (Track.GetCurvatureAtDistance(PreviewDistance - SteerCurvatureSpan) + Track.GetCurvatureAtDistance(PreviewDistance)
-		+ Track.GetCurvatureAtDistance(PreviewDistance + SteerCurvatureSpan)) / 3.f;
-	const float LineCurvature = TrackCurvature / FMath::Max(1.f - TrackCurvature * State.LateralOffset, 0.5f);
+	const float TrackCurvature = (CurvatureAt(PreviewDistance - SteerCurvatureSpan) + CurvatureAt(PreviewDistance)
+		+ CurvatureAt(PreviewDistance + SteerCurvatureSpan)) / 3.f;
+	const float LineCurvature = TrackCurvature / FMath::Max(1.f - TrackCurvature * DriveLateral, 0.5f);
 	const float WantedYawRate = Speed * LineCurvature + CourseGain * CourseError;
 
 	// --- Drift: hold the button of the corner's side through corners sharp enough for this driver.
@@ -1010,11 +1061,11 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	const float SlipAngle = Speed > MinBrakingSpeed ? FMath::RadiansToDegrees(FMath::Atan2(LocalVelocity.Y, LocalVelocity.X)) : 0.f;
 	if (Params.bUseDrift && Speed >= Params.DriftMinSpeed)
 	{
-		const float DriftCurvature = Track.GetCurvatureAtDistance(Distance + Speed * DriftLookaheadTime);
+		const float DriftCurvature = CurvatureAt(Distance + Speed * DriftLookaheadTime);
 		const float DriftSide = DriftCurvature > 0.f ? 1.f : -1.f;
 		const bool bTooMuchSlide = FMath::Abs(SlipAngle) > Params.DriftCriticalSlipAngle - DriftCriticalMargin;
 		// The corner must last: a drift through a quick chicane only throws the car at the next wall.
-		const float LaterCurvature = Track.GetCurvatureAtDistance(Distance + Speed * Params.DriftMinCornerTime);
+		const float LaterCurvature = CurvatureAt(Distance + Speed * Params.DriftMinCornerTime);
 		const bool bCornerLasts = LaterCurvature * DriftSide >= Params.DriftMinCurvature * DriftKeepCurvatureShare;
 		// A drifting car turns by itself, at least at the drift's minimum rate: in a corner gentler than that
 		// it would spiral into the inside wall. Drift only where the corner needs more turn than that. With the
@@ -1039,7 +1090,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 				|| (Input.WallClearanceRight >= 0.f && Input.WallClearanceRight < Params.DriftWallRelease));
 		// Room to the inside edge of the track, from where the car is on the track (the wall probes reach too short for this).
 		const float InsideRoom = Params.TrackHalfWidth + (State.bShortcut && Params.ShortcutSide == DriftSide ? Params.ShortcutDepth : 0.f)
-			- Params.BodyHalfWidth - DriftSide * State.LateralOffset;
+			- Params.BodyHalfWidth - DriftSide * DriveLateral;
 		const bool bNoInsideRoom = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom;
 		const bool bInsideTooClose = Params.DriftInsideRoom > 0.f && InsideRoom < Params.DriftInsideRoom * 0.5f;
 		// For the AI_CORNER log: the first condition that keeps the driver from starting a drift here.
@@ -1083,7 +1134,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	}
 	else if (!State.bStrongDrift)
 	{
-		const float StrongLaterCurvature = Track.GetCurvatureAtDistance(Distance + Speed * Params.StrongDriftMinCornerTime);
+		const float StrongLaterCurvature = CurvatureAt(Distance + Speed * Params.StrongDriftMinCornerTime);
 		State.bStrongDrift = StrongLaterCurvature * State.DriftHeld >= Params.DriftMinCurvature * DriftKeepCurvatureShare;
 	}
 	Out.bDriftStrong = State.bStrongDrift;
@@ -1140,7 +1191,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 	if (bForcePassWithBoost && Input.Others.IsValidIndex(State.ForcePassTarget))
 	{
 		const FRaceAIOtherCar& PassTarget = Input.Others[State.ForcePassTarget];
-		bBehindPassTarget = Track.WrappedDelta(Distance, PassTarget.TrackDistance) > 0.f && FMath::Abs(PassTarget.LateralOffset - State.LateralOffset) < AvoidWidth;
+		bBehindPassTarget = Track.WrappedDelta(Distance, PassTarget.TrackDistance) > 0.f && FMath::Abs(PassTarget.LateralOffset - DriveLateral) < AvoidWidth;
 	}
 	const bool bPassBoost = bForcePassWithBoost && !bBehindPassTarget;
 	State.SinceDrift = Input.DriftDirection != 0.f ? 0.f : State.SinceDrift + Input.DeltaTime;
@@ -1179,12 +1230,12 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			for (const FRaceAIOtherCar& Other : Input.Others)
 			{
 				const float Ahead = Track.WrappedDelta(Distance, Other.TrackDistance);
-				const bool bInLane = FMath::Abs(Other.LateralOffset - State.LateralOffset) < AvoidWidth;
+				const bool bInLane = FMath::Abs(Other.LateralOffset - DriveLateral) < AvoidWidth;
 				bCarToPass = bCarToPass || (Ahead > 0.f && Ahead < Params.BoostPassRange && !bInLane);
 				bCarToDefendFrom = bCarToDefendFrom || (Ahead < 0.f && -Ahead < Params.BoostDefendRange && Other.Speed - Speed >= BoostDefendMinClosing);
 			}
 			// Passing a slower car it has pulled out for: the boost waits until it is out of that car's lane.
-			const bool bPassingSlower = State.PassSide != 0.f && (!Blocker || FMath::Abs(Blocker->LateralOffset - State.LateralOffset) >= AvoidWidth);
+			const bool bPassingSlower = State.PassSide != 0.f && (!Blocker || FMath::Abs(Blocker->LateralOffset - DriveLateral) >= AvoidWidth);
 			const bool bSlowOutOfDrift = Params.BoostExitSpeedShare > 0.f && State.SinceDrift > 0.f && State.SinceDrift <= BoostExitWindow
 				&& Speed < CruiseSpeed * Params.BoostExitSpeedShare;
 			// What the saved boost is for starts with less in the meter than a boost on a clear straight.
@@ -1209,7 +1260,7 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 		bBoost = bBoost || StartReason != ERaceAIBoostReason::None;
 	}
 	// On a short cut the boost runs from the road's edge on, whatever the bend looks like: without it the slow ground costs more than the cut gains.
-	if (State.bShortcut && Params.ShortcutSide * State.LateralOffset > Params.TrackHalfWidth - Params.BodyHalfWidth - ShortcutBoostLead)
+	if (State.bShortcut && Params.ShortcutSide * DriveLateral > Params.TrackHalfWidth - Params.BodyHalfWidth - ShortcutBoostLead)
 	{
 		if (!bBoost)
 		{

@@ -154,6 +154,12 @@ struct FRaceAIDriverParams
 	 */
 	float DriftInsideRoom = 0.f;
 	/**
+	 * A corner tighter than this radius (cm) is braked for even when it is drifted: a drift turns the car at a
+	 * given rate, so the speed it can hold falls with the radius (cruise speed at this radius, half of it at
+	 * half the radius). 0 = a drifted corner is never braked for.
+	 */
+	float DriftBrakeRadius = 0.f;
+	/**
 	 * Extra room (as seconds of the car's own sideways speed) kept to the wall the car is moving towards:
 	 * a car crossing the track quickly overshoots its line, and a line that ends at the wall margin puts it
 	 * into the wall. 0 = the wall margin alone.
@@ -198,6 +204,8 @@ struct FRaceAIDriverParams
 	float MistakeLiftTime = 0.f;
 	float MistakeWideOffset = 0.f;
 	int32 MistakeSeed = 0;
+	/** The branch (line number) this driver takes at the next fork; 0 = it stays on the main road. */
+	int32 BranchChoice = 0;
 };
 
 /** Another car, as the race tracker saw it after the previous step. */
@@ -207,6 +215,8 @@ struct FRaceAIOtherCar
 	int32 RacerId = INDEX_NONE;
 	float TrackDistance = 0.f;
 	float LateralOffset = 0.f;
+	/** The line it is on (0 = the main road, 1.. = a branch): its sideways offset is from that line. */
+	int32 Line = 0;
 	/** Speed along the track (cm/s). */
 	float Speed = 0.f;
 	/** Malware race: this car carries the Malware. */
@@ -389,6 +399,9 @@ struct FRaceAIDriverState
 	/** Distance along the track line (cm); negative = not placed yet. */
 	float TrackDistance = -1.f;
 	float LateralOffset = 0.f;
+	/** The line the car is on (0 = the main road, 1.. = a branch), and the line it is driving for at the fork ahead. */
+	int32 Line = 0;
+	int32 DriveLine = 0;
 	/** Sideways offset the driver is steering towards (cm), moved smoothly. */
 	float TargetLateral = 0.f;
 	/** Which side of the track the driver is on for the corners: -1 = fully left, +1 = fully right. */
