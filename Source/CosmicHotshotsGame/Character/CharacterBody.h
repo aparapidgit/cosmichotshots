@@ -48,7 +48,7 @@ namespace CosmicHotshots::CharacterBody
 	/**
 	 * On foot, every frame. On the ground the animation follows the speed over the ground (cm/s); in the air
 	 * (bInAir, VerticalSpeed up positive) the jump animation plays once and then the fall loop, and a slow
-	 * landing plays the landing animation. The animations follow each other without a blend (placeholder).
+	 * landing plays the landing animation. Each change is blended over the body's blend times.
 	 */
 	void UpdateOnFoot(USkeletalMeshComponent& Mesh, const FCharacterBodyLook& Body, FCharacterOnFootState& State,
 		float DeltaSeconds, float Speed, bool bInAir, float VerticalSpeed);

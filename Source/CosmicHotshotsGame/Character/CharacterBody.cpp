@@ -4,6 +4,7 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/BlendSpace.h"
 #include "AnimationRuntime.h"
+#include "Character/CharacterBodyAnimInstance.h"
 #include "Character/CharacterDefinition.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -67,7 +68,8 @@ bool CosmicHotshots::CharacterBody::SetUpOnFoot(USkeletalMeshComponent& Mesh, co
 
 	if (UBlendSpace* BlendSpace = Body.OnFootBlendSpace.LoadSynchronous())
 	{
-		Mesh.SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		// The single-node instance of the body: it blends from one animation into the next.
+		Mesh.SetAnimInstanceClass(UCharacterBodyAnimInstance::StaticClass());
 		Mesh.SetAnimation(BlendSpace);
 		Mesh.Play(true);
 	}
@@ -77,11 +79,15 @@ bool CosmicHotshots::CharacterBody::SetUpOnFoot(USkeletalMeshComponent& Mesh, co
 namespace
 {
 	/** Starts one of the body's on-foot animations (single node). False when the body has none for it. */
-	bool PlayOnFoot(USkeletalMeshComponent& Mesh, UAnimationAsset* Asset, bool bLoop)
+	bool PlayOnFoot(USkeletalMeshComponent& Mesh, UAnimationAsset* Asset, bool bLoop, float BlendTime)
 	{
 		if (!Asset)
 		{
 			return false;
+		}
+		if (UCharacterBodyAnimInstance* BodyAnim = Cast<UCharacterBodyAnimInstance>(Mesh.GetAnimInstance()))
+		{
+			BodyAnim->BlendFromCurrentPose(BlendTime);
 		}
 		Mesh.SetAnimation(Asset);
 		Mesh.Play(bLoop);
@@ -137,13 +143,14 @@ void CosmicHotshots::CharacterBody::UpdateOnFoot(USkeletalMeshComponent& Mesh, c
 		{
 		case ECharacterOnFootPhase::Jump:
 			// A body without a jump animation goes straight to its fall loop.
-			bStarted = PlayOnFoot(Mesh, Body.JumpAnimation.LoadSynchronous(), false) || PlayOnFoot(Mesh, Body.FallAnimation.LoadSynchronous(), true);
+			bStarted = PlayOnFoot(Mesh, Body.JumpAnimation.LoadSynchronous(), false, Body.JumpBlendTime)
+				|| PlayOnFoot(Mesh, Body.FallAnimation.LoadSynchronous(), true, Body.JumpBlendTime);
 			break;
 		case ECharacterOnFootPhase::Fall:
-			bStarted = PlayOnFoot(Mesh, Body.FallAnimation.LoadSynchronous(), true);
+			bStarted = PlayOnFoot(Mesh, Body.FallAnimation.LoadSynchronous(), true, Body.FallBlendTime);
 			break;
 		case ECharacterOnFootPhase::Land:
-			bStarted = PlayOnFoot(Mesh, Body.LandAnimation.LoadSynchronous(), false);
+			bStarted = PlayOnFoot(Mesh, Body.LandAnimation.LoadSynchronous(), false, Body.LandBlendTime);
 			break;
 		default:
 			break;
@@ -151,7 +158,7 @@ void CosmicHotshots::CharacterBody::UpdateOnFoot(USkeletalMeshComponent& Mesh, c
 		// Back on the ground: the blend space again. A phase without an animation keeps what was playing.
 		if (!bStarted && Phase == ECharacterOnFootPhase::Ground)
 		{
-			PlayOnFoot(Mesh, Body.OnFootBlendSpace.LoadSynchronous(), true);
+			PlayOnFoot(Mesh, Body.OnFootBlendSpace.LoadSynchronous(), true, Body.LandBlendTime);
 		}
 	}
 

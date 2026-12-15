@@ -114,6 +114,18 @@ struct FCharacterBodyLook
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "0", Units = "cm/s"))
 	float LandMaxSpeed = 150.f;
 
+	/** Seconds over which the pose on the ground blends into the jump (short: the jump must answer the button). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "0", Units = "s"))
+	float JumpBlendTime = 0.1f;
+
+	/** Seconds over which the jump blends into the fall loop. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "0", Units = "s"))
+	float FallBlendTime = 0.25f;
+
+	/** Seconds over which the pose in the air blends into the landing, or into walking and running on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "0", Units = "s"))
+	float LandBlendTime = 0.15f;
+
 	/** Seated in the car: an animation to loop. Empty = the pose given by hand below. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated")
 	TSoftObjectPtr<UAnimSequence> SeatedAnimation;
