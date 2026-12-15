@@ -30,6 +30,11 @@ namespace
 	// When the camera has more than this much yaw left to turn, it is swinging to or from look-back.
 	constexpr float LookBackSwingAngle = 100.f;
 
+	TAutoConsoleVariable<int32> CVarTestLookBack(
+		TEXT("ch.Test.LookBack"), 0,
+		TEXT("Test helper: 1 = every race camera looks back, as with the look-back button held (to see a car's front)."),
+		ECVF_Cheat);
+
 	TAutoConsoleVariable<float> CVarBaseFov(
 		TEXT("ch.Camera.BaseFOV"), -1.f,
 		TEXT("Dev override of the base FOV (horizontal degrees on 16:9), e.g. 80 = Close, 95 = Normal, 110 = Wide. Negative = use the player's setting."),
@@ -281,7 +286,8 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	}
 
 	// -------------------------------------------------------- Look direction
-	const FVector DesiredDirection = bLookBack
+	const bool bLookingBack = bLookBack || CVarTestLookBack.GetValueOnGameThread() != 0;
+	const FVector DesiredDirection = bLookingBack
 		? -Owner->GetActorForwardVector()
 		: ComputeDesiredLookDirection(ActiveTuning);
 
@@ -295,7 +301,7 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	else
 	{
 		const float YawLeft = FMath::Abs(FMath::FindDeltaAngleDegrees(SmoothedLookRotation.Yaw, DesiredLook.Yaw));
-		const bool bSwinging = bLookBack || YawLeft > LookBackSwingAngle;
+		const bool bSwinging = bLookingBack || YawLeft > LookBackSwingAngle;
 		const float TurnSpeed = bSwinging ? ActiveTuning.LookBackTurnSpeed : ActiveTuning.RotationLagSpeed * LagSpeedScale;
 		SmoothedLookRotation = FMath::RInterpTo(SmoothedLookRotation, DesiredLook, DeltaTime, TurnSpeed);
 		SmoothedLookRotation.Roll = 0.0;

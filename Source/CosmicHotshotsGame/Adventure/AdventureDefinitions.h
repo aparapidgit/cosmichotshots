@@ -72,6 +72,19 @@ struct FAdventureSection
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Section")
 	TArray<TObjectPtr<const UAdventureLevelDefinition>> Levels;
 
+	/**
+	 * The section's boss (developer decision): after the section's levels comes a fifth race, one against one,
+	 * against this character, and beating it opens the gate. The boss race itself is NOT built yet: for now the
+	 * hub only shows a boss portal with a hologram of this character before the gate, and the gate still opens
+	 * with the section's levels. Empty = the section has no boss portal.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<const UCharacterDefinition> Boss;
+
+	/** Track of the boss race: one of the tracks of the campaign. Not used until the boss race is built. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<const UTrackDefinition> BossTrack;
+
 	/** Video played the first time the player enters the section. Empty = the cinematic placeholder screen. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cinematic", meta = (AllowedClasses = "/Script/MediaAssets.MediaSource"))
 	FSoftObjectPath IntroVideo;

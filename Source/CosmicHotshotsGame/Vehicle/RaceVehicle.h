@@ -109,6 +109,9 @@ protected:
 	/** Hovercar mesh of the character, or the tinted grey-box placeholder. */
 	void ApplyAppearance(const UCharacterDefinition* ActiveCharacter);
 
+	/** Seats the character's own body on the car (in a game world, when the character has a model). */
+	void ApplyDriverBody(const UCharacterDefinition* ActiveCharacter);
+
 	/** Forwards impacts to this vehicle's own presentation (camera shake). */
 	UFUNCTION()
 	void HandleImpact(const FVehicleImpactInfo& ImpactInfo);
@@ -197,6 +200,10 @@ protected:
 	/** Engine cube used while a character has no hovercar mesh. */
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> GreyBoxMesh;
+
+	/** The character's own body seated on the car, when the character has a model. Display only. */
+	UPROPERTY(Transient)
+	TObjectPtr<class USkinnedMeshComponent> DriverBody;
 
 	/** Tintable material instance of the grey box. */
 	UPROPERTY(Transient)

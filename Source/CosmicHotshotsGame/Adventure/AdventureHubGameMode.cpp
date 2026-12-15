@@ -152,6 +152,23 @@ void AAdventureHubGameMode::BuildHub(const UAdventureCampaignDefinition& Campaig
 		}
 	}
 
+	// One boss portal per section that has a boss, before the way out of the section.
+	int32 NumBossPortals = 0;
+	for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+	{
+		if (!Campaign.Sections[SectionIndex].Boss)
+		{
+			continue;
+		}
+		const FTransform BossTransform = CosmicHotshots::HubLayout::GetBossPortalTransform(Tuning, SectionIndex);
+		if (AAdventureBossPortal* BossPortal = GetWorld()->SpawnActorDeferred<AAdventureBossPortal>(AAdventureBossPortal::StaticClass(), BossTransform))
+		{
+			BossPortal->SetSectionIndex(SectionIndex);
+			BossPortal->FinishSpawning(BossTransform);
+			++NumBossPortals;
+		}
+	}
+
 	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
 	int32 NumOpenLevels = 0;
 	int32 NumOpenSections = 0;
@@ -163,8 +180,8 @@ void AAdventureHubGameMode::BuildHub(const UAdventureCampaignDefinition& Campaig
 	{
 		NumOpenSections += Adventure->IsSectionOpen(SectionIndex) ? 1 : 0;
 	}
-	UE_LOG(LogCosmicRace, Log, TEXT("HUB built: sections=%d portals=%d gates=%d; won=%d unlocked=%d sectionsOpen=%d"),
-		NumSections, NumLevels, FMath::Max(NumSections - 1, 0), Adventure->GetNumLevelsWon(), NumOpenLevels, NumOpenSections);
+	UE_LOG(LogCosmicRace, Log, TEXT("HUB built: sections=%d portals=%d gates=%d bossPortals=%d; won=%d unlocked=%d sectionsOpen=%d"),
+		NumSections, NumLevels, FMath::Max(NumSections - 1, 0), NumBossPortals, Adventure->GetNumLevelsWon(), NumOpenLevels, NumOpenSections);
 }
 
 APawn* AAdventureHubGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)

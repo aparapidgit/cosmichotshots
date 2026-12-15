@@ -3,6 +3,7 @@
 #include "Adventure/AdventureDefinitions.h"
 #include "Adventure/AdventureHubTuningData.h"
 #include "Adventure/AdventureSubsystem.h"
+#include "Character/CharacterDefinition.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
@@ -28,6 +29,9 @@ namespace
 	constexpr float GateLabelHeightShare = 0.6f;
 
 	constexpr float HubHalf = 0.5f;
+
+	/** The head of a boss hologram is this share of the figure's width across. */
+	constexpr float BossHeadWidthShare = 0.75f;
 
 	/** Gives a placeholder mesh component its mesh and a tintable copy of the placeholder material. */
 	UMaterialInstanceDynamic* SetUpPlaceholder(UStaticMeshComponent* Component, UStaticMesh* Mesh, const UAdventureHubTuningData& Tuning)
@@ -77,6 +81,12 @@ FTransform CosmicHotshots::HubLayout::GetPortalTransform(const UAdventureCampaig
 FVector CosmicHotshots::HubLayout::GetGateLocation(const UAdventureHubTuningData& Tuning, int32 SectionIndex)
 {
 	return FVector(SectionIndex * Tuning.SectionLength, 0.f, 0.f);
+}
+
+FTransform CosmicHotshots::HubLayout::GetBossPortalTransform(const UAdventureHubTuningData& Tuning, int32 SectionIndex)
+{
+	// Facing back along the row of sections, towards the player who walks to the gate.
+	return FTransform(FRotator(0.f, 180.f, 0.f), FVector((SectionIndex + 1) * Tuning.SectionLength - Tuning.BossPortalGateInset, 0.f, 0.f));
 }
 
 int32 CosmicHotshots::HubLayout::GetSectionAt(const UAdventureHubTuningData& Tuning, int32 NumSections, const FVector& Location)
@@ -185,6 +195,128 @@ void AAdventurePortal::Refresh()
 		: State == EAdventurePortalState::Open ? LOCTEXT("PortalOpen", "OPEN") : LOCTEXT("PortalLocked", "LOCKED");
 	Label->SetText(FText::Format(LOCTEXT("PortalLabel", "{0}<br>{1}"), Level ? Level->DisplayName : LOCTEXT("PortalNoLevel", "?"), StateText));
 	Label->SetTextRenderColor(State == EAdventurePortalState::Locked ? FColor(150, 150, 150) : FColor::White);
+}
+
+// --- AAdventureBossPortal
+
+AAdventureBossPortal::AAdventureBossPortal()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	// The portal stands on the way to the gate: nothing of it is in the way.
+	Pad = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pad"));
+	Pad->SetupAttachment(RootComponent);
+	Pad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	Hologram = CreateDefaultSubobject<USceneComponent>(TEXT("Hologram"));
+	Hologram->SetupAttachment(RootComponent);
+
+	HologramBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HologramBody"));
+	HologramBody->SetupAttachment(Hologram);
+	HologramBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HologramBody->SetCastShadow(false);
+
+	HologramHead = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HologramHead"));
+	HologramHead->SetupAttachment(Hologram);
+	HologramHead->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HologramHead->SetCastShadow(false);
+
+	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Label"));
+	Label->SetupAttachment(RootComponent);
+	Label->SetHorizontalAlignment(EHTA_Center);
+	Label->SetVerticalAlignment(EVRTA_TextBottom);
+}
+
+void AAdventureBossPortal::SetSectionIndex(int32 InSectionIndex)
+{
+	SectionIndex = InSectionIndex;
+	ShownOpen = INDEX_NONE;
+}
+
+void AAdventureBossPortal::BeginPlay()
+{
+	Super::BeginPlay();
+
+	const UAdventureHubTuningData& Tuning = *UAdventureHubTuningData::Get();
+	const float PadDiameter = Tuning.BossPadRadius * 2.f;
+
+	PadMaterial = SetUpPlaceholder(Pad, Tuning.CylinderMesh.LoadSynchronous(), Tuning);
+	Pad->SetRelativeScale3D(FVector(PadDiameter, PadDiameter, PortalPadHeight) * HubMeshUnitScale);
+	Pad->SetRelativeLocation(FVector(0.f, 0.f, PortalPadHeight * HubHalf));
+
+	// The figure: a body and a head on top of it, both in the boss's colour.
+	const float HeadSize = Tuning.BossHologramWidth * BossHeadWidthShare;
+	const float BodyHeight = FMath::Max(Tuning.BossHologramHeight - HeadSize, 1.f);
+	HologramMaterial = SetUpPlaceholder(HologramBody, Tuning.CylinderMesh.LoadSynchronous(), Tuning);
+	HologramBody->SetRelativeScale3D(FVector(Tuning.BossHologramWidth, Tuning.BossHologramWidth, BodyHeight) * HubMeshUnitScale);
+	HologramBody->SetRelativeLocation(FVector(0.f, 0.f, BodyHeight * HubHalf));
+	HologramHead->SetStaticMesh(Tuning.CubeMesh.LoadSynchronous());
+	if (HologramMaterial)
+	{
+		HologramHead->SetMaterial(0, HologramMaterial);
+	}
+	HologramHead->SetRelativeScale3D(FVector(HeadSize) * HubMeshUnitScale);
+	HologramHead->SetRelativeLocation(FVector(0.f, 0.f, BodyHeight + HeadSize * HubHalf));
+
+	Label->SetWorldSize(Tuning.LabelSize);
+	Label->SetRelativeLocation(FVector(0.f, 0.f, Tuning.BossHologramHoverHeight + Tuning.BossHologramHeight + Tuning.BossHologramBobHeight + HubLabelGap));
+
+	Refresh();
+}
+
+bool AAdventureBossPortal::IsChallengeOpen() const
+{
+	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
+	return Adventure && Adventure->IsBossChallengeOpen(SectionIndex);
+}
+
+void AAdventureBossPortal::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// The hologram turns and bobs (display only).
+	const UAdventureHubTuningData& Tuning = *UAdventureHubTuningData::Get();
+	HologramTime += DeltaSeconds;
+	const float Bob = FMath::Sin(HologramTime * UE_TWO_PI / FMath::Max(Tuning.BossHologramBobPeriod, UE_KINDA_SMALL_NUMBER)) * Tuning.BossHologramBobHeight;
+	Hologram->SetRelativeLocationAndRotation(
+		FVector(0.f, 0.f, Tuning.BossHologramHoverHeight + Bob),
+		FRotator(0.f, FMath::Fmod(HologramTime * Tuning.BossHologramTurnRate, 360.f), 0.f));
+
+	Refresh();
+}
+
+void AAdventureBossPortal::Refresh()
+{
+	const bool bOpen = IsChallengeOpen();
+	if (ShownOpen == (bOpen ? 1 : 0))
+	{
+		return;
+	}
+	ShownOpen = bOpen ? 1 : 0;
+
+	const UAdventureHubTuningData& Tuning = *UAdventureHubTuningData::Get();
+	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
+	const UAdventureCampaignDefinition* Campaign = Adventure ? Adventure->GetCampaign() : nullptr;
+	const UCharacterDefinition* Boss = Campaign && Campaign->Sections.IsValidIndex(SectionIndex) ? Campaign->Sections[SectionIndex].Boss.Get() : nullptr;
+
+	// Dim while the boss cannot be challenged yet, the boss's full colour once it can.
+	const FLinearColor BossColour = Boss ? Boss->Colour : FLinearColor::White;
+	const FLinearColor Shown = bOpen ? BossColour : BossColour * Tuning.BossLockedBrightness;
+	if (HologramMaterial)
+	{
+		HologramMaterial->SetVectorParameterValue(Tuning.ColourParameter, Shown);
+	}
+	if (PadMaterial)
+	{
+		PadMaterial->SetVectorParameterValue(Tuning.ColourParameter, bOpen ? Tuning.OpenColour : Tuning.LockedColour);
+	}
+
+	Label->SetText(FText::Format(LOCTEXT("BossLabel", "BOSS: {0}<br>{1}"),
+		Boss ? Boss->DisplayName : LOCTEXT("BossNoCharacter", "?"),
+		bOpen ? LOCTEXT("BossOpen", "CHALLENGE OPEN") : LOCTEXT("BossLocked", "LOCKED")));
+	Label->SetTextRenderColor(bOpen ? FColor::White : FColor(150, 150, 150));
 }
 
 // --- AAdventureGate

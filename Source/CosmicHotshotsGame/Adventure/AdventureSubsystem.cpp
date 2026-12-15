@@ -210,15 +210,37 @@ bool UAdventureSubsystem::IsSectionOpen(int32 SectionIndex) const
 	{
 		return true;
 	}
-	for (int32 LevelIndex = Campaign->GetFirstLevelOfSection(SectionIndex - 1); LevelIndex < Campaign->GetFirstLevelOfSection(SectionIndex); ++LevelIndex)
+	// A section before this one that is still closed keeps this one closed too.
+	return AreSectionLevelsWon(SectionIndex - 1) && IsSectionOpen(SectionIndex - 1);
+}
+
+bool UAdventureSubsystem::AreSectionLevelsWon(int32 SectionIndex) const
+{
+	const UAdventureCampaignDefinition* Campaign = GetCampaign();
+	if (!Campaign || !Campaign->Sections.IsValidIndex(SectionIndex))
+	{
+		return false;
+	}
+	const int32 FirstLevel = Campaign->GetFirstLevelOfSection(SectionIndex);
+	const int32 NumLevels = Campaign->Sections[SectionIndex].Levels.Num();
+	for (int32 LevelIndex = FirstLevel; LevelIndex < FirstLevel + NumLevels; ++LevelIndex)
 	{
 		if (!IsLevelWon(LevelIndex))
 		{
 			return false;
 		}
 	}
-	// A section before this one that is still closed keeps this one closed too.
-	return IsSectionOpen(SectionIndex - 1);
+	return true;
+}
+
+bool UAdventureSubsystem::IsBossChallengeOpen(int32 SectionIndex) const
+{
+	const UAdventureCampaignDefinition* Campaign = GetCampaign();
+	if (!Campaign || !Campaign->Sections.IsValidIndex(SectionIndex) || !Campaign->Sections[SectionIndex].Boss)
+	{
+		return false;
+	}
+	return CVarAdventureUnlockAll.GetValueOnGameThread() != 0 || AreSectionLevelsWon(SectionIndex);
 }
 
 bool UAdventureSubsystem::IsIntroSeen() const

@@ -118,6 +118,18 @@ namespace CosmicHotshots::RaceCVars
 	/** Test helper: in the hub, walk into the portal of this level once (as the Interact button does). Negative = off. */
 	extern TAutoConsoleVariable<int32> HubEnterLevel;
 
+	/** Test helper: in the hub, stand before this section's boss portal and press Interact there once. Negative = off. */
+	extern TAutoConsoleVariable<int32> HubVisitBoss;
+
+	/** Test helper: in the hub the character walks by itself, this share of the stick forward (above 1 = running). 0 = off. */
+	extern TAutoConsoleVariable<float> HubWalk;
+
+	/** Test helper: with HubWalk, the camera looks along this yaw (degrees) while the character walks along yaw 0. */
+	extern TAutoConsoleVariable<float> HubWalkCameraYaw;
+
+	/** Test helper: with HubWalk, the character jumps every this many seconds. 0 = never. */
+	extern TAutoConsoleVariable<float> HubJumpEvery;
+
 	/** Test helper: 1 = after an Adventure race go straight back to the hub (as the results screen's buttons do). */
 	extern TAutoConsoleVariable<int32> AutoReturnToHub;
 

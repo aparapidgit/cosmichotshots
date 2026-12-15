@@ -2,7 +2,9 @@
 
 #include "CosmicHotshotsGame.h"
 #include "Camera/RaceCameraComponent.h"
+#include "Character/CharacterBody.h"
 #include "Character/CharacterDefinition.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Game/CosmicHotshotsSettings.h"
@@ -294,6 +296,29 @@ void ARaceVehicle::ApplyBodyPhysics(const UVehicleTuningData& ActiveTuning)
 	Body->SetMassOverrideInKg(NAME_None, Stats->GetMassKg(), true);
 }
 
+void ARaceVehicle::ApplyDriverBody(const UCharacterDefinition* ActiveCharacter)
+{
+	if (DriverBody)
+	{
+		DriverBody->DestroyComponent();
+		DriverBody = nullptr;
+	}
+	const UWorld* World = GetWorld();
+	if (!ActiveCharacter || !World || !World->IsGameWorld())
+	{
+		return;
+	}
+	// On the car's visible mesh, so the body turns, hops and blinks with it. The seat is measured from the middle
+	// of the placeholder box's top face; a real hovercar mesh has its seat measured from its own origin.
+	const bool bGreyBox = VisualMesh->GetStaticMesh() == GreyBoxMesh;
+	const FVector SeatCentre(0.0, 0.0, bGreyBox ? Stats->GetTuning()->BodySize.Z * 0.5 : 0.0);
+	DriverBody = CosmicHotshots::CharacterBody::CreateSeated(*this, *VisualMesh, ActiveCharacter->Body, SeatCentre);
+	if (DriverBody)
+	{
+		UE_LOG(LogCosmicVehicle, Log, TEXT("DRIVER_BODY %s: the model of %s is seated"), *GetName(), *ActiveCharacter->GetName());
+	}
+}
+
 void ARaceVehicle::ApplyAppearance(const UCharacterDefinition* ActiveCharacter)
 {
 	UStaticMesh* CharacterMesh = ActiveCharacter ? ActiveCharacter->HovercarMesh.LoadSynchronous() : nullptr;
@@ -303,12 +328,14 @@ void ARaceVehicle::ApplyAppearance(const UCharacterDefinition* ActiveCharacter)
 		// A real hovercar mesh is authored at its final size.
 		VisualMesh->SetStaticMesh(CharacterMesh);
 		VisualMesh->SetRelativeScale3D(FVector::OneVector);
+		ApplyDriverBody(ActiveCharacter);
 		return;
 	}
 
 	// Grey-box placeholder: a box of the body's size, tinted with the character colour.
 	VisualMesh->SetStaticMesh(GreyBoxMesh);
 	VisualMesh->SetRelativeScale3D(Stats->GetTuning()->BodySize / GreyBoxMeshSize);
+	ApplyDriverBody(ActiveCharacter);
 
 	const UVehicleTuningData* ActiveTuning = Stats->GetTuning();
 	UMaterialInterface* PlaceholderMaterial = ActiveTuning->PlaceholderMaterial.LoadSynchronous();
@@ -464,6 +491,7 @@ void ARaceVehicle::SetVisualShown(bool bShown)
 {
 	if (VisualMesh && VisualMesh->IsVisible() != bShown)
 	{
-		VisualMesh->SetVisibility(bShown);
+		// The driver's body is attached to the mesh and blinks with it.
+		VisualMesh->SetVisibility(bShown, true);
 	}
 }

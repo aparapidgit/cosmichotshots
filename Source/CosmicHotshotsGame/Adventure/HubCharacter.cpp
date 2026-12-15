@@ -8,8 +8,10 @@
 #include "Adventure/AdventureHubTuningData.h"
 #include "Adventure/AdventureSubsystem.h"
 #include "Camera/CameraComponent.h"
+#include "Character/CharacterBody.h"
 #include "Character/CharacterDefinition.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
@@ -38,6 +40,12 @@ namespace
 
 	/** The hub HUD is drawn under every menu screen. */
 	constexpr int32 HubHudZOrder = -1;
+
+	/** ch.Test.HubVisitBoss stands this share of the interact radius in front of the boss portal. */
+	constexpr float HubTestBossStandShare = 0.9f;
+
+	/** ch.Test.HubWalk turns this many degrees a second. */
+	constexpr float HubTestWalkTurnRate = 35.f;
 }
 
 // --- AHubCharacter
@@ -70,22 +78,46 @@ void AHubCharacter::BeginPlay()
 	const UAdventureHubTuningData& Tuning = *UAdventureHubTuningData::Get();
 	GetCharacterMovement()->MaxWalkSpeed = Tuning.WalkSpeed;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, Tuning.TurnRate, 0.f);
+	GetCharacterMovement()->JumpZVelocity = Tuning.JumpSpeed;
+	GetCharacterMovement()->AirControl = Tuning.JumpAirControl;
 	CameraArm->TargetArmLength = Tuning.CameraDistance;
 	CameraArm->SetRelativeLocation(FVector(0.f, 0.f, Tuning.CameraPivotHeight));
 
-	// Placeholder body: a cylinder the size of the capsule, in the colour of the campaign's player character.
 	const float Radius = GetCapsuleComponent()->GetUnscaledCapsuleRadius();
 	const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
+	const UAdventureCampaignDefinition* Campaign = Adventure ? Adventure->GetCampaign() : nullptr;
+
+	// The player character's own model, when it has one: it stands in the capsule and is animated by its speed.
+	const UCharacterDefinition* Player = Campaign ? Campaign->PlayerCharacter.Get() : nullptr;
+	if (Player && CosmicHotshots::CharacterBody::SetUpOnFoot(*GetMesh(), Player->Body, HalfHeight))
+	{
+		BodyCharacter = Player;
+		Body->SetVisibility(false);
+		UE_LOG(LogCosmicRace, Log, TEXT("HUB body: the model of %s"), *Player->GetName());
+		return;
+	}
+
+	// Placeholder body: a cylinder the size of the capsule, in the colour of the campaign's player character.
 	Body->SetStaticMesh(Tuning.CylinderMesh.LoadSynchronous());
 	Body->SetRelativeScale3D(FVector(Radius * 2.f, Radius * 2.f, HalfHeight * 2.f) * HubBodyUnitScale);
 
-	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
-	const UAdventureCampaignDefinition* Campaign = Adventure ? Adventure->GetCampaign() : nullptr;
 	if (UMaterialInterface* Material = Tuning.PlaceholderMaterial.LoadSynchronous())
 	{
 		UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(Material, Body);
 		Dynamic->SetVectorParameterValue(Tuning.ColourParameter, Campaign && Campaign->PlayerCharacter ? Campaign->PlayerCharacter->Colour : FLinearColor::White);
 		Body->SetMaterial(0, Dynamic);
+	}
+}
+
+void AHubCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (BodyCharacter)
+	{
+		CosmicHotshots::CharacterBody::UpdateOnFoot(*GetMesh(), BodyCharacter->Body, BodyState, DeltaSeconds,
+			GetVelocity().Size2D(), GetCharacterMovement()->IsFalling(), GetVelocity().Z);
 	}
 }
 
@@ -123,6 +155,11 @@ void AHubPlayerController::SetupInputComponent()
 			{
 				EnhancedInput->BindActionValue(Action);
 			}
+		}
+		if (OnFootInput->Jump)
+		{
+			EnhancedInput->BindAction(OnFootInput->Jump, ETriggerEvent::Started, this, &AHubPlayerController::HandleJumpPressed);
+			EnhancedInput->BindAction(OnFootInput->Jump, ETriggerEvent::Completed, this, &AHubPlayerController::HandleJumpReleased);
 		}
 		if (OnFootInput->Interact)
 		{
@@ -254,6 +291,27 @@ void AHubPlayerController::SetUpHub()
 	}
 
 #if !UE_BUILD_SHIPPING
+	// Test helper (ch.Test.HubVisitBoss): stand before this section's boss portal, look at it and press Interact once.
+	const int32 TestBossSection = CosmicHotshots::RaceCVars::HubVisitBoss.GetValueOnGameThread();
+	for (TActorIterator<AAdventureBossPortal> It(GetWorld()); TestBossSection >= 0 && It; ++It)
+	{
+		if (It->GetSectionIndex() != TestBossSection)
+		{
+			continue;
+		}
+		const UAdventureHubTuningData& TestTuning = *UAdventureHubTuningData::Get();
+		const FVector Facing = It->GetActorForwardVector();
+		if (APawn* OwnPawn = GetPawn())
+		{
+			OwnPawn->SetActorLocation(It->GetActorLocation() + Facing * TestTuning.InteractRadius * HubTestBossStandShare
+				+ FVector(0.f, 0.f, OwnPawn->GetSimpleCollisionHalfHeight()));
+		}
+		SetControlRotation(FRotator(0.f, (-Facing).Rotation().Yaw, 0.f));
+		UE_LOG(LogCosmicRace, Log, TEXT("HUB test: at the boss portal of section %d"), TestBossSection);
+		TryChallengeBoss(*It);
+		break;
+	}
+
 	// Test helper (ch.Test.HubEnterLevel): walk into this level's portal once, the way the Interact button does.
 	const int32 TestLevel = CosmicHotshots::RaceCVars::HubEnterLevel.GetValueOnGameThread();
 	if (TestLevel >= 0 && Adventure && !Adventure->HasTestEnteredPortal())
@@ -285,6 +343,30 @@ void AHubPlayerController::ApplyMovementInput(float DeltaTime)
 	}
 	const UAdventureHubTuningData& Tuning = *UAdventureHubTuningData::Get();
 
+#if !UE_BUILD_SHIPPING
+	// Test helper (ch.Test.HubWalk): the character walks by itself along yaw 0, the camera looks where it is told.
+	const float TestWalk = CosmicHotshots::RaceCVars::HubWalk.GetValueOnGameThread();
+	if (TestWalk > 0.f)
+	{
+		SetControlRotation(FRotator(Tuning.CameraStartPitch, CosmicHotshots::RaceCVars::HubWalkCameraYaw.GetValueOnGameThread(), 0.f));
+		// In a circle, so that it never reaches a wall.
+		const float Heading = GetWorld()->GetTimeSeconds() * HubTestWalkTurnRate;
+		HubCharacter->AddMovementInput(FRotator(0.f, Heading, 0.f).Vector(), FMath::Min(TestWalk, 1.f));
+		HubCharacter->SetRunning(TestWalk > 1.f);
+		// ch.Test.HubJumpEvery: a jump now and then.
+		const float JumpEvery = CosmicHotshots::RaceCVars::HubJumpEvery.GetValueOnGameThread();
+		if (JumpEvery > 0.f && FMath::Fmod(GetWorld()->GetTimeSeconds(), JumpEvery) < DeltaTime)
+		{
+			HubCharacter->Jump();
+		}
+		const FVector Pelvis = HubCharacter->GetMesh()->GetBoneLocation(TEXT("pelvis")) - HubCharacter->GetActorLocation();
+		UE_LOG(LogCosmicRace, Verbose, TEXT("HUB test walk: speed=%.0f pelvis from the capsule=(%.0f, %.0f, %.0f) phase=%d height=%.0f"),
+			HubCharacter->GetVelocity().Size2D(), Pelvis.X, Pelvis.Y, Pelvis.Z, static_cast<int32>(HubCharacter->GetBodyState().Phase),
+			HubCharacter->GetActorLocation().Z);
+		return;
+	}
+#endif
+
 	// Camera: the stick is a rate, the mouse a movement. Up on either looks up.
 	const FVector2D StickLook = GetAxis2D(OnFootInput->Look) * Tuning.StickLookRate * DeltaTime;
 	const FVector2D MouseLook = GetAxis2D(OnFootInput->LookMouse) * Tuning.MouseLookScale;
@@ -305,6 +387,7 @@ void AHubPlayerController::ApplyMovementInput(float DeltaTime)
 void AHubPlayerController::UpdateNearby()
 {
 	NearbyPortal = nullptr;
+	NearbyBossPortal = nullptr;
 	const APawn* OwnPawn = GetPawn();
 	if (!OwnPawn)
 	{
@@ -336,7 +419,30 @@ void AHubPlayerController::UpdateNearby()
 			? FText::Format(LOCTEXT("PromptEnter", "{0}:  press A / E to race"), LevelName)
 			: FText::Format(LOCTEXT("PromptLocked", "{0} is locked:  win {1} first"), LevelName, Before ? Before->DisplayName : LOCTEXT("PromptPrevious", "the level before it"));
 	}
-	else if (Campaign)
+	// No level portal in reach: the nearest boss portal. It stands before the gate, so it comes before the gate's hint.
+	if (!NearbyPortal)
+	{
+		float BestBossDistance = Tuning.InteractRadius;
+		for (TActorIterator<AAdventureBossPortal> It(GetWorld()); It; ++It)
+		{
+			const float Distance = FVector::Dist2D(It->GetActorLocation(), OwnPawn->GetActorLocation());
+			if (Distance <= BestBossDistance)
+			{
+				BestBossDistance = Distance;
+				NearbyBossPortal = *It;
+			}
+		}
+	}
+
+	if (NearbyBossPortal && Campaign && Campaign->Sections.IsValidIndex(NearbyBossPortal->GetSectionIndex()))
+	{
+		const FAdventureSection& Section = Campaign->Sections[NearbyBossPortal->GetSectionIndex()];
+		const FText BossName = Section.Boss ? Section.Boss->DisplayName : FText::GetEmpty();
+		Prompt = NearbyBossPortal->IsChallengeOpen()
+			? FText::Format(LOCTEXT("PromptBoss", "Boss {0}:  press A / E to challenge"), BossName)
+			: FText::Format(LOCTEXT("PromptBossLocked", "Boss {0} is locked:  win every level of {1} first"), BossName, Section.DisplayName);
+	}
+	else if (!NearbyPortal && Campaign)
 	{
 		// A closed gate nearby explains itself.
 		for (TActorIterator<AAdventureGate> It(GetWorld()); It; ++It)
@@ -361,12 +467,61 @@ void AHubPlayerController::UpdateNearby()
 	}
 }
 
+void AHubPlayerController::HandleJumpPressed()
+{
+	ACharacter* HubCharacter = GetCharacter();
+	if (HubCharacter && !IsPaused() && !bCinematicPlaying)
+	{
+		HubCharacter->Jump();
+	}
+}
+
+void AHubPlayerController::HandleJumpReleased()
+{
+	if (ACharacter* HubCharacter = GetCharacter())
+	{
+		HubCharacter->StopJumping();
+	}
+}
+
 void AHubPlayerController::HandleInteractPressed()
 {
-	if (NearbyPortal && !IsPaused() && !bCinematicPlaying)
+	if (IsPaused() || bCinematicPlaying)
+	{
+		return;
+	}
+	if (NearbyPortal)
 	{
 		TryEnterPortal(NearbyPortal);
 	}
+	else if (NearbyBossPortal)
+	{
+		TryChallengeBoss(NearbyBossPortal);
+	}
+}
+
+void AHubPlayerController::TryChallengeBoss(const AAdventureBossPortal* BossPortal)
+{
+	const UAdventureSubsystem* Adventure = UAdventureSubsystem::Get(this);
+	const UAdventureCampaignDefinition* Campaign = Adventure ? Adventure->GetCampaign() : nullptr;
+	if (!BossPortal || !Campaign || !Campaign->Sections.IsValidIndex(BossPortal->GetSectionIndex()))
+	{
+		return;
+	}
+	const int32 SectionIndex = BossPortal->GetSectionIndex();
+	const UCharacterDefinition* Boss = Campaign->Sections[SectionIndex].Boss;
+	const FText BossName = Boss ? Boss->DisplayName : FText::GetEmpty();
+
+	if (!BossPortal->IsChallengeOpen())
+	{
+		UE_LOG(LogCosmicRace, Log, TEXT("ADVENTURE boss of section %d (%s) is locked"), SectionIndex, *BossName.ToString());
+		ShowMessage(FText::Format(LOCTEXT("BossLockedMessage", "{0} does not race you yet."), BossName));
+		return;
+	}
+
+	// The boss race (one against one, on one of the campaign's tracks) is still to be built.
+	UE_LOG(LogCosmicRace, Log, TEXT("ADVENTURE boss of section %d (%s) challenged: the boss race is not built yet"), SectionIndex, *BossName.ToString());
+	ShowMessage(FText::Format(LOCTEXT("BossLaterMessage", "The race against {0} comes later."), BossName));
 }
 
 void AHubPlayerController::TryEnterPortal(const AAdventurePortal* Portal)

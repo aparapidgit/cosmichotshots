@@ -25,6 +25,9 @@ namespace CosmicHotshots::HubLayout
 	/** Centre of the opening that leads INTO a section (section 1 and later), at floor level. */
 	COSMICHOTSHOTSGAME_API FVector GetGateLocation(const UAdventureHubTuningData& Tuning, int32 SectionIndex);
 
+	/** Where a section's boss portal stands: on the middle line, before the way out of the section, facing the player who walks towards it. */
+	COSMICHOTSHOTSGAME_API FTransform GetBossPortalTransform(const UAdventureHubTuningData& Tuning, int32 SectionIndex);
+
 	/** Section a spot of the placeholder hub lies in (clamped to the hub's sections). */
 	COSMICHOTSHOTSGAME_API int32 GetSectionAt(const UAdventureHubTuningData& Tuning, int32 NumSections, const FVector& Location);
 
@@ -82,6 +85,71 @@ private:
 
 	/** State the look was last built for; INDEX_NONE = never. */
 	int32 ShownState = INDEX_NONE;
+};
+
+/**
+ * The boss portal of a section: a pad before the way out of the section, with a hologram of the section's boss
+ * (placeholder: a turning figure of two blocks in the boss's colour) and the boss's name.
+ *
+ * Developer decision: each section ends with a fifth race, one against one, against its boss. That race is not
+ * built yet, so this portal starts nothing: it is dim while the section's levels are not all won and bright
+ * once the boss can be challenged, and the hub's controller answers a press with a "comes later" message.
+ * It is NOT an AAdventurePortal: it belongs to a section, not to a level.
+ */
+UCLASS()
+class COSMICHOTSHOTSGAME_API AAdventureBossPortal : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AAdventureBossPortal();
+
+	/** The section whose boss this portal shows. */
+	void SetSectionIndex(int32 InSectionIndex);
+	int32 GetSectionIndex() const { return SectionIndex; }
+
+	/** The boss can be challenged (what UAdventureSubsystem::IsBossChallengeOpen says). */
+	bool IsChallengeOpen() const;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+	/** Section index for boss portals placed in a map by hand. */
+	UPROPERTY(EditAnywhere, Category = "Adventure", meta = (ClampMin = "0"))
+	int32 SectionIndex = 0;
+
+private:
+	void Refresh();
+
+	UPROPERTY(VisibleAnywhere, Category = "Adventure")
+	TObjectPtr<UStaticMeshComponent> Pad;
+
+	/** The hologram turns and bobs as a whole. */
+	UPROPERTY(VisibleAnywhere, Category = "Adventure")
+	TObjectPtr<USceneComponent> Hologram;
+
+	UPROPERTY(VisibleAnywhere, Category = "Adventure")
+	TObjectPtr<UStaticMeshComponent> HologramBody;
+
+	UPROPERTY(VisibleAnywhere, Category = "Adventure")
+	TObjectPtr<UStaticMeshComponent> HologramHead;
+
+	UPROPERTY(VisibleAnywhere, Category = "Adventure")
+	TObjectPtr<UTextRenderComponent> Label;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PadMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HologramMaterial;
+
+	/** Seconds the hologram has been turning. */
+	float HologramTime = 0.f;
+
+	/** 1 = challenge open, 0 = not yet, INDEX_NONE = never shown. */
+	int32 ShownOpen = INDEX_NONE;
 };
 
 /** The gate into a section: a block in the opening that goes away when every level of the section before is won. */

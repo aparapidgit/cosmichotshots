@@ -74,6 +74,15 @@ public:
 	/** The gate is open: the first section, or every level of the section before is won. */
 	bool IsSectionOpen(int32 SectionIndex) const;
 
+	/** Every level of the section is won. */
+	bool AreSectionLevelsWon(int32 SectionIndex) const;
+
+	/**
+	 * The section's boss can be challenged: the section has a boss and all its levels are won
+	 * (ch.Adventure.UnlockAll opens it too). The boss race itself is not built yet.
+	 */
+	bool IsBossChallengeOpen(int32 SectionIndex) const;
+
 	int32 GetNumLevelsWon() const;
 
 	bool IsIntroSeen() const;

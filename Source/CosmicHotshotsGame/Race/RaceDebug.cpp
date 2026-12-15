@@ -148,6 +148,22 @@ namespace CosmicHotshots::RaceCVars
 		TEXT("ch.Test.HubEnterLevel"), -1,
 		TEXT("Test helper: in the hub, walk into the portal of this level once per run (as the Interact button does). Negative = off."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> HubVisitBoss(
+		TEXT("ch.Test.HubVisitBoss"), -1,
+		TEXT("Test helper: in the hub, stand before the boss portal of this section (from 0), looking at it, and press Interact there once. Negative = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> HubWalk(
+		TEXT("ch.Test.HubWalk"), 0.f,
+		TEXT("Test helper: in the hub the character walks by itself along yaw 0, this share of the stick forward (above 1 = with the run button). 0 = off."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> HubJumpEvery(
+		TEXT("ch.Test.HubJumpEvery"), 0.f,
+		TEXT("Test helper: with ch.Test.HubWalk, the hub character jumps every this many seconds. 0 = never."), ECVF_Cheat);
+
+	TAutoConsoleVariable<float> HubWalkCameraYaw(
+		TEXT("ch.Test.HubWalkCameraYaw"), 0.f,
+		TEXT("Test helper: with ch.Test.HubWalk, the camera looks along this yaw in degrees (180 = at the character's front)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> AutoReturnToHub(
 		TEXT("ch.Test.AutoReturnToHub"), 0,
 		TEXT("Test helper: 1 = after an Adventure race go straight back to the hub (as the results screen's buttons do)."), ECVF_Cheat);

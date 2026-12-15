@@ -93,6 +93,40 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Portals")
 	FLinearColor GateColour = FLinearColor(0.75f, 0.15f, 0.1f, 1.f);
 
+	// -------------------------------------------------------- Boss portals
+
+	/** A section's boss portal stands on the middle line of the section, this far before the section's far wall (where the gate out of it is). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "100.0"))
+	float BossPortalGateInset = 800.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "10.0"))
+	float BossPadRadius = 220.f;
+
+	/** The hologram of the boss: a figure this tall, its feet this high above the pad. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "10.0"))
+	float BossHologramHeight = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "10.0"))
+	float BossHologramWidth = 110.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "0.0"))
+	float BossHologramHoverHeight = 60.f;
+
+	/** How fast the hologram turns (degrees per second) and how far it bobs up and down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals")
+	float BossHologramTurnRate = 45.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "0.0"))
+	float BossHologramBobHeight = 15.f;
+
+	/** Seconds for one bob up and down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "0.1"))
+	float BossHologramBobPeriod = 2.5f;
+
+	/** The hologram of a boss that cannot be challenged yet is its colour times this (dim). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss Portals", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BossLockedBrightness = 0.25f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Layout")
 	FLinearColor FloorColour = FLinearColor(0.35f, 0.35f, 0.37f, 1.f);
 
@@ -105,7 +139,15 @@ public:
 	float WalkSpeed = 400.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "On Foot", meta = (ClampMin = "10.0"))
-	float RunSpeed = 850.f;
+	float RunSpeed = 700.f;
+
+	/** Upward speed of a jump (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "On Foot", meta = (ClampMin = "0.0"))
+	float JumpSpeed = 520.f;
+
+	/** How much the stick still steers the character in the air (0 = not at all, 1 = as on the ground). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "On Foot", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float JumpAirControl = 0.35f;
 
 	/** How fast the character turns to face where it walks (degrees per second). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "On Foot", meta = (ClampMin = "10.0"))

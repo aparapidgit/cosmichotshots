@@ -1,7 +1,8 @@
 // The player's on-foot body in the Adventure hub and the controller that drives it.
 //
-// AHubCharacter is a plain third-person character: a capsule with a placeholder body in the colour of
-// the campaign's player character (Spark) and a spring-arm camera that follows the control rotation.
+// AHubCharacter is a plain third-person character: a capsule with the body of the campaign's player
+// character (Spark's model, idle / walking / running by its speed; a cylinder in the character's colour
+// while a character has no model) and a spring-arm camera that follows the control rotation.
 // AHubPlayerController turns Enhanced Input into walking, running and looking, finds the portal or
 // closed gate the character stands at, shows the prompt and the hub HUD, and enters a portal on Interact.
 // Neither holds progress: what is open comes from UAdventureSubsystem.
@@ -9,10 +10,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/CharacterBody.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HubCharacter.generated.h"
 
+class AAdventureBossPortal;
 class AAdventurePortal;
 class UCameraComponent;
 class UInputAction;
@@ -32,11 +35,23 @@ public:
 	/** Hold to run: switches between the walk and the run speed of the hub tuning. */
 	void SetRunning(bool bRunning);
 
+	/** Which on-foot animation the body is in (for tests and logs). */
+	const FCharacterOnFootState& GetBodyState() const { return BodyState; }
+
+	virtual void Tick(float DeltaSeconds) override;
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
-	/** Placeholder body until the real character model exists. */
+	/** The character whose model walks here (the campaign's player character), when it has one. */
+	UPROPERTY(Transient)
+	TObjectPtr<const class UCharacterDefinition> BodyCharacter;
+
+	/** Which animation the model is in (ground, jump, fall, landing). */
+	FCharacterOnFootState BodyState;
+
+	/** Placeholder body of a character without a model. */
 	UPROPERTY(VisibleAnywhere, Category = "Hub")
 	TObjectPtr<UStaticMeshComponent> Body;
 
@@ -69,11 +84,18 @@ private:
 	/** Finds the portal or closed gate the character stands at and writes the prompt. */
 	void UpdateNearby();
 
+	/** Jump button, pressed and let go. */
+	void HandleJumpPressed();
+	void HandleJumpReleased();
+
 	/** Interact button: enters the portal the character stands at, when it is open. */
 	void HandleInteractPressed();
 
 	/** Starts the race of a portal's level, or says why not. */
 	void TryEnterPortal(const AAdventurePortal* Portal);
+
+	/** Interact at a boss portal. The boss race is not built yet: it only says so, or that the boss is still locked. */
+	void TryChallengeBoss(const AAdventureBossPortal* BossPortal);
 
 	void HandlePausePressed();
 
@@ -117,6 +139,10 @@ private:
 	/** Portal within reach right now. */
 	UPROPERTY(Transient)
 	TObjectPtr<const AAdventurePortal> NearbyPortal;
+
+	/** Boss portal within reach right now (only when no level portal is). */
+	UPROPERTY(Transient)
+	TObjectPtr<const AAdventureBossPortal> NearbyBossPortal;
 
 	bool bHubSetUp = false;
 

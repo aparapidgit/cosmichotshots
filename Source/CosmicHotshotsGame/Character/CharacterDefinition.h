@@ -10,7 +10,10 @@
 
 class UActiveAbilityDefinition;
 class UAIDriverStyleData;
+class UAnimSequence;
+class UBlendSpace;
 class UPassiveDefinition;
+class USkeletalMesh;
 class UStaticMesh;
 class UTexture2D;
 class UVehicleTuningData;
@@ -46,6 +49,95 @@ struct FCharacterStatLevels
 	int32 Ram = BaseLevel;
 };
 
+/** One bone of a pose given by hand: how far the bone is turned from where the model's own pose has it. */
+USTRUCT(BlueprintType)
+struct FCharacterPoseBone
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pose")
+	FName Bone;
+
+	/**
+	 * The turn in the body's own frame (X forward, Y right, Z up), on top of what the bone's parents already did:
+	 * positive pitch lifts a hanging limb forward, positive yaw swings a limb that points forward to the right.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pose")
+	FRotator Turn = FRotator::ZeroRotator;
+};
+
+/**
+ * The character's own body (a rigged model): on foot in the Adventure hub and seated in the hovercar in a race.
+ * Display only. A character without a model (Mesh empty) keeps the placeholders: the hub's cylinder, no driver.
+ */
+USTRUCT(BlueprintType)
+struct FCharacterBodyLook
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
+	TSoftObjectPtr<USkeletalMesh> Mesh;
+
+	/** How tall the character stands (cm); the model is scaled to it. 0 = the model's own size. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (ClampMin = "0", Units = "cm"))
+	float Height = 180.f;
+
+	/** Turns the model so that it faces the game's forward (a model that faces +Y needs -90). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (Units = "deg"))
+	float MeshYaw = -90.f;
+
+	/** On foot: idle, walk and run by speed (the axis is the speed in cm/s at which each animation's feet do not slide). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot")
+	TSoftObjectPtr<UBlendSpace> OnFootBlendSpace;
+
+	/** The top of the blend space's speed axis (cm/s). Faster than this the run is played faster instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "1", Units = "cm/s"))
+	float BlendSpaceTopSpeed = 500.f;
+
+	/** The run is never played faster than this; above it the feet slide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "1"))
+	float MaxPlayRate = 1.45f;
+
+	/** On foot: played once when the character leaves the ground upwards. Empty = the blend space goes on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot")
+	TSoftObjectPtr<UAnimSequence> JumpAnimation;
+
+	/** On foot: looped while the character is in the air after the jump animation (or falls without a jump). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot")
+	TSoftObjectPtr<UAnimSequence> FallAnimation;
+
+	/** On foot: played once on landing, when the character lands slower than LandMaxSpeed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot")
+	TSoftObjectPtr<UAnimSequence> LandAnimation;
+
+	/** A character that lands faster than this over the ground (cm/s) runs on at once, without the landing animation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|On foot", meta = (ClampMin = "0", Units = "cm/s"))
+	float LandMaxSpeed = 150.f;
+
+	/** Seated in the car: an animation to loop. Empty = the pose given by hand below. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated")
+	TSoftObjectPtr<UAnimSequence> SeatedAnimation;
+
+	/** Seated in the car without an animation: the bones to turn, a parent before its children. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated")
+	TArray<FCharacterPoseBone> SeatedPose;
+
+	/** The bone that is put on the seat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated")
+	FName SeatBone = TEXT("pelvis");
+
+	/** Where the seat is on the placeholder car, from the middle of its top face (cm; X forward, Z up). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated")
+	FVector SeatOffset = FVector(-40.0, 0.0, -25.0);
+
+	/** Size of the seated body against the standing one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body|Seated", meta = (ClampMin = "0.1"))
+	float SeatScale = 1.f;
+
+	/** Scale that brings the model to Height. */
+	float GetModelScale(const USkeletalMesh& Model) const;
+};
+
 UCLASS(BlueprintType)
 class COSMICHOTSHOTSGAME_API UCharacterDefinition : public UPrimaryDataAsset
 {
@@ -66,6 +158,10 @@ public:
 	/** Hovercar mesh. Empty = grey-box placeholder. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
 	TSoftObjectPtr<UStaticMesh> HovercarMesh;
+
+	/** The character's own body: on foot in the hub, seated in the car. No model = placeholders. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character")
+	FCharacterBodyLook Body;
 
 	/** Base tuning for this hovercar. Empty = the project default tuning. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
