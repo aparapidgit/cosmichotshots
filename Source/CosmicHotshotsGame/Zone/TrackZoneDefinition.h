@@ -96,6 +96,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pull", meta = (ClampMin = "0.0"))
 	float CoreRadius = 300.f;
 
+	/**
+	 * Dust Vortex: in the eye the car stops completely and stands for ControlLossTime (no spin, no thrust, no pull;
+	 * a ghost meanwhile, so nobody rams it), and the eye does not catch it again for Cooldown after it is let go.
+	 * Off = the eye spins the car (SpinTurns) and takes SpeedLossShare of its speed.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pull")
+	bool bCoreStops = true;
+
 	// Energy Core and hits (Energy Dock, Meteor Cluster, Gravity Abyss, Dust Vortex)
 
 	/** Boost segments given (Energy Dock) or taken (Meteor Cluster). The Gravity Abyss always takes everything. */

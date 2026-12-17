@@ -234,6 +234,8 @@ bool UFreyaSurgeAbility::StepActive(const FAbilityContext& Context, float DeltaT
 
 		// It explodes on the rival, which is thrown away from where the clone came from.
 		FAbilityRemoteEffect Hit;
+		// Every hit of an item or ability is a bounce on the spot (developer decision, 2026-12-17).
+		Hit.Reaction = EHitReaction::Bounce;
 		Hit.ControlLossTime = Def->ControlLossTime;
 		Hit.SpinTurns = Def->SpinTurns;
 		Hit.SpeedKeep = Def->SpeedKeep;
@@ -418,6 +420,8 @@ bool URokkaRamAbility::StepActive(const FAbilityContext& Context, float DeltaTim
 			continue;
 		}
 		FAbilityRemoteEffect Hit;
+		// Every hit of an item or ability is a bounce on the spot (developer decision, 2026-12-17).
+		Hit.Reaction = EHitReaction::Bounce;
 		Hit.ControlLossTime = Def->ControlLossTime;
 		Hit.SpinTurns = Def->SpinTurns;
 		Hit.SpeedKeep = Def->SpeedKeep;

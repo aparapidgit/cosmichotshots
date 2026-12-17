@@ -265,8 +265,13 @@ struct FHoverSimState
 	float SpinTimeRemaining = 0.f;
 	float SpinDuration = 0.f;
 	float SpinYawTotal = 0.f;
-	/** How the loss of control is shown (EHitReaction as a number: spin, bounce, swing). A bouncing car takes no other hit. */
+	/** How the loss of control is shown (EHitReaction as a number: spin, bounce, swing, stop). A bouncing car takes no other hit. */
 	uint8 HitReaction = 0;
+	/**
+	 * The nose swings left and right while something has hold of the car (Timeless Speed): -1..1 of the
+	 * tuning's swing angle, positive = to the right. Display only; the body keeps its heading.
+	 */
+	float NoseSwing = 0.f;
 	/** Share of its thrust the car has while the spin lasts. */
 	float SpinThrustShare = 1.f;
 	/** Number of spin-outs so far. Lets HUD/VFX/audio notice a new one. */

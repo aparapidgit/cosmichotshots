@@ -106,6 +106,10 @@ namespace CosmicHotshots::VehicleCVars
 		TEXT("ch.Vehicle.Terrain"), 1,
 		TEXT("1 = slow ground beside the road (grass, snow, mud, water) slows the car and lets it sink. 0 = it drives like the road (for comparing)."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> WallStop(
+		TEXT("ch.Vehicle.WallStop"), 1,
+		TEXT("1 = a head-on hit of a wall or object stops the car on the spot and a side contact turns its nose away from the wall. 0 = the bounce off the wall from before (for comparing)."), ECVF_Cheat);
+
 	TAutoConsoleVariable<float> StartBoostWindow(
 		TEXT("ch.Vehicle.StartBoost.Window"), UseAssetValue,
 		TEXT("Override the start boost window: seconds before GO in which the throttle press must begin. Negative = use the tuning data asset."), ECVF_Cheat);

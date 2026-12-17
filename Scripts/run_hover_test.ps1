@@ -13,6 +13,11 @@
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 2,ch.Test.StartBoostCharge 0.4"
 # Wall hit test (impact reaction and boost loss):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.5 -ExtraCmds "ch.Test.ScriptedInput 3,ch.Test.StartBoostCharge 1"
+# Head-on wall hit (the car stops on the spot: IMPACT ... stopped=1, then kmh=0 with the throttle held):
+#         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 7.1 -LogInterval 0.25 -ExtraCmds "ch.Test.ScriptedInput 14,ch.Test.StartBoostCharge 1"
+# Stick held into the wall (the nose is turned away at every touch, the car never slides along the wall: wall= never stays at 0):
+#         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 9.1 -LogInterval 0.25 -ExtraCmds "ch.Test.ScriptedInput 13,ch.Test.StartBoostCharge 1"
+#   "ch.Vehicle.WallStop 0" = the bounce off the wall from before, to compare (mode 3 then slides along the wall with wall=0).
 # Close pass test (gap to the right wall shrinks, charging rises, then a touch locks it out):
 #         .\Scripts\run_hover_test.ps1 -Fps 60 -Seconds 8.1 -LogInterval 0.25 -ExtraCmds "ch.Test.ScriptedInput 4,ch.Test.StartBoostCharge 0"
 # Brake trigger drift (the player's car drives with its drift feel; scripted modes feed the drift inputs directly):

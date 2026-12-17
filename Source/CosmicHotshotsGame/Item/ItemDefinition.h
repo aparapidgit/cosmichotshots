@@ -49,7 +49,7 @@ struct FItemHit
 
 	/** How the hit car is shown while it has no control. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit")
-	EHitReaction Reaction = EHitReaction::Spin;
+	EHitReaction Reaction = EHitReaction::Bounce;
 
 	/**
 	 * Sideways push (cm/s), away from whoever hit the car. Strong (developer decision): the car is thrown out

@@ -50,9 +50,9 @@ void UVehicleImpactComponent::FinishImpact(const FVehicleImpactInfo& Info)
 	if (VehicleCVars::LogInterval.GetValueOnGameThread() > 0.f)
 	{
 		static const TCHAR* const ReactionNames[] = { TEXT("none"), TEXT("wobble"), TEXT("spinout"), TEXT("shielded") };
-		UE_LOG(LogCosmicVehicle, Log, TEXT("IMPACT %s t=%.3f hit %s (%s) closing=%.0f speedChange=%.0f strength=%.2f reaction=%s boostLost=%.3f"),
+		UE_LOG(LogCosmicVehicle, Log, TEXT("IMPACT %s t=%.3f hit %s (%s) closing=%.0f speedChange=%.0f strength=%.2f reaction=%s boostLost=%.3f%s"),
 			*GetNameSafe(GetOwner()), Info.SimTime, *GetNameSafe(Info.OtherActor), Info.bOtherIsVehicle ? TEXT("vehicle") : TEXT("wall"),
-			Info.ClosingSpeed, Info.SpeedChange, Info.Strength, ReactionNames[static_cast<int32>(Info.Reaction)], Info.BoostLost);
+			Info.ClosingSpeed, Info.SpeedChange, Info.Strength, ReactionNames[static_cast<int32>(Info.Reaction)], Info.BoostLost, Info.bStopped ? TEXT(" stopped=1") : TEXT(""));
 	}
 
 	if (VehicleCVars::DebugDraw.GetValueOnGameThread() != 0)

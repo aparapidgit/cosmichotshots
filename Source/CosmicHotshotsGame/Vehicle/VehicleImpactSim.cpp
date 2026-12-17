@@ -132,6 +132,40 @@ void FVehicleImpactSim::Apply(
 			SimState.DriftBoost.ClosePassLockoutRemaining = FMath::Max(SimState.DriftBoost.ClosePassLockoutRemaining, Params.ClosePassHitLockout);
 		}
 
+		// Head-on or from the side? Judged by how much of the car's speed BEFORE the solve the wall really took
+		// away: the sine of the angle between the car's path and the wall. (The solver's push, not the normal
+		// alone: the end face of the next wall piece faces the car too, but takes next to nothing.)
+		const double SpeedBeforeSolve = Raw.SelfVelocityBeforeSolve.Size();
+		const bool bHeadOn = Params.bWallStop && bIsWall && !SimState.IsShielded()
+			&& ClosingSpeed >= Params.MinImpactSpeed
+			&& ClosingSpeed >= Params.WallStopMinSin * SpeedBeforeSolve
+			// Never at a piece of road (developer decision): a ramp's lip, the far edge of a chasm and a seam
+			// between two pieces do not stand above the car, a wall, a rock and a wreck do.
+			&& Contact->OtherTopZ >= Body.X().Z + Params.WallStopMinHeight;
+
+		// A car must not stick to a wall and slide along it: while a moving car touches a wall with its nose
+		// pointing into it, the nose is turned away from the wall. Every step of the contact, also during the
+		// cooldown and for a touch too light to count as a hit (a car pressed to the wall by its own thrust
+		// never hits it again), because the steering would take a single kick back within a few steps.
+		if (Params.bWallStop && bIsWall && !bHeadOn && !SimState.IsShielded() && Params.WallNoseTurnRate > 0.f
+			&& SpeedBeforeSolve >= Params.WallNoseTurnMinSpeed)
+		{
+			const FQuat Rotation(Body.R());
+			const FVector Up = Rotation.GetUpVector();
+			const FVector Forward = Rotation.GetForwardVector();
+			if (FVector::DotProduct(Forward, Normal) < Params.WallNoseClearSin)
+			{
+				// Turning around Up by a positive angle changes Forward.Normal by Up.(Forward x Normal).
+				const double TurnSign = FVector::DotProduct(Up, FVector::CrossProduct(Forward, Normal)) >= 0.0 ? 1.0 : -1.0;
+				const FVector AngularVelocity(Body.W());
+				const double AwayRate = FVector::DotProduct(AngularVelocity, Up) * TurnSign;
+				if (AwayRate < Params.WallNoseTurnRate)
+				{
+					Body.SetW(AngularVelocity + Up * (TurnSign * (Params.WallNoseTurnRate - AwayRate)));
+				}
+			}
+		}
+
 		// A barrier is built from many pieces: touching two at a seam, or sliding from one onto the next,
 		// is still one hit. So all walls and objects share one cooldown; each other car has its own.
 		const void* CooldownKey = bIsWall ? static_cast<const void*>(&WallCooldownKey) : Raw.OtherParticle;
@@ -192,7 +226,18 @@ void FVehicleImpactSim::Apply(
 			const float Hardness = FMath::Clamp(ClosingSpeed / Params.WallHardHitSpeed, 0.f, 1.f);
 			const FVector ScrapeLoss = -AlongWall * (Params.WallSpeedLoss * Hardness * Params.HitSpeedLoss);
 
-			Body.SetV(Velocity + Normal * BounceSpeed + ScrapeLoss);
+			if (bHeadOn)
+			{
+				// Straight into a wall, rock or wreck: the car stops on the spot. No bounce; only what it has
+				// along its own up axis is kept (it settles on its hover as usual).
+				const FVector Up = FQuat(Body.R()).GetUpVector();
+				Body.SetV(Up * FVector::DotProduct(Velocity, Up));
+				Info.bStopped = true;
+			}
+			else
+			{
+				Body.SetV(Velocity + Normal * BounceSpeed + ScrapeLoss);
+			}
 
 			// For feedback, a wall hit is as strong as the speed it took away into the wall.
 			Info.SpeedChange = ClosingSpeed;

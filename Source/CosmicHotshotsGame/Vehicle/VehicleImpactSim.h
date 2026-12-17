@@ -42,6 +42,17 @@ struct FVehicleImpactParams
 	float WallBoostLossMin = 0.f;
 	float WallBoostLossMax = 0.f;
 	float ClosePassHitLockout = 0.f;
+	/** False = the wall response from before the head-on stop and the nose turn (ch.Vehicle.WallStop 0). */
+	bool bWallStop = false;
+	/** A wall hit that takes at least this share of the car's speed is head-on (sine of the angle to the wall). */
+	float WallStopMinSin = 1.f;
+	/** Only a thing whose top is at least this far (cm) above the car's centre stops it. */
+	float WallStopMinHeight = 0.f;
+	/** Radians per second. */
+	float WallNoseTurnRate = 0.f;
+	/** Sine of the angle the nose is turned away from the wall to. */
+	float WallNoseClearSin = 0.f;
+	float WallNoseTurnMinSpeed = 0.f;
 	/** This vehicle's final Stability (character modifiers applied). */
 	float Stability = 1.f;
 
@@ -64,6 +75,8 @@ struct FVehicleContact
 	/** The actor that was hit (for feedback only; may be null). */
 	AActor* OtherActor = nullptr;
 	bool bOtherIsVehicle = false;
+	/** World height of the top of the thing that was hit (cm). Unknown = far below: such a thing never stops a car. */
+	float OtherTopZ = -UE_BIG_NUMBER;
 	float OtherMass = 0.f;
 	float OtherRamPower = 1.f;
 	/** The other car's SideRamPower when the contact is on ITS side, else 1. Multiplies OtherRamPower. */

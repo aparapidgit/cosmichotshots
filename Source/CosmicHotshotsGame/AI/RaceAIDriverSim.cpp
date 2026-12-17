@@ -140,6 +140,8 @@ namespace
 	// this much room (cm) between the car's side and the zone's edge.
 	constexpr float ZoneNoticeBase = 1000.f;
 	constexpr float ZoneAvoidMargin = 100.f;
+	// Extra room (cm) a driver keeps to a vortex's eye beyond that margin, where the road is wide enough.
+	constexpr float ZoneEyeExtraRoom = 200.f;
 	/** A driver aims this far (cm) inside the edge of a hole in a wall, not at the edge itself. */
 	constexpr float GateMargin = 40.f;
 	/** Of the sideways distance the line could move before a zone starts, the driver counts on this share (the car lags its line). */
@@ -540,8 +542,11 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 				// this driver can, towards the side with more track, and never along the wall it pulls towards.
 				if (Zone.bWeakerFurtherOut)
 				{
-					const float Away = Zone.LateralOffset >= 0.f ? -1.f : 1.f;
-					DesiredLateral = FMath::Clamp(DriveLateral + Away * MoveLimit, -PassageLimit, PassageLimit);
+					// (A thing that catches a car by its centre only, a vortex's eye: away on the side the car is on
+					// already, never across the eye, and as near the wall as this driver ever goes.)
+					const float Away = Zone.bCentreOnly ? (DriveLateral >= Zone.LateralOffset ? 1.f : -1.f) : (Zone.LateralOffset >= 0.f ? -1.f : 1.f);
+					const float AwayLimit = Zone.bCentreOnly ? Params.UsableHalfWidth : PassageLimit;
+					DesiredLateral = FMath::Clamp(DriveLateral + Away * MoveLimit, -AwayLimit, AwayLimit);
 					bHug = false;
 					State.bAvoidingZone = true;
 				}
@@ -550,6 +555,13 @@ FVehicleInputState FRaceAIDriverSim::Step(const FTrackSplineTable& Track, const 
 			// The side that needs the smaller move; the line stays on that side of the zone until it is passed.
 			const bool bGoLeft = bLeftFits && (!bRightFits || MoveLeft <= MoveRight);
 			DesiredLateral = bGoLeft ? FMath::Min(DesiredLateral, LeftOfZone) : FMath::Max(DesiredLateral, RightOfZone);
+			if (Zone.bCentreOnly && Zone.bWeakerFurtherOut)
+			{
+				// A vortex's eye pulls the car in and the car is never exactly on its line: more room than the
+				// eye's edge, as far as the road gives it.
+				const float Wide = FMath::Min(Reach + ZoneEyeExtraRoom, FMath::Max(Params.UsableHalfWidth, Reach));
+				DesiredLateral = bGoLeft ? FMath::Min(DesiredLateral, Zone.LateralOffset - Wide) : FMath::Max(DesiredLateral, Zone.LateralOffset + Wide);
+			}
 			// A thing seen from far off must not take the line back into a nearer one (a puddle on the left
 			// 100 m after one on the right): the nearer one is dealt with first, the far one after it.
 			if (Zone.bSeenEarly && EntryAhead > NearEntry && DesiredLateral > NearLeft && DesiredLateral < NearRight)

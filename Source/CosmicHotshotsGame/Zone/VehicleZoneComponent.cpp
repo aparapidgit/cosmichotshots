@@ -3,6 +3,7 @@
 #include "CosmicHotshotsGame.h"
 #include "Race/RaceTrackerComponent.h"
 #include "Race/TrackSplineTable.h"
+#include "Vehicle/HitReaction.h"
 #include "Vehicle/HoverSim.h"
 #include "Vehicle/RaceVehicle.h"
 #include "Vehicle/VehicleModifierStack.h"
@@ -194,7 +195,12 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 			{
 				// Pull towards the centre, stronger the closer the car is. AlongTrackShare below 1 makes it mostly sideways.
 				const FVector Towards = (Along * (-Ahead * Def->AlongTrackShare) + Right * -Side).GetSafeNormal2D();
-				Result.Acceleration += Towards * (Def->PullAcceleration * (1.f - FromCentre / Def->Radius));
+				// A car that stands stopped (in a vortex's eye) is not pulled: it stays where it stopped.
+				const bool bStandsStopped = State.SpinTimeRemaining > 0.f && State.HitReaction == static_cast<uint8>(EHitReaction::Stop);
+				if (!bStandsStopped)
+				{
+					Result.Acceleration += Towards * (Def->PullAcceleration * (1.f - FromCentre / Def->Radius));
+				}
 
 				if (Def->Type == ETrackZoneType::DustVortex)
 				{
@@ -210,6 +216,22 @@ FVehicleZoneStep UVehicleZoneComponent::StepZones(float DeltaTime, float SimTime
 						if (State.AbsorbHit())
 						{
 							UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: in the eye, absorbed by the shield"), *VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name);
+						}
+						else if (Def->bCoreStops)
+						{
+							// The eye stops the car completely (developer decision): it stands without thrust until it is let go.
+							Mine.Cooldown = Def->Cooldown + Def->ControlLossTime;
+							State.ControlLossTimeRemaining = FMath::Max(State.ControlLossTimeRemaining, Def->ControlLossTime);
+							State.SpinDuration = Def->ControlLossTime;
+							State.SpinTimeRemaining = Def->ControlLossTime;
+							State.HitReaction = static_cast<uint8>(EHitReaction::Stop);
+							State.SpinYawTotal = 0.f;
+							State.SpinThrustShare = 0.f;
+							State.GhostTimeRemaining = FMath::Max(State.GhostTimeRemaining, Def->ControlLossTime);
+							++State.SpinCount;
+							Result.VelocityScale = 0.f;
+							UE_LOG(LogCosmicRace, Log, TEXT("ZONE %s t=%.4f %s %s: in the eye, stopped for %.2f s"),
+								*VehicleName, RaceTime, ZoneTypeName(Def->Type), *Zone.Name, Def->ControlLossTime);
 						}
 						else
 						{

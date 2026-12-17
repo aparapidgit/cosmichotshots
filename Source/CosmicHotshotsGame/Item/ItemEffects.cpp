@@ -223,7 +223,7 @@ bool UMineItemEffect::IsWorthUsing(const FItemUseContext& Context) const
 
 ULaserPulseItemDefinition::ULaserPulseItemDefinition()
 {
-	Hit.Reaction = EHitReaction::Swing;
+	Hit.Reaction = EHitReaction::Bounce;
 }
 
 UMineItemDefinition::UMineItemDefinition()
@@ -233,7 +233,10 @@ UMineItemDefinition::UMineItemDefinition()
 
 UWallmeshItemDefinition::UWallmeshItemDefinition()
 {
-	Hit.ControlLossTime = 2.f;
+	// The car stops on the spot (developer decision, 2026-12-17); the short time without control is Claude's value.
+	Hit.Reaction = EHitReaction::Stop;
+	Hit.ControlLossTime = 0.5f;
+	Hit.SpeedKeep = 0.f;
 }
 
 void UWallmeshItemEffect::Use(const FItemUseContext& Context) const
@@ -354,11 +357,11 @@ UTimelessSpeedItemDefinition::UTimelessSpeedItemDefinition()
 UDarkStratusItemDefinition::UDarkStratusItemDefinition()
 {
 	bComebackItem = true;
-	// Four seconds without control (developer decision), a slide with the nose swinging; the car nearly stops, as after every hit.
+	// Four seconds without control (developer decision), shown as a bounce; the car nearly stops, as after every hit.
 	Hit.ControlLossTime = 4.f;
 	Hit.SpinTurns = 2.f;
 	Hit.SpeedKeep = 0.2f;
-	Hit.Reaction = EHitReaction::Swing;
+	Hit.Reaction = EHitReaction::Bounce;
 	Hit.SlideSpeed = 200.f;
 	Hit.ThrustShare = 0.5f;
 }

@@ -136,6 +136,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float WallBoostLossMax = 0.20f;
 
+	/**
+	 * Head-on wall hit (developer decision, 2026-12-17): a car that drives into a wall, rock or wreck at this
+	 * angle to its surface or steeper (degrees; 90 = straight in) stops on the spot. A shallower hit is a side hit.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "1.0", ClampMax = "90.0"))
+	float WallStopAngle = 45.f;
+
+	/**
+	 * Only a thing whose top stands at least this far (cm) above the car's centre stops the car: a wall, a rock,
+	 * a wreck. A piece of road (a ramp's lip, the far edge of a chasm, a seam) never does (developer decision).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "0.0"))
+	float WallStopMinHeight = 100.f;
+
+	/**
+	 * Side wall contact: while a moving car touches a wall with its nose pointing into it, the nose is turned
+	 * away from the wall at this rate (degrees per second), so a car cannot stick to a wall and slide along it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "0.0"))
+	float WallNoseTurnRate = 40.f;
+
+	/** The nose is turned until it points this far (degrees) away from the wall. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+	float WallNoseClearAngle = 3.f;
+
+	/** The nose is turned only while the car moves at least this fast (cm/s): a car standing at a wall is left alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact", meta = (ClampMin = "0.0"))
+	float WallNoseTurnMinSpeed = 300.f;
+
 	// --------------------------------------------------------------- Hover
 
 	/** Clearance between the underside of the body and the ground when resting. */
@@ -439,25 +468,26 @@ public:
 	float SlipstreamFadeTime = 0.8f;
 
 	/**
-	 * A hit shown as a bounce (developer decisions, 2026-12-12): the car is catapulted straight up, suddenly and
-	 * fast, to HitBounceHeight (cm) within HitBounceRiseShare of the time without control; it comes down far more
-	 * gently over HitBounceFallShare of that time, rocking left and right (HitBounceRockAngle degrees at first,
-	 * HitBounceRockCount swings, dying away until the time is over). Display only.
+	 * A hit shown as a bounce (developer decision, 2026-12-17): the car is catapulted straight up, suddenly and
+	 * fast, to HitBounceHeight (cm) within HitBounceRiseTime (s); it falls fast, over HitBounceFallTime; it hops
+	 * once more, quickly and only to HitBounceSecondHeight, within HitBounceSecondTime, and then stands where it
+	 * started until the time without control is over. All the times shrink together when that time is shorter
+	 * than their sum. Display only.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0"))
 	float HitBounceHeight = 320.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float HitBounceRiseShare = 0.08f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01"))
+	float HitBounceRiseTime = 0.2f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float HitBounceFallShare = 0.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01"))
+	float HitBounceFallTime = 0.3f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "90.0"))
-	float HitBounceRockAngle = 18.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0"))
+	float HitBounceSecondHeight = 70.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.5"))
-	float HitBounceRockCount = 3.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.01"))
+	float HitBounceSecondTime = 0.3f;
 
 	/** A hit shown as a slide with a swinging nose: the nose goes this far to each side (degrees) at first, this many swings there and back, dying away. Display only. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit reactions", meta = (ClampMin = "0.0", ClampMax = "90.0"))

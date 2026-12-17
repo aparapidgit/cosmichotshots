@@ -227,6 +227,42 @@ namespace
 			}
 			return WallScripted;
 		}
+		constexpr int32 WallLeanMode = 13;
+		constexpr int32 WallHeadOnMode = 14;
+		if (Mode == WallLeanMode)
+		{
+			// Mode 13: accelerate, turn right into the right-hand wall and keep the stick pushed into the wall
+			// (a driver trying to stick to the wall and slide along it).
+			constexpr double LeanSettleEnd = 1.0;
+			constexpr double LeanTurnStart = 3.0;
+			constexpr double LeanThrottleEnd = 9.0;
+			constexpr float LeanSteer = 0.3f;
+
+			FVehicleInputState LeanScripted;
+			if (SimTime >= LeanSettleEnd && SimTime < LeanThrottleEnd)
+			{
+				LeanScripted.Throttle = 1.f;
+				LeanScripted.Steer = SimTime >= LeanTurnStart ? LeanSteer : 0.f;
+			}
+			return LeanScripted;
+		}
+		if (Mode == WallHeadOnMode)
+		{
+			// Mode 14: accelerate, turn hard right until the car points at the right-hand wall, then straight
+			// into it with the throttle held (a head-on wall hit, and the seconds after it).
+			constexpr double HeadOnSettleEnd = 1.0;
+			constexpr double HeadOnTurnStart = 1.4;
+			constexpr double HeadOnTurnEnd = 2.6;
+			constexpr double HeadOnThrottleEnd = 6.0;
+
+			FVehicleInputState HeadOnScripted;
+			if (SimTime >= HeadOnSettleEnd && SimTime < HeadOnThrottleEnd)
+			{
+				HeadOnScripted.Throttle = 1.f;
+				HeadOnScripted.Steer = (SimTime >= HeadOnTurnStart && SimTime < HeadOnTurnEnd) ? 1.f : 0.f;
+			}
+			return HeadOnScripted;
+		}
 		if (Mode == ClosePassMode)
 		{
 			// Mode 4: accelerate, turn a little to the right, then hold the wheel straight so the car
@@ -895,6 +931,12 @@ FVehicleImpactParams UHoverMovementComponent::BuildImpactParams() const
 	Params.WallBoostLossMin = Tuning->WallBoostLossMin;
 	Params.WallBoostLossMax = Tuning->WallBoostLossMax;
 	Params.ClosePassHitLockout = Tuning->ClosePassHitLockout;
+	Params.bWallStop = CosmicHotshots::VehicleCVars::WallStop.GetValueOnAnyThread() != 0;
+	Params.WallStopMinSin = FMath::Sin(FMath::DegreesToRadians(Tuning->WallStopAngle));
+	Params.WallStopMinHeight = Tuning->WallStopMinHeight;
+	Params.WallNoseTurnRate = FMath::DegreesToRadians(Tuning->WallNoseTurnRate);
+	Params.WallNoseClearSin = FMath::Sin(FMath::DegreesToRadians(Tuning->WallNoseClearAngle));
+	Params.WallNoseTurnMinSpeed = Tuning->WallNoseTurnMinSpeed;
 	Params.Stability = Stats ? Stats->GetStability() : 1.f;
 	Params.SideContactMinCos = FMath::Cos(FMath::DegreesToRadians(Tuning->SideContactMaxAngle));
 	if (Modifiers)
@@ -963,6 +1005,13 @@ void UHoverMovementComponent::ApplyImpacts(Chaos::FRigidBodyHandle_Internal& Bod
 				if (const UActorComponent* OwnerComponent = Cast<UActorComponent>(Owner))
 				{
 					Contact.OtherActor = OwnerComponent->GetOwner();
+					// How high the thing stands: a wall, rock or wreck towers over the car, a piece of road (a ramp's
+					// lip, the far edge of a chasm, a seam between two pieces) does not. Only the first stops a car.
+					if (const UPrimitiveComponent* OwnerPrimitive = Cast<UPrimitiveComponent>(OwnerComponent))
+					{
+						const FBoxSphereBounds& OtherBounds = OwnerPrimitive->Bounds;
+						Contact.OtherTopZ = static_cast<float>(OtherBounds.Origin.Z + OtherBounds.BoxExtent.Z);
+					}
 				}
 				else
 				{
@@ -1702,20 +1751,30 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			const float Done = 1.f - Left;
 			if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Bounce) && Tuning)
 			{
-				// Catapulted up (fastest at the start), then let down gently, rocking from side to side until it is over.
-				const float Rise = Tuning->HitBounceRiseShare;
-				if (Done < Rise)
+				// Catapulted up (fastest at the start), a fast fall (fastest at the ground), one more quick small
+				// hop, then it stands where it started. In seconds, squeezed together when the time without
+				// control is shorter than the whole sequence.
+				const float Sequence = Tuning->HitBounceRiseTime + Tuning->HitBounceFallTime + Tuning->HitBounceSecondTime;
+				const float Squeeze = FMath::Min(SimState.SpinDuration / FMath::Max(Sequence, UE_KINDA_SMALL_NUMBER), 1.f);
+				const float Rise = Tuning->HitBounceRiseTime * Squeeze;
+				const float Fall = Tuning->HitBounceFallTime * Squeeze;
+				const float Second = Tuning->HitBounceSecondTime * Squeeze;
+				const float Elapsed = Done * SimState.SpinDuration;
+				if (Elapsed < Rise)
 				{
-					const float ToTop = 1.f - Done / Rise;
+					const float ToTop = 1.f - Elapsed / Rise;
 					HitLift = Tuning->HitBounceHeight * (1.f - ToTop * ToTop);
 				}
-				else
+				else if (Elapsed < Rise + Fall)
 				{
-					const float Fallen = FMath::Clamp((Done - Rise) / Tuning->HitBounceFallShare, 0.f, 1.f);
-					HitLift = Tuning->HitBounceHeight * (1.f - FMath::SmoothStep(0.f, 1.f, Fallen));
-					const float Rocked = (Done - Rise) / (1.f - Rise);
-					const float Side = SimState.SpinYawTotal < 0.f ? -1.f : 1.f;
-					HitRoll = Side * Tuning->HitBounceRockAngle * (1.f - Rocked) * FMath::Sin(Rocked * Tuning->HitBounceRockCount * UE_TWO_PI);
+					const float Fallen = (Elapsed - Rise) / Fall;
+					HitLift = Tuning->HitBounceHeight * (1.f - Fallen * Fallen);
+				}
+				else if (Elapsed < Rise + Fall + Second)
+				{
+					// Up and down again on one arc.
+					const float Hop = (Elapsed - Rise - Fall) / Second;
+					HitLift = Tuning->HitBounceSecondHeight * 4.f * Hop * (1.f - Hop);
 				}
 			}
 			else if (SimState.HitReaction == static_cast<uint8>(EHitReaction::Swing) && Tuning)
@@ -1727,6 +1786,11 @@ void UHoverMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			{
 				SpinYaw = SimState.SpinYawTotal * (1.f - Left * Left);
 			}
+		}
+		if (Tuning)
+		{
+			// Timeless Speed has hold of the car: its nose swings left and right.
+			SpinYaw += Tuning->HitSwingAngle * SimState.NoseSwing;
 		}
 		Vehicle->SetVisualRotation(FRotator(0.f, SpinYaw, HitRoll));
 		Vehicle->SetVisualLift(HitLift);

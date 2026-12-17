@@ -33,11 +33,13 @@ HIT.set_editor_property("contact_weight", 0.4)
 # Share of its thrust the car has while it spins (low: no winning the speed back before the spin is over).
 HIT.set_editor_property("thrust_share", 0.2)
 
-# The Wallmesh takes control for two seconds (developer decision).
+# The Wallmesh stops the car on the spot (developer decision, 2026-12-17): no speed kept, a short moment
+# without control, shown as a stop (the spin turns and the slide below are not applied to a stop).
 WALL_HIT = unreal.ItemHit()
-WALL_HIT.set_editor_property("control_loss_time", 2.0)
+WALL_HIT.set_editor_property("reaction", unreal.HitReaction.STOP)
+WALL_HIT.set_editor_property("control_loss_time", 0.5)
 WALL_HIT.set_editor_property("spin_turns", 2.0)
-WALL_HIT.set_editor_property("speed_keep", 0.2)
+WALL_HIT.set_editor_property("speed_keep", 0.0)
 WALL_HIT.set_editor_property("slide_speed", 400.0)
 WALL_HIT.set_editor_property("contact_weight", 0.4)
 WALL_HIT.set_editor_property("thrust_share", 0.2)

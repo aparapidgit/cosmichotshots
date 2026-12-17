@@ -432,7 +432,8 @@ void FHoverSim::Step(
 		else
 		{
 			const double ReverseRatio = FMath::Clamp(-ForwardSpeed / Params.ReverseMaxSpeed, 0.0, 1.0);
-			DriveAcceleration -= Params.ReverseAcceleration * Brake * (1.0 - FMath::Pow(ReverseRatio, static_cast<double>(Params.AccelFalloffExponent)));
+			// Reversing is thrust too: a spinning car has little of it, a car stopped in a vortex's eye none.
+			DriveAcceleration -= Params.ReverseAcceleration * Brake * ThrustShare * (1.0 -FMath::Pow(ReverseRatio, static_cast<double>(Params.AccelFalloffExponent)));
 		}
 	}
 

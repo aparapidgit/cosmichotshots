@@ -153,7 +153,9 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 		if (Effect.ControlLossTime > 0.f)
 		{
 			State.ControlLossTimeRemaining = FMath::Max(State.ControlLossTimeRemaining, Effect.ControlLossTime);
-			if (Effect.SpinTurns != 0.f)
+			// A stop (Wallmesh): the car stands still at once; no spin, no hop, no throw to the side.
+			const bool bStop = Effect.Reaction == EHitReaction::Stop;
+			if (Effect.SpinTurns != 0.f && !bStop)
 			{
 				State.SpinDuration = Effect.ControlLossTime;
 				State.SpinTimeRemaining = Effect.ControlLossTime;
@@ -167,8 +169,13 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 					State.GhostTimeRemaining = FMath::Max(State.GhostTimeRemaining, Effect.ControlLossTime);
 				}
 			}
-			Result.VelocityScale *= Effect.SpeedKeep;
-			if (Effect.SlideSpeed != 0.f && Effect.Reaction != EHitReaction::Bounce && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
+			if (bStop)
+			{
+				// The stopped car is a ghost while it has no control, so the cars behind do not ram it (developer decision).
+				State.GhostTimeRemaining = FMath::Max(State.GhostTimeRemaining, Effect.ControlLossTime);
+			}
+			Result.VelocityScale *= bStop ? 0.f : Effect.SpeedKeep;
+			if (Effect.SlideSpeed != 0.f && Effect.Reaction != EHitReaction::Bounce && !bStop && Track.IsValid() && Track->IsValid() && DeltaTime > UE_SMALL_NUMBER)
 			{
 				// The sideways push, delivered as one step of acceleration; away from a wall that is near.
 				const FTrackProjection Here = Track->Project(Location);
@@ -189,7 +196,7 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 					Modifiers->AddOrRefresh(Spec);
 				}
 			}
-			static const TCHAR* ReactionNames[] = { TEXT("spin"), TEXT("bounce"), TEXT("swing") };
+			static const TCHAR* ReactionNames[] = { TEXT("spin"), TEXT("bounce"), TEXT("swing"), TEXT("stop") };
 			UE_LOG(LogCosmicRace, Log, TEXT("EFFECT %s control lost for %.2f s, spin %.1f turns, speed x%.2f, slide %.0f, thrust x%.2f, shown as %s"),
 				*VehicleName, Effect.ControlLossTime, Effect.SpinTurns, Effect.SpeedKeep, Effect.SlideSpeed, Effect.SpinThrustShare,
 				ReactionNames[FMath::Min<int32>(static_cast<int32>(Effect.Reaction), UE_ARRAY_COUNT(ReactionNames) - 1)]);
@@ -287,21 +294,20 @@ FVehicleZoneStep UVehicleAbilityComponent::StepAbility(float DeltaTime, float Si
 	bShieldWasOn = State.IsShielded();
 	SeenShieldAbsorbs = State.ShieldAbsorbCount;
 
-	// A sway: left and right across the track, by itself, but never into a wall that is near.
+	// A sway (Timeless Speed): the car's NOSE swings left and right by itself, one swing there and back every
+	// SwayPeriod; the car is not pushed across the track any more (developer decision, 2026-12-17). The swing
+	// comes on and dies away over a quarter of a period. Display only: the state carries it to the game thread.
 	if (SwayRemaining > 0.f)
 	{
-		if (Track.IsValid() && Track->IsValid())
-		{
-			const FTrackProjection Here = Track->Project(Location);
-			const float Push = SwayAcceleration * FMath::Sin(UE_TWO_PI * SwayElapsed / SwayPeriod);
-			const float RoomAhead = Track->GetEdgeHalfWidth(Here.Distance, Push) - Here.LateralOffset * FMath::Sign(Push);
-			if (RoomAhead > SwayWallMargin)
-			{
-				Result.Acceleration += Track->GetFrameAtDistance(Here.Distance).Right * Push;
-			}
-		}
+		const float Fade = SwayPeriod * 0.25f;
+		const float Strength = FMath::Clamp(FMath::Min(SwayElapsed, SwayRemaining) / Fade, 0.f, 1.f);
+		State.NoseSwing = Strength * FMath::Sin(UE_TWO_PI * SwayElapsed / SwayPeriod);
 		SwayElapsed += DeltaTime;
 		SwayRemaining -= DeltaTime;
+		if (SwayRemaining <= 0.f)
+		{
+			State.NoseSwing = 0.f;
+		}
 	}
 
 	for (int32 Index = Pulls.Num() - 1; Index >= 0; --Index)

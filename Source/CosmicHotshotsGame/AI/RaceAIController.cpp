@@ -131,6 +131,10 @@ namespace
 		TEXT("ch.AI.PatchAwareness"), 1,
 		TEXT("0 = computer drivers do not see slow ground lying on the road (a puddle, a water crossing), for comparing."), ECVF_Cheat);
 
+	TAutoConsoleVariable<int32> CVarVortexEyeAwareness(
+		TEXT("ch.AI.VortexEyeAwareness"), 1,
+		TEXT("0 = computer drivers treat a dust vortex as before its eye stopped a car (the whole vortex as one thing to avoid), for comparing."), ECVF_Cheat);
+
 	TAutoConsoleVariable<int32> CVarStyles(
 		TEXT("ch.AI.Styles"), 1,
 		TEXT("0 = computer drivers drive without their character's driving style (every trait 0), for comparing."), ECVF_Cheat);
@@ -965,6 +969,14 @@ void ARaceAIController::UpdateZoneSpots(float BoostCharge)
 			Spot.HalfWidth = Def->Radius;
 			Spot.bBoostThrough = true;
 			Spot.bWeakerFurtherOut = true;
+			if (Def->bCoreStops && CVarVortexEyeAwareness.GetValueOnAnyThread() != 0)
+			{
+				// The eye stops a car for seconds: it is what the driver goes around, seen from as far off as a
+				// rock; the dust around it only slows. The eye catches a car by its centre, not by its width.
+				Spot.HalfWidth = Def->CoreRadius;
+				Spot.bCentreOnly = true;
+				Spot.bSeenEarly = true;
+			}
 			break;
 		case ETrackZoneType::Magnetonium:
 			// The pull fades to nothing at the edge of its reach: the inner part is what is worth going around.

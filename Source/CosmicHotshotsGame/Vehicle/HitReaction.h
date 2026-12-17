@@ -13,10 +13,16 @@
 UENUM(BlueprintType)
 enum class EHitReaction : uint8
 {
-	/** The car turns around its own axis on the spot (Buzznuka, Rokka's ram, Freya's clones, a Wallmesh, zones). */
+	/** The car turns around its own axis on the spot (the zones). */
 	Spin,
-	/** The car hops on the spot a few times like a ball, each hop lower (mine, Glick's pulse). */
+	/**
+	 * The car is catapulted up, falls fast, hops once more a little and settles (developer decision, 2026-12-17:
+	 * every hit of an item or ability: Buzznuka, mine, Laser Pulse, Dark Stratus, Rokka's ram, Freya's clones,
+	 * Veyro's trail, Killjoke's lightning, Glick's pulse).
+	 */
 	Bounce,
-	/** The car slides on with its nose swinging left and right, never a full turn (Laser Pulse, Dark Stratus, Killjoke's lightning, Veyro's trail). */
-	Swing
+	/** The car slides on with its nose swinging left and right, never a full turn (no hit uses it since 2026-12-17). */
+	Swing,
+	/** The car stops on the spot: no spin, no hop, no throw to the side (a Wallmesh). */
+	Stop
 };

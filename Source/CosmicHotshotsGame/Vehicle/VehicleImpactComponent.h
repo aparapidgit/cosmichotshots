@@ -69,6 +69,10 @@ struct FVehicleImpactInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Impact")
 	EImpactReaction Reaction = EImpactReaction::None;
 
+	/** A head-on hit of a wall or object: the car was stopped on the spot. */
+	UPROPERTY(BlueprintReadOnly, Category = "Impact")
+	bool bStopped = false;
+
 	/** Simulation time of the physics step that applied the response (seconds since the vehicle started). */
 	UPROPERTY(BlueprintReadOnly, Category = "Impact")
 	float SimTime = 0.f;

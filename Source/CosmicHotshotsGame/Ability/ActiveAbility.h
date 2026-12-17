@@ -554,7 +554,7 @@ public:
 
 	/** How the hit car is shown while it has no control. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
-	EHitReaction Reaction = EHitReaction::Swing;
+	EHitReaction Reaction = EHitReaction::Bounce;
 
 	/** Computer drivers: worth it with a rival at most this far behind (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI", meta = (ClampMin = "0.0"))
@@ -609,7 +609,7 @@ public:
 
 	/** How the hit car is shown while it has no control. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption")
-	EHitReaction Reaction = EHitReaction::Swing;
+	EHitReaction Reaction = EHitReaction::Bounce;
 
 	/** Share of its thrust a struck rival has while it spins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Disruption", meta = (ClampMin = "0.0", ClampMax = "1.0"))
