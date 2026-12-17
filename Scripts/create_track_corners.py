@@ -11,10 +11,16 @@ Creates what is missing and never replaces what exists:
   /Game/Data/Tracks/DA_Track_Corners    track definition (name, map, 3 laps)
 Config/DefaultGame.ini lists the track (Tracks), so the track select screen offers it.
 
-It also puts the Adventure levels of section 2 on this track (developer decision): the "track" of the
-existing assets DA_AdventureLevel_S2_L1 .. S2_L4 is CHANGED to DA_Track_Corners. Nothing else in them is touched.
+It no longer touches the Adventure levels: section 2 was first put on this track, and runs on the level
+tracks 5 to 8 now. Only with the environment variable CH_CORNERS_SET_ADVENTURE=1 is the "track" of
+DA_AdventureLevel_S2_L1 .. S2_L4 CHANGED to DA_Track_Corners (a rebuild on 2026-12-17 did that by mistake).
 
-Layout (24 m wide, about 2.5 km, driven clockwise; radii of the centre line):
+Width (developer decision, 2026-12-17): the corners are 24 m wide as before, the three long straights
+(WIDE_STRAIGHTS) are twice as wide, 48 m; the road widens and narrows over WIDE_TAPER_M inside each
+straight, so every corner is entered and left at 24 m. The straights between two corners that are
+shorter than 150 m stay 24 m (there is no room to widen and narrow again).
+
+Layout (about 2.5 km, driven clockwise; radii of the centre line):
   start straight 350 m -> fast right 150 m -> medium left 80 m (90 degrees) -> hairpin right 35 m (180 degrees)
   -> S-bend left / right 60 m -> back straight 630 m with a hill -> long right 100 m (120 degrees)
   -> chicane left / right 50 m -> right 70 m back onto the start straight.
@@ -32,6 +38,8 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ["CH_ELEMENTS_NO_MAIN"] = "1"
+import create_track_elements as kit  # noqa: E402  (the builder of roads that change their width)
 import generate_test_track as track  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Track_Corners"
@@ -68,6 +76,18 @@ TRACK_WIDTH_M = 24.0
 SAMPLE_STEP_M = 4.0
 SEGMENT_OVERLAP = 1.5
 HILLS = [(0.60, 140.0, 8.0)]                    # on the back straight
+# Metres along the lap (from the start line) of the straights that are twice as wide: the start straight
+# (it runs over the start line), the back straight and the straight before the chicane. From PATH.
+WIDE_STRAIGHTS = [
+    (2401.78, 350.0),
+    (1226.90, 1855.66),
+    (2065.10, 2218.67),
+]
+WIDE_HALF_WIDTH_M = 24.0
+# The wall moves 12 m to each side over this length: about 8.5 degrees to the road, as the open area of
+# Track_Elements (at 17 to 20 degrees a car hit the closing wall hard). A straight shorter than twice
+# this is widest only at its middle.
+WIDE_TAPER_M = 80.0
 ITEM_BOX_SPOTS = [0.08, 0.25, 0.43, 0.58, 0.68, 0.87]   # all on straights
 ITEM_BOX_LATERAL_M = [-7.0, 0.0, 7.0]
 FOLDER = "Track_Corners"
@@ -88,6 +108,23 @@ def apply_layout():
     track.ITEM_BOX_SPOTS = ITEM_BOX_SPOTS
     track.ITEM_BOX_LATERAL_M = ITEM_BOX_LATERAL_M
     track.FOLDER = FOLDER
+
+
+def apply_kit_layout():
+    """The same layout for the kit's builder, which makes the road and the walls as wide as the road is at each place."""
+    kit.PATH = PATH
+    kit.TRACK_WIDTH_M = TRACK_WIDTH_M
+    kit.SAMPLE_STEP_M = SAMPLE_STEP_M
+    kit.SEGMENT_OVERLAP = SEGMENT_OVERLAP
+    kit.HILLS = HILLS
+    kit.ITEM_BOX_SPOTS = ITEM_BOX_SPOTS
+    kit.ITEM_BOX_LATERAL_M = ITEM_BOX_LATERAL_M
+    kit.FOLDER = FOLDER
+    kit.WIDTHS = [(start, end, WIDE_HALF_WIDTH_M, WIDE_TAPER_M) for start, end in WIDE_STRAIGHTS]
+    for name in ("STRIPS", "OPEN_EDGES", "PATCHES", "OBSTACLES", "GAPS", "RAMPS", "TURBO_HUBS", "RISES", "WAVES",
+                 "CONCAVE", "TUNNELS", "HIGH_WALLS"):
+        setattr(kit, name, [])
+    kit.apply_layout()
 
 
 def add_lights():
@@ -120,8 +157,15 @@ def create_map():
         world.get_world_settings().set_editor_property("default_game_mode", unreal.RaceGameMode)
         add_lights()
 
-    apply_layout()
+    apply_kit_layout()
     track.build_in_unreal()
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    kit.build_terrain(actors)
+    # The generator paints the start line as wide as the track's default width; the start straight is wider.
+    for actor in actors.get_all_level_actors():
+        if str(actor.get_actor_label()) == "StartFinishLine":
+            scale = actor.get_actor_scale3d()
+            actor.set_actor_scale3d(unreal.Vector(scale.x, WIDE_HALF_WIDTH_M * 2.0, scale.z))
 
     if unreal.EditorLoadingAndSavingUtils.save_map(world, MAP_PATH):
         unreal.log_warning("%s: %s" % ("rebuilt" if exists else "created", MAP_PATH))
@@ -163,7 +207,10 @@ def set_adventure_levels():
 def main():
     create_map()
     create_track_definition()
-    set_adventure_levels()
+    # The Adventure levels of section 2 were first put on this track; they run on the level tracks 5 to 8 now
+    # (set_adventure_level_tracks.py), so this script must not touch them any more.
+    if os.environ.get("CH_CORNERS_SET_ADVENTURE", "") == "1":
+        set_adventure_levels()
 
 
 main()

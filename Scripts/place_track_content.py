@@ -75,8 +75,12 @@ class Line(object):
     def __init__(self, actor):
         self.spline = actor.get_component_by_class(unreal.SplineComponent)
         self.length = self.spline.get_spline_length() / UU
-        self.half_width = actor.get_editor_property("track_half_width") / UU
+        self.actor = actor
         self.world = unreal.SplineCoordinateSpace.WORLD
+
+    def half_width(self, s):
+        """Centre line to wall at s metres along the line: a road may be wider in some places than in others."""
+        return self.actor.get_half_width_at_spline_distance(self.wrap(s) * UU) / UU
 
     def wrap(self, s):
         return s % self.length
@@ -153,14 +157,14 @@ def plan_zones(line):
     if not far_enough(s, taken, ZONE_CLEAR_M, line.length):
         s = second[0] + second[1] * 0.2
     for index in range(2):
-        zones.append(("Magnetonium", s + index * MAGNET_SPACING_M, line.half_width))
+        zones.append(("Magnetonium", s + index * MAGNET_SPACING_M, line.half_width(s + index * MAGNET_SPACING_M)))
         taken.append(s + index * MAGNET_SPACING_M)
 
     side = 1.0
     for start, length in straights[:TURBO_HUBS]:
         s = start + length * TURBO_ALONG_SHARE
         if far_enough(s, taken, ZONE_CLEAR_M, line.length) and hub_fits(line, s):
-            zones.append(("TurboHub", s, line.half_width * TURBO_SIDE_SHARE * side))
+            zones.append(("TurboHub", s, line.half_width(s) * TURBO_SIDE_SHARE * side))
             taken.append(s)
             side = -side
     # A track with few straights: the rest go where the track turns least, far from every other zone.
@@ -174,7 +178,7 @@ def plan_zones(line):
         if hubs >= TURBO_HUBS or turn > BOX_MAX_TURN:
             break
         if far_enough(s, taken, TURBO_SPACING_M, line.length) and hub_fits(line, s):
-            zones.append(("TurboHub", s, line.half_width * TURBO_SIDE_SHARE * side))
+            zones.append(("TurboHub", s, line.half_width(s) * TURBO_SIDE_SHARE * side))
             taken.append(s)
             side = -side
             hubs += 1
@@ -199,7 +203,7 @@ def plan_boxes(line, zones):
             break
         best = min(free, key=lambda c: abs(c - target))
         shares = BOX_ROW_OF_THREE if index % 2 == 0 else BOX_ROW_OF_TWO
-        rows.append((best, [share * line.half_width for share in shares]))
+        rows.append((best, [share * line.half_width(best) for share in shares]))
     return rows
 
 

@@ -9,7 +9,7 @@ HOW TO RUN (inside Unreal Editor):
   Running it again deletes the old "TestTrack" actors and rebuilds them.
 
 WHAT IT BUILDS (all engine basic cubes, no assets needed):
-  - Road: closed loop, ~30 m wide, with a smooth hill (hover/suspension test).
+  - Road: closed loop, ~60 m wide, with a smooth hill (hover/suspension test).
   - Walls on both sides (wall-bounce + scrape tests).
   - Checkpoints: TriggerBox actors tagged "Checkpoint" and "CP_<index>"
     (CP_0 is the start/finish line).
@@ -43,7 +43,7 @@ except ImportError:  # running outside the editor
 
 # ------------------------------------------------------------------ settings
 UU = 100.0                 # Unreal units per meter
-TRACK_WIDTH_M = 30.0
+TRACK_WIDTH_M = 60.0        # developer decision, 2026-12-17: twice as wide (it was 30)
 WALL_HEIGHT_M = 4.0
 WALL_THICK_M = 1.0
 ROAD_THICK_M = 1.0
