@@ -1023,7 +1023,14 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 
 	FHoverSimParams Params;
 
-	Params.HoverPoints.Append(Tuning->HoverPoints);
+	// The hover points are given for the tuning's body: a character's own, larger body has them at its own corners.
+	const ARaceVehicle* HullVehicle = Cast<ARaceVehicle>(GetOwner());
+	const FVector HullSize = HullVehicle ? HullVehicle->GetHullSize() : Tuning->BodySize;
+	const FVector HullScale = HullSize / Tuning->BodySize;
+	for (const FVector& Point : Tuning->HoverPoints)
+	{
+		Params.HoverPoints.Add(Point * HullScale);
+	}
 	Params.RideHeight = VehicleCVars::Resolve(VehicleCVars::RideHeight, Tuning->RideHeight);
 	Params.HoverFrequency = VehicleCVars::Resolve(VehicleCVars::HoverFrequency, Tuning->HoverFrequency);
 	Params.HoverDampingRatio = VehicleCVars::Resolve(VehicleCVars::HoverDamping, Tuning->HoverDampingRatio);
@@ -1111,14 +1118,14 @@ FHoverSimParams UHoverMovementComponent::BuildSimParams() const
 		Params.DriftKeepSpeed = FMath::Clamp(Resolve(VehicleCVars::ExpDriftKeepSpeed, Tuning->DriftKeepSpeed), 0.f, 1.f);
 	}
 
-	Params.BodyHalfWidth = Tuning->BodySize.Y * 0.5f;
+	Params.BodyHalfWidth = static_cast<float>(HullSize.Y) * 0.5f;
 	Params.ClosePassMinSpeed = Tuning->ClosePassMinSpeedKmh * KmhToCmPerSecond;
 	Params.ClosePassMaxDistance = Tuning->ClosePassMaxDistance;
 	Params.ClosePassFullDistance = FMath::Min(Tuning->ClosePassFullDistance, Tuning->ClosePassMaxDistance);
 	Params.ClosePassContactDistance = Tuning->ClosePassContactDistance;
 	Params.ClosePassChargeRate = Tuning->ClosePassChargeRate;
 	Params.ClosePassHitLockout = Tuning->ClosePassHitLockout;
-	Params.ClosePassTraceRadius = FMath::Min(Tuning->ClosePassTraceRadius, Tuning->BodySize.Y * 0.5f);
+	Params.ClosePassTraceRadius = FMath::Min(Tuning->ClosePassTraceRadius, static_cast<float>(HullSize.Y) * 0.5f);
 
 	Params.BoostSegments = Tuning->BoostSegments;
 	Params.BoostDrainRate = Tuning->BoostDrainRate;

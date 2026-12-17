@@ -83,9 +83,14 @@ public:
 	UVehicleAbilityComponent* GetAbility() const { return Ability; }
 	/** The car's visible mesh (for looks that copy it). */
 	const UStaticMeshComponent* GetVisualMesh() const { return VisualMesh; }
+	/** Where the visible mesh sits in the car's own frame (a character's hovercar mesh may be turned and moved to fit). */
+	const FTransform& GetVisualBase() const { return VisualBase; }
 
 	/** Mass of the vehicle's rigid body in kg. */
 	float GetBodyMass() const;
+
+	/** Full size of the car's collision body (length, width, height): the character's own hovercar's, else the tuning's. */
+	const FVector& GetHullSize() const;
 
 	/**
 	 * Base tuning in use: this vehicle's own tuning asset, else the character's, else the
@@ -101,7 +106,7 @@ protected:
 	void ApplyCharacter();
 
 	/** Sizes the collision hull from the tuning asset. */
-	void ApplyBodyShape(const UVehicleTuningData& ActiveTuning);
+	void ApplyBodyShape(const UVehicleTuningData& ActiveTuning, const UCharacterDefinition* ActiveCharacter);
 
 	/** Applies mass, damping and surface material. Runtime only. */
 	void ApplyBodyPhysics(const UVehicleTuningData& ActiveTuning);
@@ -204,6 +209,15 @@ protected:
 	/** The character's own body seated on the car, when the character has a model. Display only. */
 	UPROPERTY(Transient)
 	TObjectPtr<class USkinnedMeshComponent> DriverBody;
+
+	/** Where the visible mesh sits on the car when nothing moves it: a character's hovercar mesh may be turned and moved to fit. */
+	FTransform VisualBase = FTransform::Identity;
+
+	/** What the hit reactions add to it: a turn and a lift (display only). */
+	FRotator VisualReactionTurn = FRotator::ZeroRotator;
+	float VisualReactionLift = 0.f;
+
+	void UpdateVisualTransform();
 
 	/** Tintable material instance of the grey box. */
 	UPROPERTY(Transient)

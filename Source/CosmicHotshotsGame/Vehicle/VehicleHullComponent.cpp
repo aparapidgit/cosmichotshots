@@ -47,8 +47,11 @@ void UVehicleHullComponent::RebuildBodySetup()
 	const double CylinderLength = FMath::Max(HullSize.X - 2.0 * Radius, 0.0);
 	const double SideOffset = FMath::Max(HalfSize.Y - Radius, 0.0);
 
-	for (const double Side : { -1.0, 1.0 })
+	// As many capsules as it takes to span the width with no gap between them: two for the default body.
+	const int32 NumCapsules = FMath::Max(2, FMath::CeilToInt32(HullSize.Y / (2.0 * Radius) - UE_KINDA_SMALL_NUMBER));
+	for (int32 Index = 0; Index < NumCapsules; ++Index)
 	{
+		const double Side = -1.0 + 2.0 * Index / (NumCapsules - 1);
 		FKSphylElem Capsule;
 		Capsule.Center = FVector(0.0, Side * SideOffset, 0.0);
 		Capsule.Rotation = LengthwiseCapsuleRotation;

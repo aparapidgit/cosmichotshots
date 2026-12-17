@@ -173,7 +173,8 @@ void CosmicHotshots::CharacterBody::UpdateOnFoot(USkeletalMeshComponent& Mesh, c
 	Node->SetPlayRate(FMath::Clamp(Speed / TopSpeed, 1.f, FMath::Max(Body.MaxPlayRate, 1.f)));
 }
 
-USkinnedMeshComponent* CosmicHotshots::CharacterBody::CreateSeated(AActor& Owner, USceneComponent& Parent, const FCharacterBodyLook& Body, const FVector& SeatCentre)
+USkinnedMeshComponent* CosmicHotshots::CharacterBody::CreateSeated(AActor& Owner, USceneComponent& Parent, const FCharacterBodyLook& Body, const FVector& SeatCentre,
+	const FTransform& ParentInCar)
 {
 	USkeletalMesh* Model = CVarBodies.GetValueOnGameThread() != 0 ? Body.Mesh.LoadSynchronous() : nullptr;
 	if (!Model)
@@ -217,7 +218,9 @@ USkinnedMeshComponent* CosmicHotshots::CharacterBody::CreateSeated(AActor& Owner
 		FMath::IsNearlyZero(ParentScale.Z) ? 1.0 : ParentScale.Z);
 	Seated->SetupAttachment(&Parent);
 	Seated->SetUsingAbsoluteScale(true);
-	Seated->SetRelativeLocationAndRotation(Origin / SafeScale, Facing);
+	const FQuat ParentTurn = ParentInCar.GetRotation();
+	Seated->SetRelativeLocationAndRotation(
+		ParentTurn.UnrotateVector(Origin - ParentInCar.GetLocation()) / SafeScale, ParentTurn.Inverse() * Facing);
 	Seated->SetRelativeScale3D(FVector(Scale));
 	Seated->RegisterComponent();
 

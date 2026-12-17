@@ -35,6 +35,11 @@ namespace
 		TEXT("Test helper: 1 = every race camera looks back, as with the look-back button held (to see a car's front)."),
 		ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarTestLookYaw(
+		TEXT("ch.Test.LookYaw"), 0.f,
+		TEXT("Test helper: every race camera looks along the car's forward direction turned by this many degrees (90 = from the car's left side, to see the driver's seat). 0 = off."),
+		ECVF_Cheat);
+
 	TAutoConsoleVariable<float> CVarBaseFov(
 		TEXT("ch.Camera.BaseFOV"), -1.f,
 		TEXT("Dev override of the base FOV (horizontal degrees on 16:9), e.g. 80 = Close, 95 = Normal, 110 = Wide. Negative = use the player's setting."),
@@ -286,10 +291,11 @@ void URaceCameraComponent::UpdateCamera(float DeltaTime, bool bSnap)
 	}
 
 	// -------------------------------------------------------- Look direction
-	const bool bLookingBack = bLookBack || CVarTestLookBack.GetValueOnGameThread() != 0;
-	const FVector DesiredDirection = bLookingBack
-		? -Owner->GetActorForwardVector()
-		: ComputeDesiredLookDirection(ActiveTuning);
+	const float TestLookYaw = CVarTestLookYaw.GetValueOnGameThread();
+	const bool bLookingBack = bLookBack || CVarTestLookBack.GetValueOnGameThread() != 0 || !FMath::IsNearlyZero(TestLookYaw);
+	const FVector DesiredDirection = !FMath::IsNearlyZero(TestLookYaw)
+		? Owner->GetActorForwardVector().RotateAngleAxis(TestLookYaw, Owner->GetActorUpVector())
+		: (bLookingBack ? -Owner->GetActorForwardVector() : ComputeDesiredLookDirection(ActiveTuning));
 
 	FRotator DesiredLook = DesiredDirection.Rotation();
 	DesiredLook.Roll = 0.0;

@@ -580,7 +580,7 @@ FRaceAIDriverParams ARaceAIController::BuildParams(const FVehicleStepInputContex
 			Params.DriftMinSpeed = Tuning->DriftMinSpeedKmh * AIKmhToCmPerSecond;
 			Params.BoostTopSpeed = Tuning->BoostMaxSpeedKmh * AIKmhToCmPerSecond;
 			Params.DriftCriticalSlipAngle = Tuning->DriftCriticalSlipAngle;
-			Params.BodyHalfWidth = Tuning->BodySize.Y * 0.5f;
+			Params.BodyHalfWidth = static_cast<float>(Vehicle->GetHullSize().Y) * 0.5f;
 			// The drift values the car's physics really uses (dev overrides included), so the driver plans with them.
 			const UHoverMovementComponent::FDriftModel Drift = Vehicle->GetHoverMovement()->GetDriftModel();
 			Params.DriftMinTurn = Drift.MinTurn;

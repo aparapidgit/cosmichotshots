@@ -54,9 +54,11 @@ namespace CosmicHotshots::CharacterBody
 		float DeltaSeconds, float Speed, bool bInAir, float VerticalSpeed);
 
 	/**
-	 * Creates the seated body on Parent. SeatCentre is where the seat's reference point is, in cm from Parent's
-	 * origin in Parent's own directions (the middle of the placeholder car's top face); the body's seat offset is
-	 * added to it. The body keeps its own size whatever Parent's scale is. Null when the body has no model.
+	 * Creates the seated body on Parent. SeatCentre is where the seat's reference point is, in cm from the middle
+	 * of the car's body in the car's directions; the body's seat offset is added to it. ParentInCar is where
+	 * Parent's origin is and how it is turned in that same frame (a hovercar mesh may be turned and moved to fit
+	 * the car). The body keeps its own size whatever Parent's scale is. Null when the body has no model.
 	 */
-	USkinnedMeshComponent* CreateSeated(AActor& Owner, USceneComponent& Parent, const FCharacterBodyLook& Body, const FVector& SeatCentre);
+	USkinnedMeshComponent* CreateSeated(AActor& Owner, USceneComponent& Parent, const FCharacterBodyLook& Body, const FVector& SeatCentre,
+		const FTransform& ParentInCar = FTransform::Identity);
 }

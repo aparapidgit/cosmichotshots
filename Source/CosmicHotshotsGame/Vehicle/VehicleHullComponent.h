@@ -1,8 +1,9 @@
 // Vehicle hull: the single rigid body of a hovercar.
 //
-// Collision is two capsules lying side by side along the body's length, so the
-// hull is rounded on every side and slides over track seams and along walls.
-// Both capsules live in ONE body setup (no welded child components: welding
+// Collision is capsules lying side by side along the body's length (two for the
+// default body, more for a body wider than twice its height), so the hull is
+// rounded on every side and slides over track seams and along walls.
+// All capsules live in ONE body setup (no welded child components: welding
 // loses the capsules' rotation).
 
 #pragma once

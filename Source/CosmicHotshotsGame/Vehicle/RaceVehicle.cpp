@@ -28,6 +28,11 @@ namespace
 {
 	const FName VehicleCollisionProfile(TEXT("Vehicle"));
 
+	TAutoConsoleVariable<int32> CVarCharacterHull(
+		TEXT("ch.Vehicle.CharacterHull"), 1,
+		TEXT("1 = a character whose hovercar has a collision size of its own gets that body. 0 = every car has the vehicle tuning's body (for comparing; read when a car gets its character)."),
+		ECVF_Cheat);
+
 	// Engine cube is 100 cm per side.
 	constexpr double GreyBoxMeshSize = 100.0;
 
@@ -256,7 +261,7 @@ void ARaceVehicle::ApplyCharacter()
 	Stats->SetModifierSource(Modifiers);
 	Passive->SetModifiers(Modifiers);
 
-	ApplyBodyShape(*ActiveTuning);
+	ApplyBodyShape(*ActiveTuning, ActiveCharacter);
 	ApplyBodyPhysics(*ActiveTuning);
 	ApplyAppearance(ActiveCharacter);
 
@@ -271,9 +276,21 @@ void ARaceVehicle::ApplyCharacter()
 	Impact->Initialize(HoverMovement);
 }
 
-void ARaceVehicle::ApplyBodyShape(const UVehicleTuningData& ActiveTuning)
+void ARaceVehicle::ApplyBodyShape(const UVehicleTuningData& ActiveTuning, const UCharacterDefinition* ActiveCharacter)
 {
-	Body->SetHullSize(ActiveTuning.BodySize);
+	const bool bOwnHull = ActiveCharacter && CVarCharacterHull.GetValueOnGameThread() != 0
+		&& ActiveCharacter->HovercarHullSize.GetMin() > UE_KINDA_SMALL_NUMBER;
+	const FVector HullSize = bOwnHull ? ActiveCharacter->HovercarHullSize : ActiveTuning.BodySize;
+	Body->SetHullSize(HullSize);
+	if (bOwnHull)
+	{
+		UE_LOG(LogCosmicVehicle, Log, TEXT("HULL %s: the body of %s, %.0f x %.0f x %.0f cm"), *GetName(), *ActiveCharacter->GetName(), HullSize.X, HullSize.Y, HullSize.Z);
+	}
+}
+
+const FVector& ARaceVehicle::GetHullSize() const
+{
+	return Body->GetHullSize();
 }
 
 void ARaceVehicle::ApplyBodyPhysics(const UVehicleTuningData& ActiveTuning)
@@ -308,11 +325,11 @@ void ARaceVehicle::ApplyDriverBody(const UCharacterDefinition* ActiveCharacter)
 	{
 		return;
 	}
-	// On the car's visible mesh, so the body turns, hops and blinks with it. The seat is measured from the middle
-	// of the placeholder box's top face; a real hovercar mesh has its seat measured from its own origin.
+	// On the car's visible mesh, so the body turns, hops and blinks with it. The seat is the middle of the
+	// placeholder box's top face, or the place the character's own hovercar gives.
 	const bool bGreyBox = VisualMesh->GetStaticMesh() == GreyBoxMesh;
-	const FVector SeatCentre(0.0, 0.0, bGreyBox ? Stats->GetTuning()->BodySize.Z * 0.5 : 0.0);
-	DriverBody = CosmicHotshots::CharacterBody::CreateSeated(*this, *VisualMesh, ActiveCharacter->Body, SeatCentre);
+	const FVector SeatCentre = bGreyBox ? FVector(0.0, 0.0, Stats->GetTuning()->BodySize.Z * 0.5) : ActiveCharacter->HovercarSeat;
+	DriverBody = CosmicHotshots::CharacterBody::CreateSeated(*this, *VisualMesh, ActiveCharacter->Body, SeatCentre, VisualBase);
 	if (DriverBody)
 	{
 		UE_LOG(LogCosmicVehicle, Log, TEXT("DRIVER_BODY %s: the model of %s is seated"), *GetName(), *ActiveCharacter->GetName());
@@ -325,12 +342,21 @@ void ARaceVehicle::ApplyAppearance(const UCharacterDefinition* ActiveCharacter)
 
 	if (CharacterMesh)
 	{
-		// A real hovercar mesh is authored at its final size.
+		// A real hovercar mesh, with its own materials: scaled to its length on the track, turned and moved to fit the body.
+		const double LongestSide = CharacterMesh->GetBoundingBox().GetSize().GetMax();
+		const double Scale = (ActiveCharacter->HovercarLength > 0.f && LongestSide > UE_KINDA_SMALL_NUMBER)
+			? ActiveCharacter->HovercarLength / LongestSide : 1.0;
 		VisualMesh->SetStaticMesh(CharacterMesh);
-		VisualMesh->SetRelativeScale3D(FVector::OneVector);
+		VisualMesh->EmptyOverrideMaterials();
+		VisualMesh->SetRelativeScale3D(FVector(Scale));
+		VisualBase = FTransform(FRotator(0.0, ActiveCharacter->HovercarYaw, 0.0), ActiveCharacter->HovercarOffset);
+		UpdateVisualTransform();
 		ApplyDriverBody(ActiveCharacter);
+		UE_LOG(LogCosmicVehicle, Log, TEXT("HOVERCAR %s: the mesh %s of %s, scale %.2f"), *GetName(), *CharacterMesh->GetName(), *ActiveCharacter->GetName(), Scale);
 		return;
 	}
+	VisualBase = FTransform::Identity;
+	UpdateVisualTransform();
 
 	// Grey-box placeholder: a box of the body's size, tinted with the character colour.
 	VisualMesh->SetStaticMesh(GreyBoxMesh);
@@ -387,9 +413,11 @@ void ARaceVehicle::SetChaseMarker(bool bShown, float GapShare)
 	{
 		return;
 	}
-	if (!ChaseMaterial && GreyBoxMaterial)
+	// From the tuning's placeholder material itself: a car with its own hovercar mesh has no grey-box material.
+	UMaterialInterface* ChaseBase = ChaseMaterial ? nullptr : Stats->GetTuning()->PlaceholderMaterial.LoadSynchronous();
+	if (ChaseBase)
 	{
-		ChaseMaterial = UMaterialInstanceDynamic::Create(GreyBoxMaterial->Parent, this);
+		ChaseMaterial = UMaterialInstanceDynamic::Create(ChaseBase, this);
 		ChaseMaterial->SetVectorParameterValue(GreyBoxColourParameter, ChaseColour);
 	}
 	const double Length = FMath::Lerp(ChaseBarLengthNear, ChaseBarLengthFar, static_cast<double>(FMath::Clamp(GapShare, 0.f, 1.f)));
@@ -420,9 +448,11 @@ void ARaceVehicle::SetMalwareMarker(bool bShown)
 	{
 		return;
 	}
-	if (!MalwareMaterial && GreyBoxMaterial)
+	// From the tuning's placeholder material itself: a car with its own hovercar mesh has no grey-box material.
+	UMaterialInterface* MalwareBase = MalwareMaterial ? nullptr : Stats->GetTuning()->PlaceholderMaterial.LoadSynchronous();
+	if (MalwareBase)
 	{
-		MalwareMaterial = UMaterialInstanceDynamic::Create(GreyBoxMaterial->Parent, this);
+		MalwareMaterial = UMaterialInstanceDynamic::Create(MalwareBase, this);
 		MalwareMaterial->SetVectorParameterValue(GreyBoxColourParameter, MalwareColour);
 		for (USceneComponent* Child : MalwarePivot->GetAttachChildren())
 		{
@@ -437,26 +467,36 @@ void ARaceVehicle::SetMalwareMarker(bool bShown)
 
 void ARaceVehicle::SetVisualYaw(float YawDegrees)
 {
-	if (VisualMesh && !FMath::IsNearlyEqual(VisualMesh->GetRelativeRotation().Yaw, YawDegrees, 0.01))
+	SetVisualRotation(FRotator(0.0, YawDegrees, 0.0));
+}
+
+void ARaceVehicle::UpdateVisualTransform()
+{
+	if (VisualMesh)
 	{
-		VisualMesh->SetRelativeRotation(FRotator(0.0, YawDegrees, 0.0));
+		// The reaction turns the car about its own middle; the mesh keeps its fitted place and turn inside that.
+		const FQuat Reaction = VisualReactionTurn.Quaternion();
+		VisualMesh->SetRelativeLocationAndRotation(
+			Reaction.RotateVector(VisualBase.GetLocation()) + FVector(0.0, 0.0, VisualReactionLift),
+			Reaction * VisualBase.GetRotation());
 	}
 }
 
 void ARaceVehicle::SetVisualRotation(const FRotator& Rotation)
 {
-	if (VisualMesh && !VisualMesh->GetRelativeRotation().Equals(Rotation, 0.01))
+	if (!VisualReactionTurn.Equals(Rotation, 0.01))
 	{
-		VisualMesh->SetRelativeRotation(Rotation);
+		VisualReactionTurn = Rotation;
+		UpdateVisualTransform();
 	}
 }
 
 void ARaceVehicle::SetVisualLift(float Height)
 {
-	if (VisualMesh && !FMath::IsNearlyEqual(VisualMesh->GetRelativeLocation().Z, Height, 0.01))
+	if (!FMath::IsNearlyEqual(VisualReactionLift, Height, 0.01f))
 	{
-		const FVector Location = VisualMesh->GetRelativeLocation();
-		VisualMesh->SetRelativeLocation(FVector(Location.X, Location.Y, Height));
+		VisualReactionLift = Height;
+		UpdateVisualTransform();
 	}
 }
 

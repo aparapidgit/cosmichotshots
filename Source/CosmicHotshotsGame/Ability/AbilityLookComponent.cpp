@@ -259,7 +259,9 @@ void UAbilityLookComponent::UpdateGlitch(float DeltaTime)
 		ShowPiece(GlitchPieces[Index], bShown);
 		if (bShown && GlitchPieces[Index])
 		{
-			const FTransform Place = bOnCar ? CarMesh->GetComponentTransform() : GlitchPlaces[PlaceIndex];
+			// A place the car left is the car's own; its mesh sits in it as it does on the car.
+			const FTransform Place = bOnCar ? CarMesh->GetComponentTransform()
+				: CastChecked<ARaceVehicle>(GetOwner())->GetVisualBase() * GlitchPlaces[PlaceIndex];
 			const FVector Jump = Place.GetRotation().GetRightVector() * FMath::FRandRange(-GlitchJitter, GlitchJitter)
 				+ Place.GetRotation().GetForwardVector() * FMath::FRandRange(-GlitchJitter, GlitchJitter);
 			GlitchPieces[Index]->SetWorldLocationAndRotation(Place.GetLocation() + Jump, Place.GetRotation());
@@ -290,7 +292,8 @@ void UAbilityLookComponent::UpdateClones(const FAbilityLookState& Look)
 		}
 		if (bShown)
 		{
-			Piece->SetWorldLocationAndRotation(Look.Clones[Index].GetLocation(), Look.Clones[Index].GetRotation());
+			const FTransform Place = CastChecked<ARaceVehicle>(GetOwner())->GetVisualBase() * Look.Clones[Index];
+			Piece->SetWorldLocationAndRotation(Place.GetLocation(), Place.GetRotation());
 			Piece->SetWorldScale3D(CarMesh->GetComponentScale() * CloneScale);
 		}
 	}

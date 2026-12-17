@@ -171,6 +171,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
 	TSoftObjectPtr<UStaticMesh> HovercarMesh;
 
+	/** Length of the hovercar on the track (cm): the mesh is scaled evenly until its longest side is this long. 0 = the mesh's own size. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar", meta = (ClampMin = "0", Units = "cm"))
+	float HovercarLength = 0.f;
+
+	/** Turn of the hovercar mesh about its up axis (degrees), so that its nose points the way the car drives. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar", meta = (Units = "deg"))
+	float HovercarYaw = 0.f;
+
+	/** Where the mesh's own origin goes, in cm from the middle of the car's body, in the car's directions (X forward, Z up). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
+	FVector HovercarOffset = FVector::ZeroVector;
+
+	/**
+	 * Size of this hovercar's collision body (length, width, height in cm), centred on the car's body: the model's
+	 * bounding box along and across, the height of its bodywork. Any side 0 = the shared body of the vehicle tuning
+	 * (UVehicleTuningData::BodySize). The hover points and the car's width for drivers and close passes follow it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar", meta = (ClampMin = "0"))
+	FVector HovercarHullSize = FVector::ZeroVector;
+
+	/** The driver's seat on this hovercar, in cm from the middle of the car's body; the body's own seat offset is added to it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hovercar")
+	FVector HovercarSeat = FVector::ZeroVector;
+
 	/** The character's own body: on foot in the hub, seated in the car. No model = placeholders. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character")
 	FCharacterBodyLook Body;
