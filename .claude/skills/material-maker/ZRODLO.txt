@@ -1,0 +1,10 @@
+Źródło: https://github.com/akillness/jeo-skills
+Folder w repozytorium: .agent-skills/material-maker
+Autor (właściciel repozytorium): akillness
+Licencja repozytorium: MIT
+Ostatni commit repozytorium: 2026-11-13
+Pobrano: 13.11.2026, Biblioteka skilli, https://sokolinski.com/skille/s/material-maker-28081f
+
+Treść pochodzi z publicznego repozytorium i nie została zmieniona.
+Przed instalacją przejrzyj SKILL.md i wszystkie skrypty. Biblioteka niczego z paczki nie uruchamiała.
+Tekst licencji repozytorium: LICENCJA-REPOZYTORIUM.txt (z pliku LICENSE).

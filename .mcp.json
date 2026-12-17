@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "skills-library": {
+      "type": "http",
+      "url": "https://sokolinski.com/skille/en/mcp"
+    }
+  }
+}
